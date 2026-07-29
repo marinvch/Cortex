@@ -1,0 +1,70 @@
+name: pi4 dead-man's switch
+
+# The Pi pushes refs/heartbeat/pi4 every 15 minutes (claude-monitor/heartbeat.sh).
+# This job watches how OLD that ref is. If the Pi wedges, loses WiFi, or never
+# comes back from a reboot, the pushes stop and this job fails — and GitHub
+# emails the repo owner on a failed scheduled run.
+#
+# The point: every other alert path on that machine is in-band (MQTT via
+# `docker exec mosquitto` into Home Assistant), so it cannot report a total
+# lockup. This can, because it runs somewhere else entirely.
+
+on:
+  schedule:
+    # Hourly at :17. ~744 runs/month, comfortably inside the 2000 free
+    # private-repo minutes. Offset from :00 to dodge GitHub's scheduling surge.
+    - cron: '17 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check-heartbeat:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fetch the heartbeat ref
+        run: |
+          git init -q .
+          git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
+          if ! git fetch -q --depth=1 origin '+refs/heartbeat/pi4:refs/heartbeat/pi4'; then
+            echo "::error::No heartbeat ref exists at all. Either the Pi has never"
+            echo "::error::run heartbeat.sh, or the ref was deleted."
+            exit 1
+          fi
+
+      - name: Check freshness
+        run: |
+          ts=$(git log -1 --format=%ct refs/heartbeat/pi4)
+          msg=$(git log -1 --format=%s refs/heartbeat/pi4)
+          now=$(date +%s)
+          age=$(( now - ts ))
+          mins=$(( age / 60 ))
+
+          echo "Last heartbeat: $msg"
+          echo "Age: ${mins} minutes"
+
+          {
+            echo "### pi4 heartbeat"
+            echo ""
+            echo "\`\`\`"
+            echo "$msg"
+            echo "\`\`\`"
+            echo ""
+            echo "Age: **${mins} minutes**"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          # 90 minutes: the Pi pushes every 15, this checks every 60. A single
+          # missed push during a WiFi blip must not page anyone; six in a row
+          # means the machine is genuinely gone.
+          if [ "$age" -gt 5400 ]; then
+            echo "::error::pi4 has not checked in for ${mins} minutes — it is probably down or wedged."
+            {
+              echo ""
+              echo "> **ALARM** — no heartbeat for ${mins} minutes."
+              echo "> Check the machine: SSH, Tailscale, or power-cycle."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+
+          echo "pi4 is alive."

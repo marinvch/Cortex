@@ -93,3 +93,8 @@ git add "$OUT"
 if git diff --cached --quiet; then echo "no changes to commit"; exit 0; fi
 git commit -q -m "cron: $TITLE $today"
 git push -q && echo "pushed $OUT"
+
+# 5. offsite mirror — best-effort. The local push above already succeeded, so a
+# GitHub outage or a dropped WiFi link must not fail the ritual. Silent by
+# design: `|| true` keeps a network blip from turning into a cron error mail.
+git push -q offsite HEAD:refs/heads/brain 2>/dev/null && echo "mirrored to offsite" || true

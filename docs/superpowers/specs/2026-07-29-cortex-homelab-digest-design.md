@@ -93,9 +93,16 @@ collection means a bug in health collection cannot corrupt the ritual.
 
 ### Privileges
 
-Verified on 2026-07-29: every probe works as the unprivileged `casaos` user. Group `adm` grants
-journal reads, `docker` grants `docker ps`, `video` grants `vcgencmd`, and
-`/sys/block/md0/md/mismatch_cnt` is world-readable. **The cron job requires no `sudo`.**
+Verified on 2026-07-29: group `adm` grants journal reads, `docker` grants `docker ps`, `video`
+grants `vcgencmd`, and `/sys/block/md0/md/mismatch_cnt` is world-readable.
+**The cron job requires no `sudo`.**
+
+One exception, found during implementation: `/sys/module/brcmfmac/parameters/roamoff` is mode
+`0400 root:root` and is *not* readable unprivileged — the original check had read it via `sudo`
+and the result was generalised too far. Rather than grant the cron job privileges for a single
+value, the collector falls back to `/etc/modprobe.d/99-brcmfmac-roamoff.conf` (world-readable) and
+labels the result `1 (cfg)` so a reader can tell the configured value from the running one. The two
+can only diverge across a reboot, which the `unclean_boot` field already records.
 
 ## Collected signals
 

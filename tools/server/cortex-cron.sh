@@ -18,6 +18,10 @@ set -euo pipefail
 MODE="${1:---daily}"
 BRAIN_DIR="${BRAIN_DIR:?set BRAIN_DIR to your brain clone}"
 MODEL="${CORTEX_MODEL:-claude-sonnet-4-6}"
+# Resolve the health collector to an ABSOLUTE path before the cd below —
+# `dirname "$0"` is relative when this script is invoked by a relative path,
+# and would then point inside $BRAIN_DIR instead of the tools directory.
+HL="$(cd "$(dirname "$0")" && pwd)/homelab-health.sh"
 cd "$BRAIN_DIR"
 
 # 1. sync
@@ -36,6 +40,13 @@ material="$(git log --since="$SINCE" -p --pretty='commit %h %ad' --date=short --
   | head -c 60000 || true)"
 
 mkdir -p "$(dirname "$OUT")"
+
+# 2b. homelab health — ISOLATED. This script runs `set -euo pipefail` and ends
+# in the commit+push that backs up the brain, so a failing probe must never be
+# able to abort it. `|| echo` absorbs any non-zero exit, 2>/dev/null keeps
+# stderr out of the note, and command substitution cannot abort the parent.
+health="$(bash "$HL" 2>/dev/null || echo '- (health collection failed)')"
+health_fm="$(bash "$HL" --frontmatter 2>/dev/null || true)"
 
 # 3a. AI summary if a key is present
 summary=""
@@ -65,11 +76,14 @@ fi
   echo "type: $([ "$MODE" = "--weekly" ] && echo audit || echo digest)"
   echo "date: $today"
   echo "tags: [cadence, auto]"
+  [ -n "$health_fm" ] && echo "$health_fm"
   echo "---"
   echo
   echo "# $TITLE — $today"
   echo
   if [ -n "$summary" ]; then echo "$summary"; echo; fi
+  echo "$health"
+  echo
   echo "## Files changed (last: ${SINCE})"
   if [ -n "$changed" ]; then printf '%s\n' "$changed" | sed 's/^/- /'; else echo "- (nothing changed)"; fi
 } > "$OUT"

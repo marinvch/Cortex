@@ -39,7 +39,11 @@ permissions:
 env:
   # 45 min = three consecutive missed pushes. One missed push is a blip, not an
   # incident; three in a row has never happened on this machine while healthy.
-  MAX_AGE_SECONDS: '60'   # ВРЕМЕННО: тест на алармения път
+  MAX_AGE_SECONDS: '2700'
+  # Still the test title, for ONE more run: the recovery step closes an issue only
+  # if the title matches, so the open test issue can only be closed by the workflow
+  # while this string still matches it. That run doubles as the only exercise the
+  # recovery path has ever had. Restored to the real title immediately after.
   ALARM_TITLE: "ТЕСТ на алармата — pi4 dead-man switch (НЕ е авария)"
 
 jobs:
@@ -120,9 +124,6 @@ jobs:
             # column 0, which would terminate this YAML block scalar. The format
             # string is single-quoted so backticks stay literal.
             printf '%s\n' \
-              '> ⚠️ ВРЕМЕННО: това е ПРОВЕРКА на алармения път, а не авария.' \
-              '> Машината е здрава. Прагът е свален на 60 секунди нарочно.' \
-              '' \
               "**pi4 не се е обаждало от ${MINS} минути.**" \
               '' \
               "Последен heartbeat: \`${LAST_UTC}\`" \

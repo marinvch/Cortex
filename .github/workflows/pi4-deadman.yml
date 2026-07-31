@@ -23,6 +23,18 @@ name: pi4 dead-man's switch
 # Cost: 2 runs/hour ~= 1490 billed minutes/month, inside the 2000 free
 # private-repo minutes but no longer roomy. Check the billing page before
 # raising the frequency again.
+#
+# MEASURED the same evening, and it corrects the ~75 min figure above: GitHub
+# delivered 3 of 9 scheduled slots. The run numbers show it exactly — run 49 at
+# 16:50, run 53 at 20:47, so 4 runs in 4 hours and one of those was a manual
+# dispatch. The ':13' slots almost never fire; ':43' does. Actual worst-case
+# detection is therefore nearer ~105 min, not ~75.
+#
+# Do NOT compensate by raising the frequency: 4/hour is ~2980 minutes against a
+# 2000-minute allowance. And do not read missing reports as Actions being
+# disabled or the allowance being spent — workflow_dispatch fires instantly even
+# after three consecutive slots are skipped. Scheduled runs on free private repos
+# are best-effort, and this is what best-effort actually looks like.
 
 on:
   schedule:

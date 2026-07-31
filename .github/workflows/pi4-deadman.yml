@@ -100,6 +100,7 @@ jobs:
           echo "open alarm issue: ${num:-none}"
 
       - name: Raise the alarm
+        id: alarm
         if: steps.check.outputs.stale == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -203,10 +204,13 @@ jobs:
           # the scope — the alarm path would be broken while the check itself
           # looks fine. That distinction is invisible without recording it here.
           ISSUES_STEP: ${{ steps.existing.outcome }}
+          # 'skipped' when healthy. success/failure is the only way to learn
+          # whether issue CREATION works without being able to read the issues.
+          ALARM_STEP: ${{ steps.alarm.outcome }}
         run: |
           git config user.name  "pi4-deadman[bot]"
           git config user.email "pi4-deadman@users.noreply.github.com"
-          msg="deadman check $(date -u '+%F %T UTC') stale=${STALE:-unknown} heartbeat_age_min=${MINS:-unknown} issues=${ISSUES_STEP:-unknown} run=${{ github.run_number }}"
+          msg="deadman check $(date -u '+%F %T UTC') stale=${STALE:-unknown} heartbeat_age_min=${MINS:-unknown} issues=${ISSUES_STEP:-unknown} alarm=${ALARM_STEP:-skipped} run=${{ github.run_number }}"
           tree=$(git hash-object -t tree /dev/null)
           commit=$(printf '%s\n' "$msg" | git commit-tree "$tree")
           git push -q --force \

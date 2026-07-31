@@ -32,7 +32,8 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  # write: the last step pushes its own result to refs/deadman/last-check.
+  contents: write
   issues: write
 
 env:
@@ -175,6 +176,40 @@ jobs:
 
           gh issue close "$EXISTING" --repo "$REPO" --comment "$(cat /tmp/recovery.md)"
           echo "closed #$EXISTING"
+
+      # Report the check's own result back into the repo as a ref.
+      #
+      # Why: the Pi authenticates to GitHub with an SSH key and has no API token
+      # and no `gh` installed, so nothing on that machine — or anyone debugging
+      # from it — can see whether this workflow ran, or ran green. A watchdog
+      # nobody can inspect is just a hope. A ref can be read with the SSH key
+      # that is already there:
+      #
+      #   git ls-remote offsite refs/deadman/last-check
+      #   git fetch offsite '+refs/deadman/last-check:refs/deadman/last-check'
+      #   git log -1 --format=%s refs/deadman/last-check
+      #
+      # `if: always()` — this must record failures too, since those are the runs
+      # worth inspecting. Empty tree, force-pushed: the ref never grows history.
+      - name: Report this run back into the repo
+        if: always()
+        env:
+          MINS: ${{ steps.check.outputs.mins }}
+          STALE: ${{ steps.check.outputs.stale }}
+          # issues=failure means the repo has Issues disabled or the token lacks
+          # the scope — the alarm path would be broken while the check itself
+          # looks fine. That distinction is invisible without recording it here.
+          ISSUES_STEP: ${{ steps.existing.outcome }}
+        run: |
+          git config user.name  "pi4-deadman[bot]"
+          git config user.email "pi4-deadman@users.noreply.github.com"
+          msg="deadman check $(date -u '+%F %T UTC') stale=${STALE:-unknown} heartbeat_age_min=${MINS:-unknown} issues=${ISSUES_STEP:-unknown} run=${{ github.run_number }}"
+          tree=$(git hash-object -t tree /dev/null)
+          commit=$(printf '%s\n' "$msg" | git commit-tree "$tree")
+          git push -q --force \
+            "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" \
+            "$commit:refs/deadman/last-check"
+          echo "reported: $msg"
 
       # Fail LAST, so the alarm issue is already created before the job dies.
       # Keeps the failed-run email as a second, independent channel.

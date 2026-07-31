@@ -40,11 +40,11 @@ env:
   # 45 min = three consecutive missed pushes. One missed push is a blip, not an
   # incident; three in a row has never happened on this machine while healthy.
   MAX_AGE_SECONDS: '2700'
-  # Still the test title, for ONE more run: the recovery step closes an issue only
-  # if the title matches, so the open test issue can only be closed by the workflow
-  # while this string still matches it. That run doubles as the only exercise the
-  # recovery path has ever had. Restored to the real title immediately after.
-  ALARM_TITLE: "ТЕСТ на алармата — pi4 dead-man switch (НЕ е авария)"
+  # Changing this string orphans any alarm issue already open under the old one:
+  # the search below would stop matching it, so it would never be closed and a
+  # later outage would open a second issue beside it. Close the old one by hand
+  # before editing this line.
+  ALARM_TITLE: "pi4 не се обажда — dead-man switch"
 
 jobs:
   check-heartbeat:
@@ -161,6 +161,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Recovery — close the alarm and record the return
+        id: recovery
         if: steps.check.outputs.stale == 'false' && steps.existing.outputs.number != ''
         env:
           GH_TOKEN: ${{ github.token }}
@@ -208,10 +209,15 @@ jobs:
           # 'skipped' when healthy. success/failure is the only way to learn
           # whether issue CREATION works without being able to read the issues.
           ALARM_STEP: ${{ steps.alarm.outcome }}
+          # The close is the one step whose result was invisible from the Pi. A
+          # recovery that silently fails leaves a stale alarm issue open, and the
+          # next real outage then only adds a comment to it — no new notification,
+          # no alarm. 'skipped' is the healthy steady state (nothing to close).
+          RECOVERY_STEP: ${{ steps.recovery.outcome }}
         run: |
           git config user.name  "pi4-deadman[bot]"
           git config user.email "pi4-deadman@users.noreply.github.com"
-          msg="deadman check $(date -u '+%F %T UTC') stale=${STALE:-unknown} heartbeat_age_min=${MINS:-unknown} issues=${ISSUES_STEP:-unknown} alarm=${ALARM_STEP:-skipped} run=${{ github.run_number }}"
+          msg="deadman check $(date -u '+%F %T UTC') stale=${STALE:-unknown} heartbeat_age_min=${MINS:-unknown} issues=${ISSUES_STEP:-unknown} alarm=${ALARM_STEP:-skipped} recovery=${RECOVERY_STEP:-skipped} run=${{ github.run_number }}"
           tree=$(git hash-object -t tree /dev/null)
           commit=$(printf '%s\n' "$msg" | git commit-tree "$tree")
           git push -q --force \

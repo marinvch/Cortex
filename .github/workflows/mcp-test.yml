@@ -29,9 +29,22 @@ jobs:
         run: |
           git config --global user.email ci@example.com
           git config --global user.name CI
-      - name: Install
-        working-directory: mcp
-        run: npm ci
-      - name: Test
+      - name: Test mcp
         working-directory: mcp
         run: npm test
+      # No install step anywhere: nothing in the repo has a runtime dependency, because a plugin
+      # install clones and never runs one. If a step ever needs `npm ci` again, the plugin is
+      # already broken on users' machines — see core/test/install.test.js.
+      #
+      # core/ and index/ have no dependencies of their own — they run straight off the checkout.
+      # Separate steps so a failure names the layer that broke.
+      #
+      # `shell: bash` on purpose: the shell expands the glob and Node receives explicit paths.
+      # `node --test <dir>` works on Node 20 but not 24, and Node's own glob expansion is the
+      # other way round — passing filenames sidesteps both.
+      - name: Test core
+        shell: bash
+        run: node --test core/test/*.test.js
+      - name: Test index
+        shell: bash
+        run: node --test index/test/*.test.mjs

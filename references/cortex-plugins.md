@@ -68,4 +68,30 @@ Plugins are installed to `.claude/settings.json` (Core) and `.claude/plugins.jso
 
 ---
 
+## Declare only what resolves
+
+Every name in a tier must exist in the marketplace it is declared against. An entry naming a
+plugin that does not exist fails at install, and a bundle that half-installs is worse than one
+that never claimed the capability.
+
+This is checked, not trusted: `core/test/bundle.test.js` fetches the official marketplace manifest
+and asserts every declared plugin is really in it. The test exists because this document once
+claimed there was **no** Postman plugin — a claim made by listing the local plugin *cache* (15
+installed plugins) instead of the marketplace *catalog* (286). Postman is in the official
+marketplace, and Cortex declares it in the `api` tier.
+
+If a capability genuinely has no plugin, do not invent a tier for it. Say so and show the plain
+MCP config instead:
+
+```jsonc
+// ~/.claude/settings.json  (or the project's .mcp.json)
+{
+  "mcpServers": {
+    "example": { "command": "npx", "args": ["-y", "some-mcp-server"] }
+  }
+}
+```
+
+---
+
 See: [[vault-architecture]] for how these plugins fit into the knowledge and operating layers.

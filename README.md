@@ -1,10 +1,17 @@
-# 🧠 Cortex — your personal + business second brain (and a brain for every repo)
+# 🧠 Cortex — a context manager for new and legacy codebases
 
-**v1.1.0** · plain-files core · optional live brain · see [CHANGELOG.md](CHANGELOG.md)
+**v2.3.0** · installable as a Claude plugin · see [CHANGELOG.md](CHANGELOG.md)
 
-A plain-markdown knowledge vault, Obsidian-style but **app-optional**. **No build step, no engine**
-— just files you own, readable by any editor and by any AI agent (Claude, Gemini, Copilot, Cursor).
-The core tooling is a few **bash** scripts with zero runtime deps.
+Point Cortex at a repository and it builds real knowledge of it: what is there, how it is wired,
+where it is changing, and what is missing. Then it writes a context layer — a small root
+`AGENTS.md` with a routing table, scoped briefs where they are earned, a domain glossary, and a
+committed memory the whole team shares.
+
+**Every conclusion is a proposal.** Indexing and reporting cannot modify your repository; a
+separate, explicitly invoked skill applies what you choose. The user decides, not the AI.
+
+**No build step, no engine** — plain markdown and a little Node, readable by any editor and by any
+AI agent (Claude, Gemini, Copilot, Cursor).
 
 Since v1.1.0 there is also an **optional** Node MCP server in `mcp/` that turns the vault into live
 `recall`/`capture` tools for MCP-speaking agents. It is strictly additive: everything below works
@@ -19,14 +26,81 @@ Two systems share one folder:
 
 ---
 
-## Quick start (5 minutes)
+## Install as a Claude plugin ⭐
+
+Cortex is a **context manager for new and legacy codebases**. Install it once, run it in any repo:
+
+```
+/plugin marketplace add marinvch/Cortex
+/plugin install cortex
+```
+
+Then, inside the repo you want it to understand:
+
+```
+/cortex-install
+```
+
+It indexes the codebase, writes **one findings report** — issues, gaps, recommendations, ranked —
+and then **stops and asks**. Nothing in your repo is modified until you pick what to act on.
+Indexing and reporting are read-only by construction: a different skill applies changes.
+
+| Command | Does |
+|---|---|
+| `/cortex-install` | index → report → you choose → scaffold |
+| `/cortex-brief` | propose scoped `AGENTS.md` leaves for the areas that earn one |
+| `/cortex-scaffold` | write the context layer once you have chosen |
+| `/cortex-enrich` | add summaries on top of the index (optional, costs tokens) |
+| `/dream` | end-of-day digest into the repo's committed `.cortex/memory/` |
+
+What lands in the target repo:
+
+```
+AGENTS.md          small root brief + a routing table
+CLAUDE.md GEMINI.md   one-line shims
+CONTEXT.md         the domain glossary
+docs/adr/          decisions, created lazily
+<area>/AGENTS.md   scoped leaves, only where you accepted one
+.cortex/
+  index/           generated, gitignored
+  findings/        generated, gitignored
+  memory/          COMMITTED — shared context, secrets refused at the gate
+```
+
+The indexer is deterministic and offline — it asks git what belongs to the repo, resolves imports,
+finds hot spots from history. Run it directly if you like:
+
+```bash
+node index/cortex-index.mjs .      # writes .cortex/index/index.json
+node index/cortex-findings.mjs .   # writes .cortex/findings/<date>.md
+node index/cortex-enrich.mjs plan . # optional: plan the semantic enrichment pass
+```
+
+---
+
+---
+
+## The personal vault (the other half)
+
+Cortex began as a personal second brain, and that half still works — the rituals below manage a
+markdown vault of your own notes, projects and daily logs.
+
+It is **being extracted into its own private repo**, so that this one is purely the shippable
+context manager. Everything from here down describes that half:
+
+```bash
+bash tools/cortex-vault-extract.sh --to ~/cortex-brain          # preview, changes nothing
+bash tools/cortex-vault-extract.sh --to ~/cortex-brain --apply  # copy it out
+```
+
+### Vault quick start (5 minutes)
 
 **1. Get the vault**
 ```bash
 git clone https://github.com/marinvch/ai-os.git
 cd ai-os
-cp home.example.md home.md           # your personal map (gitignored)
-cp -r skills/* .claude/skills/        # expose the rituals as /slash commands
+cp templates/home.md home.md          # your personal map (gitignored)
+bash tools/cortex-sync-skills.sh      # expose the rituals as /slash commands
 ```
 
 **2. Teach the brain who you are** — in Claude Code / Cowork, run:
@@ -59,7 +133,7 @@ etc.), you can also wire the vault up as a live server so `recall`/`capture` bec
 available in **every project on this machine**, not just this repo. One-time, user scope:
 
 ```bash
-cd /path/to/ai-os/mcp && npm install   # once, installs the server's deps
+# no install step — the server has no dependencies
 claude mcp add --scope user ai-os --env AI_OS_ROOT=/path/to/ai-os -- node /path/to/ai-os/mcp/server.js
 ```
 
@@ -144,6 +218,7 @@ skills/* .claude/skills/` to use them as `/slash` commands.
 | `/skill-creator` | on request | Create a tailored new ritual and wire it in |
 | `/cortex-doctor` | periodic | Find & fix orphan/stale/redundant/misplaced files + dead links (structure) |
 | `/cortex-audit` | on request | Dispatch the read-only `cortex-auditor` subagent to scan the whole vault (structure + content signal), then apply safe fixes — the superset of `/audit` + `/cortex-doctor` |
+| `/optimize-context` | per repo | Audit + slim a repo's agent context (AGENTS.md, shims, rules files) |
 | `/optimize-prompt` | automatic | Score each prompt; sharpen vague ones into a confirmed precise prompt, save to `docs/prompts/`, route to the right ritual |
 
 ---
@@ -164,10 +239,26 @@ not deep folders — folders fight `[[wikilinks]]`. How the brain thinks:
 ## Privacy
 
 Personal/business content (`context/`, `inbox/`, `daily/`, `notes/`, `projects/`, `areas/`,
-`resources/`, `decisions/`) is **gitignored** — it never leaves your machine. The committed files
-(this README, `AGENTS.md`, `references/`, `templates/`) are data-free, so the vault stays
-shareable/forkable. When you install a brain into a work repo, **company code never enters this
-vault** — only opt-in, metadata-only registration.
+`resources/`, `decisions/`, plus dated folders under `archives/`) is **gitignored** — it never
+leaves your machine. The committed files (this README, `AGENTS.md`, `references/`, `templates/`)
+are data-free, so the vault stays shareable/forkable.
+
+Archived personal content must land in a gitignored path (`archives/removed/` or a dated
+`archives/<name>-YYYY-MM-DD/`). **Archiving is not sanitizing.**
+
+### The employer firewall
+
+**One vault instance holds exactly one world.** A personal vault stores personal projects and
+knowledge only — never employer or client names, day-job tickets, colleagues, or internal
+architecture. Even role-level detail counts ("front-end at a telecom provider"): the aggregate is
+the leak, and gitignore is not a security boundary.
+
+Work knowledge belongs in a **separate vault instance on the work machine** (the two never sync),
+or in the **work repo's own `AGENTS.md`** via `/install-project`, which stays inside that repo.
+Every ritual enforces this: `/capture` and `/daily` refuse the write, `/audit` and `/cortex-audit`
+treat a breach as a critical finding, `/scan-projects` skips repos under a work directory.
+
+Full rule: [`AGENTS.md`](AGENTS.md#the-employer-firewall-hard-rule--overrides-convenience).
 
 ## No noise = no drift
 

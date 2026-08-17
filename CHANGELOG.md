@@ -5,6 +5,189 @@ this project now versions independently of any package manager (see `VERSION`).
 
 ## [Unreleased]
 
+### Added
+- **`/grilling`** — the shared interview discipline: work a decision as a *design tree*, ask the
+  whole settled *frontier* in one round with a recommended answer for each, and let every round of
+  answers push the frontier outward until no branch is left silently assumed. Facts are the
+  agent's job (dispatch a sub-agent), decisions are the user's.
+
+  Ported because it was a **missing dependency**, not for completeness: `/improve-codebase-architecture`
+  shipped in 2.3.0 telling the reader to "run the `/grilling` skill" for the loop that does the
+  actual work after the report — and no such skill existed. `/analyze-spec`, `/level-up` and
+  `/onboard` all interview the user ad hoc and now have one spelling to borrow.
+
+### Fixed
+- **MIT attribution on `/improve-codebase-architecture`.** It was ported from
+  [mattpocock/skills](https://github.com/mattpocock/skills) by a parallel session without the
+  footer every other ported file carries. A licence obligation, not a style nit.
+
+### Documented
+- `docs/superpowers/specs/2026-08-17-mattpocock-harvest.md` — the full survey of upstream's 18
+  engineering + 7 productivity skills against what Cortex already ships: 5 already ported, 2 not
+  ours to take, 5 already covered by the bundle, 4 worth porting, 9 skipped with reasons. The
+  original survey was run by a parallel session on 2026-08-15 that recorded nothing and was closed,
+  so the work was lost. Writing it down is the point.
+
+## [2.3.0] — 2026-08-17
+
+### Added
+- **`/improve-codebase-architecture` is now a real skill.** It surfaces deepening opportunities —
+  refactors that turn shallow modules into deep ones — reports them as HTML, then works through
+  whichever one you pick. It had been written by a parallel session on 2026-08-15 and only ever
+  existed in the **gitignored** `.claude/skills/` mirror, under a misspelled directory
+  (`improve-codebase-arhitecture`) that did not match its own frontmatter `name:`. It carried no
+  git history, so any mirror rebuild would have destroyed it silently. Promoted to canonical
+  `skills/`, spelling corrected, and listed in the ritual table.
+
+  Its three references to "the `/codebase-design` skill" were dead — `codebase-design` is a
+  reference document (`references/codebase-design.md`), not a ritual. Repointed.
+
+### Fixed
+- **Re-planning an enrichment no longer discards it.** Batch indexes are positional, so adding or
+  removing a layer renumbers every batch after it and the `batch-N.json` files already on disk end
+  up describing a different batch. `validateBatch` treated that as a hallucinated path and dropped
+  every entry — turning a one-file change into a total loss of the enrichment, the opposite of the
+  resumability deterministic batching exists to provide. Found by dogfooding: deleting `.vscode/`
+  removed one layer and the next merge reported **379 issues against 210 summaries, none of which
+  were wrong**.
+
+  A path that is real and indexed is now **kept and reported** when it arrives against a moved
+  batch number; a path absent from the index is still dropped, because "landed in a renumbered
+  batch" and "names a file that does not exist" are different failures. Coverage moved to
+  `mergeEnrichment`, where it is computed across all batches at once — a per-batch gap is
+  meaningless once files can legitimately move between batches.
+
+  Verified by simulating the break: with every batch shifted by one, **198 of 198 surviving
+  summaries were kept and zero dropped**.
+
+### Changed
+- `tools/cortex-sync-skills.sh` — refreshes the gitignored `.claude/skills/` mirror from the
+  canonical `skills/`, with `--check` to report drift. The mirror had rotted to 22 of 30 skills
+  with 9 stale copies, leaving five v2.0 rituals unavailable as slash commands. Mirror-only skills
+  are reported and never removed: they have no git history to recover from.
+- Deleted `.vscode/` — `settings.json` pointed at a `node_modules/typescript/lib` that does not
+  exist, `tasks.json` ran npm scripts from a root `package.json` that does not exist, and
+  `toolsets.json` listed retired engine MCP tools. `/migrate-engine` already named
+  `.vscode/toolsets.json` as an engine artifact to delete.
+
+## [2.2.0] — 2026-08-16
+
+**The plugin actually installs now.** A live install round-trip — clone the repo the way a plugin
+install does, then run the rituals against a real unrelated repository — found three defects that
+166 passing tests could not, because every one of them was hidden by this development machine.
+
+### Fixed
+- **The MCP brain was dead on every fresh install.** `mcp/server.js` imported
+  `@modelcontextprotocol/sdk`, but installing a plugin *clones* the repository — nothing runs
+  `npm install` and no lockfile is honoured. Every user who installed Cortex from v2.0.0 onward
+  got `ERR_MODULE_NOT_FOUND` and no `recall`, `remember` or `recall_memory`. It passed here only
+  because `mcp/node_modules` existed on the machine the tests ran on.
+
+  The SDK is gone. `mcp/lib/stdio.js` implements the MCP stdio transport directly — about 100
+  lines of newline-delimited JSON-RPC replacing 22 MB across ~90 transitive packages, for the four
+  symbols Cortex used. **Cortex now has no runtime dependencies at all**; `git clone` is the whole
+  install. See [ADR 0004](docs/adr/0004-no-runtime-dependencies.md).
+- **`/cortex-audit` was broken for everyone who installed the plugin.** The `cortex-auditor`
+  subagent lived in `.claude/agents/`, which is project-local — an installed plugin loads
+  subagents from `agents/` at its root. The ritual dispatched a subagent that did not exist. Moved
+  to `agents/`.
+- **Repo mode was misdetected on POSIX, and CI had been red about it for five commits.**
+  `detectMode` delegated to `path.basename`, which resolves separators for the host it runs on —
+  and on POSIX a backslash is an ordinary character, so a Windows `AI_OS_ROOT` came back as one
+  long segment and every repo install looked like a vault. `path.win32.basename` understands both
+  separators, so the bug was invisible on Windows while `mcp test` failed on every ubuntu runner
+  from `bd51e11` onward. Which mode a root names is a fact about the string, not the host; both
+  separators are now split explicitly, and a new test reads the source so it fails on **either**
+  platform rather than only on Linux.
+- **`core/*.js` relied on Node's ESM syntax-detection fallback.** No `package.json` above them
+  declared `"type": "module"`, so every run printed `MODULE_TYPELESS_PACKAGE_JSON` and resolved
+  against whatever `package.json` happened to sit above the install directory — which fails
+  outright, not merely noisily, if that one says `"commonjs"`. Added `core/package.json`.
+
+### Added
+- **`core/test/install.test.js`** — the guard that would have caught all three. It reads the source
+  of `core/`, `index/` and `mcp/` and fails on any non-builtin import, any declared runtime
+  dependency, any ESM `.js` file without a `"type": "module"` above it, and any subagent a ritual
+  dispatches that is not shipped in `agents/`. It reads source rather than attempting an import,
+  because the environment is exactly what could not be trusted.
+- **`mcp/test/stdio.test.js`** — pins the protocol edges an SDK used to own: notifications are
+  never answered, unknown methods return `-32601`, a message split across reads still parses, two
+  messages in one read are both handled, and a throwing tool produces `isError` instead of killing
+  the session.
+
+### Changed
+- CI no longer has an install step, and `mcp/package-lock.json` is deleted — there is nothing left
+  to lock. A future `npm ci` in the workflow would mean the plugin is already broken for users.
+- `README`, `mcp/AGENTS.md`, `/connect-brain` and `references/living-cortex.md` no longer tell
+  anyone to run `npm install`.
+
+**182 tests, 0 failures** (was 166).
+
+## [2.1.0] — 2026-08-15
+
+### Added
+- **An `api` tier carrying the official Postman plugin** — full API lifecycle management, powered
+  by the Postman MCP Server. Offered when the index shows an API surface.
+- **`core/test/bundle.test.js`** — fetches the official marketplace manifest and asserts every
+  declared plugin really exists in it, so a bad name fails here rather than on a user's machine.
+  Skips cleanly when the marketplace is unreachable.
+
+### Fixed
+- **Corrected a false claim.** v2.0.0 stated in `references/cortex-plugins.md`, the
+  `/cortex-install` skill and its release notes that there was no Postman plugin in the official
+  marketplace. There is. The claim came from listing the local plugin *cache* — 15 installed
+  plugins — instead of the marketplace *catalog*, which holds 286. All three places are corrected,
+  and the new bundle test is the mechanism that stops the mistake recurring.
+
+## [2.0.0] — 2026-08-15
+
+**Cortex becomes a context manager for new and legacy codebases, installable as a Claude plugin.**
+
+### Added
+- **Installable as a plugin** — `.claude-plugin/{marketplace.json,plugin.json}`. `/plugin
+  marketplace add marinvch/Cortex` then `/plugin install cortex`, at user, project or global scope.
+- **A deterministic index** (`index/`) — asks git what belongs to a repo, resolves imports for
+  JS/TS, Python, Go, Rust and shell, infers layers from structure and hot spots from git history.
+  No LLM, no network: the same tree always yields the same output, so it is safe to re-run in CI.
+- **A findings report** — one ranked markdown artifact and nothing else. The module that finds has
+  no authority to change a repository; `/cortex-scaffold` is the separate skill that applies.
+- **Committed repo memory** (`.cortex/memory/`) — append-only dated files, so several developers
+  and their agents share one context with git as the sync mechanism.
+- **A secret gate** (`core/scrub.js`) — because memory is committed, any write carrying a
+  credential is refused outright rather than sanitised.
+- **Semantic enrichment** (`/cortex-enrich`) — optional summaries, roles and tags on top of the
+  index. Deterministic batching, and validation that assumes the model's output is wrong.
+- New rituals: `/cortex-install`, `/cortex-scaffold`, `/cortex-brief`, `/cortex-enrich`, `/dream`,
+  plus `/wizard`, `/domain-modeling` and `/resolving-merge-conflicts` ported from
+  `mattpocock/skills` (MIT).
+- `references/codebase-design.md` — vocabulary for how code is shaped.
+- `tools/cortex-vault-extract.sh` — moves the personal vault to its own repo. Dry run by default.
+
+### Changed
+- **The MCP server has two modes**, decided by the root it is given: a repo's `.cortex/` serves
+  `recall` · `remember` · `recall_memory`; a personal vault serves the original tools. The vault
+  tools are hidden in repo mode so an agent cannot write `inbox/` into a product repository.
+- **Code is layered `core/` ← `index/` + `mcp/`**, enforced by `core/test/architecture.test.js`.
+  `paths`, `scrub`, `memory` and `date` moved into the kernel.
+- `listProjects` honours `.cortexignore` instead of hard-coding a `README.md` skip.
+- `/analyze-spec` plans wide mechanical changes as expand → migrate → contract.
+- Once-only rituals (`/onboard`, `/migrate-engine`, `/team-init`, `/connect-brain`) carry
+  `disable-model-invocation`, so an agent can never auto-fire them.
+
+### Fixed
+- **`getProjectContext` read outside `AI_OS_ROOT`** — a slug like `../../secret` returned any file
+  on disk. Both candidate paths now go through the existing `resolveInRoot` guard.
+- **One slug rule** across `slug.js`, `cortex-init.sh` and `cortex-scan-projects.sh`, with a parity
+  test. The mismatch made the employer-firewall purge delete a filename nothing ever wrote.
+- **One project-stub contract** — the scanner wrote `**Local path:**` while the viewer selected on
+  `^path:`, so scanner-registered projects were invisible in `cortex.html`.
+
+### Note
+This release moves the project's centre of gravity. The personal-vault half still works and is
+being extracted into its own private repo — see `tools/cortex-vault-extract.sh`.
+
+## [Unreleased]
+
 **Repo health pass: contract enforcement, missing ritual, CI coverage.**
 
 ### Fixed
@@ -129,5 +312,9 @@ bash — no Node, no Python, no engine. **Breaking:** the Node installer is reti
 - Demonstrated end-to-end on a real repo (`ai_saas`): brain installed, old engine migrated (10
   verified memory facts harvested), nested briefs created for auth / webhooks / RAG.
 
+[2.3.0]: https://github.com/marinvch/Cortex/releases/tag/v2.3.0
+[2.2.0]: https://github.com/marinvch/Cortex/releases/tag/v2.2.0
+[2.1.0]: https://github.com/marinvch/Cortex/releases/tag/v2.1.0
+[2.0.0]: https://github.com/marinvch/Cortex/releases/tag/v2.0.0
 [1.1.0]: https://github.com/marinvch/ai-os/releases/tag/v1.1.0
 [1.0.0]: https://github.com/marinvch/ai-os/releases/tag/v1.0.0

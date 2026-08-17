@@ -1,122 +1,204 @@
 # Cortex Vault — Operating Manual
 
-The single source of truth for any AI agent working in this vault. Claude reads `CLAUDE.md`
-(a shim importing this file); Gemini reads `GEMINI.md` (same). Other tools read this file natively.
+The single source of truth for any AI agent working in this vault. Claude reads `CLAUDE.md`,
+Gemini reads `GEMINI.md` — both are shims importing this file. Other tools read it natively.
 
 ## What this is
 
-A **personal + business second brain** — a plain-markdown knowledge vault, Obsidian-style but
-app-optional. No build step, no engine — the core is just files you own, readable by any editor and
-by AI. (An **optional** Node MCP "brain" in `mcp/` adds live recall/capture; the vault works fully without it.) Two systems share one folder: a **knowledge layer** (capture → notes → maps) and an
-**operating layer** (who you are, what you can reach, and the rituals that keep it alive).
+A **personal + business second brain**: a plain-markdown knowledge vault, Obsidian-style but
+app-optional. No build step, no engine — just files you own, readable by any editor and by AI.
+One folder holds two systems: a **knowledge layer** (capture → notes → maps) and an **operating
+layer** (who you are, what you can reach, the rituals that keep it alive). The Node MCP brain in
+`mcp/` adds live recall/capture and is **optional** — the vault works fully without it.
 
 ## The one rule (privacy)
 
 Personal and business-sensitive content lives in **gitignored** folders: `context/`, `inbox/`,
-`daily/`, `notes/`, `projects/`, `areas/`, `decisions/`. Committed files (`README`, this manual,
-`references/` frameworks, `templates/`) stay **data-free** so the vault stays shareable/forkable.
-Never write personal facts into committed template files.
+`daily/`, `notes/`, `projects/`, `areas/`, `decisions/`, plus every dated folder under `archives/`.
+Committed files (`README`, this manual, `references/`, `templates/`) stay **data-free** so the vault
+stays shareable/forkable. Never write personal facts into a committed file.
+
+Archived personal content must land in a gitignored path — `archives/removed/` or a dated
+`archives/<name>-YYYY-MM-DD/` folder. **Archiving is not sanitizing.**
+
+## The employer firewall (hard rule — overrides convenience)
+
+**One vault instance holds exactly one world.** This instance is the **personal machine**: personal
+projects, principles, and knowledge only.
+
+**Never write into this vault:** employer or client names · day-job projects, tickets, features, or
+bugs · work deadlines, sprints, or standups · colleague names · internal architecture, URLs,
+credentials, or code. This holds even for seemingly harmless role-level detail ("front-end at a
+telecom provider") — the aggregate is the leak, and gitignore is not a security boundary.
+
+**Where work knowledge belongs instead:** a separate vault instance on the work machine (the two
+never sync), or the work repo's own `AGENTS.md` via `/install-project`, which stays in that repo.
+
+**Enforcement — every ritual obeys this:**
+- `/onboard` — on a personal install, never ask for employer, client, or day-job detail.
+- `/capture`, `/daily` — day-job material: **refuse the write**, say where it belongs. Never
+  "sanitize and file anyway."
+- `/audit`, `/cortex-doctor`, `/cortex-audit` — employer content is a **critical finding**, not a
+  style nit. Archive to a gitignored path and report it.
+- `/scan-projects` — personal repos only; never a repo under a work directory.
+
+Applied 2026-08-03: prior day-job content was stripped into
+`archives/work-content-removed-2026-08-03/` (gitignored, never committed).
 
 ## How the vault is organized
 
-- `home.md` — the Map of Content. Entry point. Start here.
-- `inbox/` — capture zone. Everything lands here first.
-- `daily/` — one note per day (`YYYY-MM-DD.md`). Log + journal.
-- `notes/` — permanent, atomic, `[[wikilinked]]` notes. The actual knowledge graph.
-- `projects/` — outcome + deadline (personal or business). `areas/` — ongoing responsibilities.
-  `resources/` — topic reference material. (PARA.)
-- `context/` — about-me, about-business, priorities, how-i-work, values, current-focus.
-- `connections.md` — every tool/data source the vault can reach.
-- `decisions/log.md` — append-only "what I decided and why."
-- `references/` — the frameworks ([[operating-principles]], [[vault-architecture]]), voice.
-- `templates/` — copy these to start new notes. `archives/` — old stuff; move, don't delete.
+`home.md` is the entry point — a Map of Content linking out to everything that matters.
+
+| Path | Holds | Note |
+|---|---|---|
+| `inbox/` | raw capture | everything lands here first; empty it weekly |
+| `daily/` | one note per day | `YYYY-MM-DD.md`; log + journal |
+| `notes/` | the knowledge graph | permanent, atomic, wikilinked |
+| `projects/` | outcome + deadline | PARA |
+| `areas/` | ongoing responsibility, no end date | PARA |
+| `resources/` | topic reference material | PARA |
+| `context/` | who the user is | about-me, priorities, how-i-work, values, current-focus |
+| `connections.md` | every tool/data source the vault can reach | |
+| `decisions/log.md` | append-only "what I decided and why" | |
+| `references/` | the frameworks | [[operating-principles]], [[vault-architecture]], [[codebase-design]], voice |
+| `templates/` | starters | copy to begin a new note |
+| `archives/` | old stuff | **move, never delete** |
 
 ## How this brain thinks
 
-Follow [[operating-principles]]: **Notice → Decide → Build.** Capture relentlessly (knowledge
-leaves the user's head). Before automating, eliminate waste first, then default to the lowest
+Follow [[operating-principles]]: **Notice → Decide → Build.** Capture relentlessly so knowledge
+leaves the user's head. Before automating, eliminate the waste first, then default to the lowest
 autonomy that works. Build the boring, deterministic version and validate each step. The four
-layers you're maintaining are in [[vault-architecture]]: Capture, Knowledge, Context, Cadence.
+layers you maintain are in [[vault-architecture]]: Capture, Knowledge, Context, Cadence.
 
 ## Prompt Optimization Protocol
 
-Before acting on a prompt, score it: under 10 words `+2`; no action verb `+1`; no component
-reference `+1`; no domain keyword `+1`.
+Score each incoming prompt: under 10 words `+2`; no action verb `+1`; no component reference (path,
+`` `backticked` `` token, `file.ext`, `#123`, URL) `+1`; no domain keyword `+1`.
 
-- **Action verbs:** add, create, update, delete, fix, remove, migrate, refactor, write, build,
-  review, audit, explain, document, test(s), rename, move, debug, optimi[sz]e, install, scan,
-  implement, generate, wire, split, merge, run.
-- **Component reference:** a path (`a/b`), a `` `backticked` `` token, a `file.ext`, a `#123`, or a URL.
-- **Domain keywords:** auth, db, database, api, ui, schema, test(s), hook(s), skill(s), vault,
-  graph, mcp, git, ci, cli, doc(s), readme, agent(s), prompt(s).
+**Score 4 or higher → run `/optimize-prompt` first.** Below 4, act on the prompt as written and say
+nothing about scoring. Skip scoring entirely for steers (`yes`, `go ahead`), status checks (`is it
+done`), slash commands, anything naming an exact file path, and anything very long.
 
-**Score 4 or higher → run `/optimize-prompt` first** — ask at most 2 questions grounded in this
-repo's real names, synthesize one precise prompt, confirm it, save it to `docs/prompts/`, then
-route to the named ritual. Below 4, act on the prompt as written and say nothing about scoring.
+Claude Code enforces this via a `UserPromptSubmit` hook; other agents apply it by judgment. The
+exact word lists and bypass rules live in `skills/optimize-prompt/SKILL.md`. Set
+`CORTEX_NO_OPTIMIZE=1` to disable it.
 
-**Bypass entirely (no score, no directive) when the prompt:** is empty; starts with `/`; is over
-2000 characters; is over 60 words; is a steer of two words or fewer (`yes`, `ok`, `go ahead`,
-`stop`, `continue`, …); is a status check of eight words or fewer opening with
-is/are/was/were/did/does/do/has/have + it/this/that/we/they/everything/all (`is it done`, `did it
-work` — clarifying these improves nothing); contains `just`, `quickly`, `only`, `typo`, or
-`rename`; or names an exact file path or `file:line`. In Claude Code a `UserPromptSubmit` hook enforces all of this
-automatically; every other agent applies it from this section. Set `CORTEX_NO_OPTIMIZE=1` to
-disable the optimizer entirely.
+## The rituals
 
-## The rituals (canonical in `skills/`; copy to `.claude/skills/` for `/slash` commands)
+Each is a plain-markdown `SKILL.md` under `skills/` — the canonical copy. Expose them as `/slash`
+commands with `bash tools/cortex-sync-skills.sh`, or just name a ritual to any AI tool. That
+mirror is gitignored, so nothing keeps it current — `--check` reports drift, and a plain `cp -r`
+never removes anything or refreshes a changed skill. An installed plugin loads `skills/` directly
+and needs no mirror at all.
 
-- `/onboard` (once) — interview the user, fill `context/`, seed `home.md`, populate `connections.md`.
-- `/capture` (anytime) — one-line drop to `inbox/` or today's daily note.
-- `/daily` (each day) — start today's daily note from the template; surface priorities + due items.
-- `/weekly-review` (weekly) — empty `inbox/`, update `projects/`, restamp `current-focus`, archive stale.
-- `/audit` (weekly) — read-only Four-Layer health score with the top gaps to close.
-- `/level-up` (biweekly) — Notice→Decide→Build interview; surface one piece of leverage; ship one artifact.
-- `/install-project` (per repo) — stamp a *codebase brain* into a specific repo: scans the code and
-  writes a project `AGENTS.md` + scoped `/plan-feature` and `/investigate-bug` skills. Isolated to
-  that repo — company code never enters this personal vault.
-- `/scan-projects` (anytime) — opt-in, metadata-only bridge: list which repos on your machine have a
-  codebase brain and register the missing ones into `projects/` (name/path/URL/stack only — no code).
-  Pairs with `cortex-init --register-to-vault`. Keeps the privacy firewall intact.
-- `/migrate-engine` (per repo, once) — migrate a repo off the OLD engine-based AI OS (`.ai-os/` +
-  `.github/ai-os/` MCP system) onto the plain-files brain. **Harvests the engine's memory store into
-  `AGENTS.md` first, then removes the old files** so no knowledge is lost across the breaking change.
-- `/analyze-spec` (per feature) — Spec-Driven Development grounded by the repo brain: brainstorm →
-  design spec → plan, **no code**. Bridges Cortex (context) with Superpowers (workflow). Use for
-  risky/critical changes; `/plan-feature` stays the lightweight path for routine tickets.
-- `/scope-area` (per critical part) — give a critical directory its own deep **scoped `AGENTS.md`
-  leaf** + a routing table in root, so agents load narrow, high-signal context (faster, cheaper,
-  less drift). One filename (`AGENTS.md`), nested — not a sprawl of per-topic files. Split only
-  where there's a real invariant/gotcha.
-- `/reindex` (periodic) — keep the vault navigable as it grows: regenerate the visual **navigator**
-  (`tools/cortex.sh` → `cortex.html`, an Obsidian-style force graph + search), nominate
-  topics that need a **Map of Content**, and resolve genuine dead links. Navigate by MOCs + links,
-  not folder depth.
-- `/connect-brain` (once per machine) — register the live **MCP brain** (`mcp/server.js`) at user scope
-  so every project on this machine can `recall`/`capture` against the vault with zero per-project setup.
-- `/setup-plugins` (per machine/team) — install the **Cortex Core plugin bundle** out-of-the-box
-  (analysis + skill/plugin creation) via `ai-os setup-plugins`; offer the optional tiers by role.
-- `/team-init` (leader, once) — create + seed the shared **team-brain** repo (one folder per project) and push.
-- `/team-add` (member, per product repo) — clone the team-brain locally + drop a generic `.cortex/connector.json`
-  so teammates inherit the wiring on clone. Never auto-commits the product repo.
-- `/catch-me-up` (after time away) — assemble brain notes + team-brain git history since a date via
-  `catch_me_up`, then summarize *what changed & why*.
-- `/skill-creator` (on request) — create a tailored new ritual: ask intent, write a plain
-  `skills/<name>/SKILL.md`, and wire it into `AGENTS.md` + README + `.claude/skills/`. Cortex grows
-  its own skills on demand. (Adapted from Anthropic's skill-creator; deeper rigor via `superpowers:writing-skills`.)
-- `/cortex-doctor` (periodic) — the **vault architecture doctor**: scans *every* file for orphan
-  (non-connected) files, dead links, stale/old files, redundant duplicates, and misplaced/malformed
-  files, then fixes them (wire in, archive, move — never delete) so Cortex stays structurally optimal.
-  Structural health, distinct from `/audit` (content-layer scoring) and `/reindex` (graph regen).
-- `/cortex-audit` (on request) — the **one-shot meta-audit**: dispatches the read-only
-  `cortex-auditor` subagent (`.claude/agents/cortex-auditor.md`) to scan the whole vault in an
-  isolated context — structure *and* a four-layer content-health signal — then applies the safe
-  fixes and surfaces the judgment calls. The subagent-driven superset of `/audit` + `/cortex-doctor`;
-  reach for it when you want "check everything and clean it up" in a single step.
-- `/optimize-prompt` (automatic) — the **prompt gate**: scores each incoming prompt and, when it's
-  vague, asks up to two grounded questions, synthesizes one precise prompt for confirmation, saves it
-  to `docs/prompts/` (gitignored), and routes the work to the right ritual. Enforced by a
-  `UserPromptSubmit` hook in Claude Code; by the protocol section above everywhere else.
+| Ritual | When | Does |
+|---|---|---|
+| `/onboard` | once | interview the user; fill `context/`, `home.md`, `connections.md` |
+| `/capture` | anytime | one-line drop to `inbox/` or today's daily note |
+| `/daily` | each day | open today's note; surface priorities + due items |
+| `/weekly-review` | weekly | empty `inbox/`, update `projects/`, restamp `current-focus` |
+| `/audit` | weekly | read-only four-layer health score + top gaps |
+| `/level-up` | biweekly | Notice→Decide→Build interview; ship one artifact |
+| `/reindex` | periodic | regenerate the navigator graph, nominate MOCs, fix dead links |
+| `/cortex-doctor` | periodic | find + fix orphans, dead links, stale/duplicate/misplaced files |
+| `/cortex-audit` | on request | dispatch the `cortex-auditor` subagent, then apply its fixes |
+| `/cortex-install` | per repo | index a codebase, report findings, scaffold only what the user picks |
+| `/cortex-scaffold` | on request | write the context layer — root `AGENTS.md`, shims, `CONTEXT.md`, `docs/adr/` |
+| `/cortex-enrich` | on request | add summaries/roles/tags on top of the index. Costs tokens; optional |
+| `/cortex-brief` | per critical area | propose scoped `AGENTS.md` leaves from the index + wire the routing table |
+| `/dream` | end of day | consolidate the day into the repo's committed `.cortex/memory/` |
+| `/optimize-context` | per repo | audit + slim that repo's agent context files |
+| `/install-project` | per repo | stamp a codebase brain into a repo — stays in that repo |
+| `/scope-area` | per critical dir | give it a scoped `AGENTS.md` leaf + a routing table in root |
+| `/domain-modeling` | per repo, ongoing | sharpen that repo's glossary — write its `CONTEXT.md` + ADRs |
+| `/analyze-spec` | per risky feature | brainstorm → design spec → plan. **No code.** |
+| `/migrate-engine` | per repo, once | move off the retired `.ai-os/` engine |
+| `/resolving-merge-conflicts` | on conflict | resolve a stuck merge/rebase by intent, hunk by hunk. Never `--abort` |
+| `/wizard` | on request | generate a script that walks a *human* through steps only they can do |
+| `/scan-projects` | anytime | register personal repos into `projects/` — metadata only |
+| `/connect-brain` | once per machine | register `mcp/server.js` at user scope for recall/capture |
+| `/setup-plugins` | per machine | install the Cortex Core plugin bundle |
+| `/team-init` | leader, once | create + seed the shared team-brain repo |
+| `/team-add` | per product repo | clone the team-brain; drop `.cortex/connector.json` |
+| `/catch-me-up` | after time away | brain notes + team-brain git history → what changed & why |
+| `/grilling` | before committing to a plan | interview in rounds until the design tree has no unresolved branch |
+| `/improve-codebase-architecture` | on request | find deepening opportunities in a repo, report them as HTML, work one |
+| `/skill-creator` | on request | write a new `skills/<name>/SKILL.md` and wire it in |
+| `/optimize-prompt` | automatic | the prompt gate (see the protocol above) |
 
-Each ritual is a plain-markdown `SKILL.md` under `skills/` (the canonical copy). Expose them as
-`/slash` commands with `cp -r skills/* .claude/skills/`, or just say a ritual's name to any AI tool.
-The `cortex-auditor` custom subagent lives in `.claude/agents/` and is invoked by `/cortex-audit`.
+**Gotchas worth knowing before you pick one:**
+- The three health rituals are not interchangeable — `/audit` scores *content*, `/cortex-doctor`
+  fixes *structure*, `/reindex` rebuilds the *graph*. `/cortex-audit` is the subagent-driven
+  superset; reach for it when you want "check everything and clean it up" in one step.
+- `/migrate-engine` **harvests the old memory store into `AGENTS.md` before deleting anything.**
+  Harvest first, delete second — otherwise knowledge is lost across the breaking change.
+- `/analyze-spec` is the heavyweight path; `/plan-feature` (written by `/install-project`) stays the
+  lightweight one for routine tickets.
+- `/scan-projects` and `/install-project` never let company code into this vault — that's the
+  firewall above, not a style preference.
+- `/scope-area` nests one filename (`AGENTS.md`), never a sprawl of per-topic files. Split only
+  where a real invariant or gotcha lives.
+- `/optimize-context` targets **other repos**; `/cortex-doctor` targets this vault. Same instinct,
+  different subject. It never deletes prose on its own authority.
+- `/domain-modeling` writes a `CONTEXT.md` **in the target repo** — that repo's glossary of terms.
+  It is *not* this vault's `context/` (who you are), and its ADRs are *not* `decisions/log.md`
+  (your personal decisions). Same word, two different things; never merge them.
+- `/wizard` output handles credentials, so it lands in the target repo's `scripts/` or the
+  scratchpad — **never in this vault**, and never committed with values baked in.
+- `/onboard`, `/migrate-engine`, `/team-init` and `/connect-brain` carry
+  `disable-model-invocation: true` — they are once-only or destructive, so an agent may never
+  auto-fire them. The user invokes them by name. Keep the flag when editing their frontmatter.
+- `/cortex-install` **never modifies a target repo before the user chooses.** Indexing and the
+  findings report are read-only by construction — `/cortex-scaffold` is the separate skill that
+  applies changes. If you are editing source before the user picked something, you have left the
+  skill.
+- The MCP server has **two modes, decided by the root it is given**: point it at a repo's
+  `.cortex/` and it serves `recall` · `remember` · `recall_memory`; point it at a personal vault
+  and it serves the original `capture` · `catch_me_up` · project tools. The vault tools are hidden
+  in repo mode on purpose — offering them would invite an agent to write `inbox/` and `daily/`
+  into someone's product repository.
+- `.cortex/index/` and `.cortex/findings/` are generated and gitignored in a target repo.
+  `.cortex/memory/` is **committed** — that is how several developers share one context. The
+  asymmetry is deliberate, and it makes the privacy rule a hard requirement: `mcp/lib/scrub.js`
+  refuses any memory write carrying a credential, and never sanitises silently.
+- The indexer (`index/`) asks **git** what belongs to a repo, not `.cortexignore`. Those answer
+  different questions — `.cortexignore` says what is not *knowledge in a vault*, which would drop
+  a repo's own `tools/` and `skills/` from its index.
+- Enrichment is **additive and optional**. `index.json` stays the source of truth for structure;
+  `enriched.json` only attaches prose. A missing or stale enrichment degrades Cortex to
+  deterministic behaviour — it must never break it, and must never edit `index.json`.
+
+## The code layers
+
+```
+      core/          shared kernel — depends on nothing else in this repo
+     /     \         paths (the root guard) · scrub (the secret gate) · memory · date
+ index/    mcp/      leaves — depend on core, never on each other
+```
+
+### Where to look
+
+Read this file, match your work to a row, then open **one** leaf. Do not read all three.
+
+| Working in | Read first |
+|---|---|
+| `core/` — paths, scrub, memory, date | [`core/AGENTS.md`](core/AGENTS.md) |
+| `index/` — indexer, findings, enrichment | [`index/AGENTS.md`](index/AGENTS.md) |
+| `mcp/` — the live brain, the `ai-os` CLI | [`mcp/AGENTS.md`](mcp/AGENTS.md) |
+| `skills/`, `templates/`, `references/` | this file is enough |
+
+Domain terms are defined once in [`CONTEXT.md`](CONTEXT.md); decisions and their rejected
+alternatives are in [`docs/adr/`](docs/adr/).
+
+`core/test/architecture.test.js` enforces this: it fails if `core/` reaches upward, or if either
+leaf imports the other. It exists because the rule was already broken once — `index/` was pulling
+the secret scanner and a date helper straight out of `mcp/lib/`. Shared code goes in `core/`;
+convenience imports across leaves are how two packages get welded into one.
+- [[codebase-design]] is vocabulary, not a ritual — the words for *how code is shaped* (module,
+  interface, depth, seam, adapter). [[operating-principles]] decides what to build; that decides
+  what it looks like. `/analyze-spec` and `/scope-area` should both speak it.
+
+The `cortex-auditor` subagent lives in **`agents/`** at the repo root — where an installed plugin
+loads subagents from — and is invoked by `/cortex-audit`. `.claude/agents/` would work in this
+checkout and ship to nobody.

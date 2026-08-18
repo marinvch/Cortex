@@ -108,7 +108,9 @@ and needs no mirror at all.
 | `/cortex-enrich` | on request | add summaries/roles/tags on top of the index. Costs tokens; optional |
 | `/cortex-brief` | per critical area | propose scoped `AGENTS.md` leaves from the index + wire the routing table |
 | `/dream` | end of day | consolidate the day into the repo's committed `.cortex/memory/` |
+| `/handoff` | leaving work mid-flight | compact this conversation to the OS temp dir for the next agent |
 | `/optimize-context` | per repo | audit + slim that repo's agent context files |
+| `/writing-for-agents` | writing any agent-facing doc | the authoring discipline behind every file Cortex writes |
 | `/install-project` | per repo | stamp a codebase brain into a repo — stays in that repo |
 | `/scope-area` | per critical dir | give it a scoped `AGENTS.md` leaf + a routing table in root |
 | `/domain-modeling` | per repo, ongoing | sharpen that repo's glossary — write its `CONTEXT.md` + ADRs |
@@ -141,11 +143,25 @@ and needs no mirror at all.
   where a real invariant or gotcha lives.
 - `/optimize-context` targets **other repos**; `/cortex-doctor` targets this vault. Same instinct,
   different subject. It never deletes prose on its own authority.
+- `/writing-for-agents` and `/optimize-context` are the two halves of one job: the first is how to
+  **write** an agent-facing document, the second **audits** one already written. Reach for the
+  discipline before authoring a brief or a skill, not after the audit says it is bloated.
+- `/handoff`, `/dream` and `/catch-me-up` all move context across a gap and are **not**
+  interchangeable. The cut is in-flight state versus durable knowledge: `/handoff` writes
+  ephemerally to the OS temp dir for the *next agent right now*; `/dream` commits what a future
+  reader of the codebase needs; `/catch-me-up` writes nothing and reads. A session that produced
+  both wants both — running `/handoff` alone on a day that taught you something loses the lesson.
 - `/domain-modeling` writes a `CONTEXT.md` **in the target repo** — that repo's glossary of terms.
   It is *not* this vault's `context/` (who you are), and its ADRs are *not* `decisions/log.md`
   (your personal decisions). Same word, two different things; never merge them.
 - `/wizard` output handles credentials, so it lands in the target repo's `scripts/` or the
   scratchpad — **never in this vault**, and never committed with values baked in.
+- `/cortex-install` is **model-invocable on purpose** — an agent may start the sequence when a repo
+  plainly needs it. What protects the repo is the **consent gate**, not an invocation flag: with no
+  `.cortex/` yet, it asks before the first write; once `.cortex/` exists, re-indexing is free.
+  Do not re-add `disable-model-invocation` to it for consistency with the four below — that flag
+  marks *once-only or destructive*, not *read-only*. See
+  [ADR 0005](docs/adr/0005-the-install-sequence-may-start-itself.md).
 - `/onboard`, `/migrate-engine`, `/team-init` and `/connect-brain` carry
   `disable-model-invocation: true` — they are once-only or destructive, so an agent may never
   auto-fire them. The user invokes them by name. Keep the flag when editing their frontmatter.
@@ -153,6 +169,42 @@ and needs no mirror at all.
   findings report are read-only by construction — `/cortex-scaffold` is the separate skill that
   applies changes. If you are editing source before the user picked something, you have left the
   skill.
+- **The findings report is `/cortex-install`'s script, so `analyse()`'s ranking is control flow.**
+  The wizard walks `offers()` top-down — severity decides which question a user is asked first.
+  Re-rank a finding and you change the interview, not just a document. Offers also collapse by
+  action, which is what keeps a thirty-finding report from becoming a thirty-question interview; and
+  severity never implies an offer (*no test files found* is high, and Cortex has no action for it).
+  Read the worklist with `cortex-findings.mjs --offers`, which writes nothing. See
+  [ADR 0006](docs/adr/0006-the-report-is-the-wizards-script.md).
+- **A destructive shell tool must route its target through `resolve_in_root` (`tools/_cortex-lib.sh`).**
+  It is the shell counterpart of `core/paths.js`, and it lives in the shared lib so the next tool
+  inherits it instead of re-deriving it. `cortex-rm.sh` would otherwise archive a file from outside
+  the vault — breaking the one promise it makes, since it cannot recover a file whose original path
+  it just erased. Not a string-prefix check: a symlink out of the root passes any prefix comparison.
+  `cortex-vault-extract.sh` and `cortex-scan-projects.sh` were checked and do not need it. See
+  [ADR 0010](docs/adr/0010-the-shell-half-gets-the-guard-too.md).
+- **The shell half has behaviour tests now — `bash tools/test/run.sh`.** `bash -n` and shellcheck
+  never *run* a script, which is how four real bugs shipped in `tools/server/` and were found by
+  reading rather than by CI. Tests build real git repos in temp dirs (a bare repo on disk is a
+  complete remote, so no network), and every test touching `$HOME` must override it. They run in the
+  `cortex-init test` workflow. Add a case there when you touch anything under `tools/`.
+- **`mcp/lib/vault.js` is the only door onto a vault root.** Nothing else under `mcp/` may join a
+  path onto one — ask the Vault (`list` · `entries` · `read` · `append` · `write` · `abs` ·
+  `exists` · `isFile` · `isDirectory` · `mtimeMs`), which takes root-relative paths and resolves
+  every one through `core/paths.js`. `mcp/test/vault-is-the-only-door.test.js` enforces it, twice:
+  a scan for `join(root, …)`, plus an assertion that the four converted modules import no `node:fs`
+  — because `recall` bypassed the guard through a closure variable without ever writing that call.
+  The three allowlisted files join onto the **install** directory or a git clone, not a vault. The
+  Vault does not scrub: secret refusal is policy and stays in `core/scrub.js`. See
+  [ADR 0007](docs/adr/0007-the-vault-is-the-only-door.md).
+- **`mode` and `audience` are two different questions — never conflate them.** `mcp/lib/mode.js`
+  answers *what kind of brain this root is* (repo vs vault, decided by whether it ends in
+  `.cortex`). `mcp/lib/resolve.js` answers *who it serves* (solo · team · server). They are
+  orthogonal: a repo-mode brain can run on a server, a vault-mode brain can belong to a team. Solo
+  and team are **detected** from a `.cortex/connector.json` found by walking up from the cwd; server
+  is **declared** with `CORTEX_AUDIENCE=server`, because it leaves no filesystem trace and declaring
+  beats detecting. The resolver never invents a root — `AI_OS_ROOT` unset stays a hard exit. See
+  [ADR 0008](docs/adr/0008-three-audiences-one-seam.md).
 - The MCP server has **two modes, decided by the root it is given**: point it at a repo's
   `.cortex/` and it serves `recall` · `remember` · `recall_memory`; point it at a personal vault
   and it serves the original `capture` · `catch_me_up` · project tools. The vault tools are hidden

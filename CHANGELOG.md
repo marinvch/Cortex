@@ -3,9 +3,290 @@
 All notable changes to Cortex. Format based on [Keep a Changelog](https://keepachangelog.com);
 this project now versions independently of any package manager (see `VERSION`).
 
-## [Unreleased]
+## [2.8.1] — 2026-08-18
+
+### Fixed
+- **`cortex-vault-extract.sh` could delete the personal layer after an incomplete copy.** The script
+  is careful by design — dry-run by default, `--apply` to copy, `--remove-source` as a separate
+  opt-in, and a verification before anything is deleted. Its own header says why: *the personal layer
+  is gitignored, so it exists only in your working tree, and a careless delete is unrecoverable.*
+
+  The verification counted the wrong set. `copied=$(find "$DEST" -type f | wc -l)` counts
+  **everything already in the destination**, not what this run copied. Verified: a destination
+  holding 8 unrelated files reported `copied 10 files` for a 2-file move. A non-empty destination —
+  what you have after a first attempt goes wrong — inflated the number enough for a partial copy to
+  clear the `-lt "$total"` guard, and `--remove-source` would then delete the source.
+
+  It now counts per planned path, comparing source and destination with the same
+  `.gitkeep`/`README.md` exclusions the plan phase uses, and refuses to remove anything if any path
+  is short — naming which. A test proves a copy that fails never reaches the delete.
 
 ### Added
+- **Behavioural tests for `cortex-vault-extract.sh`** (21 assertions; 107 shell assertions total) —
+  the last untested destructive tool. Pins that the dry run writes nothing, `--to` is required, it
+  refuses outside the Cortex repo, an empty vault exits 0, `--apply` leaves the source in place, and
+  `--remove-source` keeps the `.gitkeep` and `README.md` placeholders.
+
+## [2.8.0] — 2026-08-18
+
+### Fixed
+- **`cortex-rm.sh` would archive a file from outside the vault.** Verified, not theorised:
+
+  ```
+  $ cd vault && bash tools/cortex-rm.sh ../outside/secret.md
+  ✓ archived → archives/removed/secret.20260818-134621.md
+  ```
+
+  It did `ROOT="$(pwd)"` and then `[ -f "$ROOT/$F" ]`, which accepts `../` without complaint.
+  ADR 0007 made `mcp/lib/vault.js` the only door onto a vault root for exactly this reason; **the
+  bash half never got the same treatment.**
+
+  Not remote-exploitable — it is a local CLI run with a path someone typed. It was worth fixing
+  anyway because the tool cannot keep its own promise: it says *archive, don't delete* and prints
+  "recover from `archives/removed/`", and for a file dragged in from outside, the original location
+  is gone from the record. And because Cortex is driven by agents, which construct paths — "a person
+  would not type that" is not a property of this codebase.
+
+### Added
+- **`resolve_in_root` in `tools/_cortex-lib.sh`** — the shell counterpart of `core/paths.js`. It
+  lives in the shared lib, not in `cortex-rm.sh`, so the next destructive tool inherits the guard
+  instead of re-deriving it; "five modules each had to remember" is the failure ADR 0007 was written
+  about. Uses `cd` + `pwd -P` rather than `realpath` (absent on macOS by default, and ADR 0004 keeps
+  this repo dependency-free), and walks up to the deepest existing ancestor so a target that does not
+  exist yet still resolves. Not a string-prefix check: a symlink out of the root passes any prefix
+  comparison and is still an escape. Recorded in
+  [ADR 0010](docs/adr/0010-the-shell-half-gets-the-guard-too.md).
+- **Behavioural tests for `cortex-rm.sh` and `cortex-sync-skills.sh`** (72 shell assertions total).
+  Six `cortex-rm.sh` promises are pinned that never were: the note is moved rather than deleted,
+  `[[slug|alias]]` becomes the alias, a bare `[[slug]]` becomes plain text, `archives/` is not
+  rewritten, and **an unrelated link in the same file survives** — the de-link pass `sed -i`s every
+  note containing the slug, so a greedy pattern would quietly damage the whole vault, and two links
+  in two files would not catch it.
+
+  For `cortex-sync-skills.sh`, the test that matters is that a **mirror-only** skill survives a full
+  sync. `.claude/skills/` is gitignored, so deleting one is unrecoverable — which is exactly what
+  nearly happened on 2026-08-17 to a skill a parallel session had written there and nowhere else.
+
+  Checked and deliberately left alone: `cortex-vault-extract.sh` resolves its root from the script's
+  own location, and `cortex-scan-projects.sh` only removes inside `$VAULT/projects/` under a
+  slugified name, which cannot express a traversal segment. Adding a guard where there is no door is
+  noise, and noise is how a real guard stops being noticed.
+
+## [2.7.0] — 2026-08-18
+
+### Added
+- **`server-setup.sh` provisions the cron half.** It set up the git half of server mode and stopped;
+  scheduling was a section of `references/living-cortex.md` a human copied by hand.
+
+  `bash tools/server/server-setup.sh cron <clone-url> [work-dir]` clones the working brain, creates
+  the env file, and **prints** the two crontab lines it recommends — changing nothing else. Re-run
+  with `--install` to write them into a marked block (`# cortex-cron (managed)`) that replaces any
+  previous one and leaves every other cron line untouched.
+
+  **Printing is the default on purpose.** A crontab is user-global, easy to clobber and annoying to
+  reconstruct, and people run setup scripts speculatively. This is the consent structure Cortex
+  already uses (ADR 0005, ADR 0006) applied to a new surface: read and report, apply on request.
+
+  The cron script path is resolved from `server-setup.sh`'s own location. The docs hardcoded
+  `$HOME/ai-os`, which is wrong for anyone who cloned elsewhere — and a provisioning step that prints
+  a path which does not exist is worse than one that prints nothing, because it looks finished.
+
+### Fixed
+- **The documentation told operators to put a live API key in their crontab.** The published example
+  was `ANTHROPIC_API_KEY=sk-... bash cortex-cron.sh --daily` as a crontab line. `crontab -l` prints
+  it — the one command anyone runs to check their schedule — and it is carried into any backup of
+  `/var/spool/cron`. It also contradicted the rest of the repo, where `core/scrub.js` refuses a memory
+  write carrying a credential and `/wizard` output is never committed with values baked in. **The
+  docs were asking for exactly what the code refuses.**
+
+  The key now lives in `${XDG_CONFIG_HOME:-$HOME/.config}/cortex/cron.env` at mode `0600`, which the
+  crontab lines *source*. Created with `umask 077` rather than a `chmod` afterwards, so it is never
+  briefly world-readable, and never overwritten if it already exists. `cortex-cron.sh`'s own usage
+  comment stopped teaching the pattern too. Recorded in
+  [ADR 0009](docs/adr/0009-provisioning-prints-before-it-installs.md).
+
+## [2.6.1] — 2026-08-18
+
+### Added
+- **The shell half has behaviour tests.** `bash tools/test/run.sh` — a dependency-free harness
+  (ADR 0004: no bats, no shellspec) that discovers `tools/test/*.test.sh` and runs each in its own
+  subshell and temp directory. 43 assertions over `cortex-cron.sh` and `server-setup.sh`, wired into
+  the existing `cortex-init test` workflow.
+
+  CI already `bash -n`'d and shellchecked every script and ran `cortex-init.sh` end to end. What it
+  had none of was **behaviour** for `tools/server/`, and that is where every bug below lived. Tests
+  build real git repositories in temp directories — a bare repo on disk is a complete remote, so push
+  and pull are exercised honestly with no network.
+
+### Fixed
+- **A broken AI summary is no longer silent.** A bad key, a retired model id or an unreachable
+  network all produced a normal-looking digest, exit 0, and no warning. The deterministic fallback is
+  the design working as intended — the *silence* was the defect, and it is how a nonexistent
+  `CORTEX_MODEL` sat unnoticed. `cortex-cron.sh` now reports the failure on stderr, names the model,
+  echoes part of the response, and states plainly that the run itself is fine. **The exit code stays
+  0**: a failed optional summary must never fail the cron run, which would trade a silent bug for a
+  loud regression. It also warns when `jq` is missing, since the response is then unparseable even on
+  a successful call.
+- **`server-setup.sh` died on an unset `$USER`.** Not guaranteed to be exported — absent under cron
+  (which strips the environment), in minimal containers, and in Git Bash on Windows. Under `set -u`
+  that killed the script one line before printing the clone URL, which is the entire reason anyone
+  runs it, and *after* it had already created the repo. Falls back through `USERNAME` and `id -un`.
+- **`server-setup.sh client` reported success while producing an unusable clone.** Its commit and
+  push are both `|| true`, so on a machine with no git identity — a fresh server or container,
+  exactly where it runs — the commit failed, no branch existed, the push failed, and it printed
+  `ready` anyway. The MCP's pull/push would then fail later for a reason nobody could trace back. It
+  now verifies the upstream exists, names `git config user.email` as the fix, and exits non-zero.
+- **The test runner could not fail correctly.** Two bugs found while writing the first real test: a
+  test file that died mid-way reported `0 passed, 0 failed` and exited 0 — a crashed suite looking
+  exactly like a passing one — and `assert_exit` ended with a bare `set -e`, switching on a mode the
+  runner had deliberately switched off, so the first non-zero command after any assertion killed the
+  file. Both fixed before any test was trusted.
+
+### Changed
+- `cortex-cron.sh` accepts `CORTEX_API_URL`, so the API failure path is testable at all. A hardcoded
+  endpoint cannot be exercised without the network; the test points at a closed local port.
+
+## [2.6.0] — 2026-08-18
+
+### Added
+- **The three-audience resolver — the last open item of the big task.** Cortex claimed to serve solo
+  developers, teams and self-hosted setups, and only solo was ever exercised. `/team-init`,
+  `/team-add`, a connector file and `tools/server/` all existed; nothing tied them to the running
+  brain.
+
+  `mcp/lib/resolve.js` now answers where the brain is and who it serves —
+  `resolveBrain({ cwd, env }) → { audience, root, team, teamClone, source }`. `server.js` resolves
+  once at startup.
+
+  **Solo and team are detected**, from a `.cortex/connector.json` found by walking **up** from the
+  working directory — an agent runs in a subdirectory far more often than at a repo's top, and
+  without the walk-up team mode silently degrades to solo. **Server is declared** with
+  `CORTEX_AUDIENCE=server`, because it leaves no filesystem trace to detect: it is solo minus
+  interactive prompts, plus a scheduler, plus a model that is not Claude Code. Declaring beats
+  detecting, so a scheduled run inside a connected repo is still a server run.
+
+  A malformed `connector.json` resolves to solo with `source: "unreadable:<path>"` rather than
+  throwing. A brain that refuses to start because one JSON file is corrupt has turned a papercut
+  into an outage.
+
+  **The resolver never invents a root.** The three-mode spec described a fallback chain — connector,
+  then `AI_OS_ROOT`, then a repo-local `.cortex/memory/` — and `mcp/AGENTS.md` forbids exactly that:
+  an unset `AI_OS_ROOT` is a hard exit, because a guessed root can file a private note into a work
+  repository. The invariant won; the fallback is recorded as a rejected alternative in
+  [ADR 0008](docs/adr/0008-three-audiences-one-seam.md) so it is not re-proposed as an improvement.
+
+### Changed
+- **`capture` and `catch_me_up` stopped asking the caller which world it is in.** `team` was a tool
+  *argument*, so the calling agent had to know it was on a team before it could act like one — the
+  seam leaking in the one place the design says it must not. The team now comes from the resolution;
+  a repo with a connector writes to the team brain without anyone asking. The argument survives as an
+  explicit **override**, and its description says so.
+- **`audience` is a third axis, not a rename of `mode`.** `mcp/lib/mode.js` owns repo-vs-vault;
+  `resolve.js` owns solo/team/server. They are orthogonal — a repo-mode brain can run on a server, a
+  vault-mode brain can belong to a team — and welding them into one word would guarantee a future bug
+  where changing one silently changes the other. It also keeps `CORTEX_AUDIENCE` clear of the
+  `CORTEX_MODEL` that `cortex-cron.sh` already reads.
+- The startup line now reports `audience`, `source`, `mode` and `root` on **stderr** — never stdout,
+  which is the MCP protocol channel where one stray line corrupts the stream for every client. A test
+  parses every stdout line as JSON to keep it that way.
+
+### Fixed
+- **`tools/server/cortex-cron.sh` had a dead model id.** `CORTEX_MODEL` defaulted to
+  `claude-sonnet-4-6`, which no longer exists. The API call is `curl … || true`, so this never
+  aborted a run — it failed **silently**, producing a digest with no AI summary and exit 0. The
+  scheduler appeared to work while half of it was dead. Now `claude-sonnet-5`; the silence itself is
+  fixed in 2.6.1.
+- **The two halves of server mode shared no vocabulary.** `cortex-cron.sh` keyed on `BRAIN_DIR` while
+  the rest of Cortex uses `AI_OS_ROOT`. `AI_OS_ROOT` is now accepted as a fallback; `BRAIN_DIR` still
+  wins when both are set, so existing crontabs keep working. Neither bug was caught by a test,
+  because nothing tests the shell half — which is worth knowing.
+
+## [2.5.0] — 2026-08-18
+
+### Changed
+- **The root guard became a door instead of a habit.** `core/paths.js` held a correct guard —
+  `resolveInRoot` refuses a path that escapes the vault root — and it was optional. Five modules
+  read and wrote vault content, each deciding for itself whether to call it. `projects.js` used it
+  for `getProjectContext`, added after a caller-supplied slug of `../../secret` was found to read any
+  file on disk, and then joined `projects` onto the root unguarded three lines earlier.
+  `cortexignore.js` read `join(root, ".cortexignore")` with a bare `readFileSync`. `recall.js` seeded
+  a recursive walk with `walk(root, "")` and joined onto a local variable on every entry — never
+  writing `join(root, …)` at all. The traversal patch that shipped standalone was a lock on one door
+  in a building with three.
+
+  Now `mcp/lib/vault.js` owns every filesystem operation on a vault root — `abs` · `exists` ·
+  `isFile` · `isDirectory` · `mtimeMs` · `entries` · `list` · `read` · `append` · `write` — each
+  taking a root-relative path and resolving it through the guard. **Nothing else under `mcp/` may
+  join onto a vault root**, and `vault.js` is now the only importer of `core/paths.js` there.
+
+  Enforced by a test rather than by convention, and stated at two altitudes because one is not
+  enough: a scan for `join(root, …)`, plus an assertion that the four converted modules import no
+  `node:fs` at all. The second exists because `recall` bypassed the guard through a closure variable
+  and the first is structurally blind to it. Teaching the regex to chase a variable through a closure
+  would have made the check clever and unreadable.
+
+  **No behaviour changes.** `recall` and `listProjects` still return absolute paths; `list` is
+  root-relative internally because that is the safer currency, and the conversion back is now an
+  explicit step rather than an accident of how a path was built. Characterization tests were written
+  and passing *before* any code moved, which is what caught the conversion the one time it slipped.
+
+  The Vault does **not** scrub — secret refusal is policy and stays in `core/scrub.js`; folding it in
+  would make every write pay for it and hide a policy refusal behind a path operation. It lives in
+  `mcp/lib/` rather than `core/` because `index/` has no use for vault semantics: it asks git what
+  belongs to a repo (ADR 0003) and deliberately does not read `.cortexignore`. Recorded in
+  [ADR 0007](docs/adr/0007-the-vault-is-the-only-door.md).
+- **`lib/cortexignore.js` is pure.** It decides what the patterns mean and no longer reads a file;
+  `makeIgnoreFilter` takes the `.cortexignore` text (or `null`) instead of a root, and
+  `loadCortexignore` is gone. Its test file imports no `node:fs` — a test that needed a temp
+  directory to check a regex was telling us something. The dependency runs one way only: `vault.js`
+  imports `cortexignore.js`, never the reverse, or the two would import each other.
+
+## [2.4.0] — 2026-08-18
+
+### Added
+
+- **`cortex-findings.mjs --offers`** — prints the ranked worklist as JSON and writes nothing at all,
+  not even the report. The report stays prose for a human; this is the machine surface the wizard
+  walks. Two surfaces over one analysis rather than one doing two jobs — a wizard forced to parse
+  its questions back out of rendered markdown would drift from the findings the moment either was
+  reworded.
+- Findings that propose the three repo-scale offers nothing produced before: `enrich` (a large repo
+  with no `enriched.json`, stating the token cost), `memory` (no committed `.cortex/memory/`,
+  explaining the committed/gitignored asymmetry once), and `bundle` (a tier the index gives a reason
+  for — a frontend proposes `browser-qa`). The enrichment threshold is a named constant
+  (`ENRICH_WORTH_IT = 50`) because it is a judgement call meant to be argued with, not a number
+  buried in a conditional. Frontend detection keys on file extension, not language: `langs.mjs` maps
+  `.tsx` to `typescript`, so language alone cannot tell a frontend from a TypeScript backend.
+- **`/handoff`** — compact the live conversation into a document another agent can pick up, written
+  to the OS temp directory. Ported because Cortex's whole thesis is not losing context and this was
+  a hole in it: `/dream` consolidates a day for the *team*, `/catch-me-up` reads git after time
+  *away*, and neither packages an **in-flight** session for a **different agent right now**.
+
+  Exactly the failure that produced today's work — a parallel session on 2026-08-15 was closed with
+  its skills survey unrecorded and `/improve-codebase-architecture` stranded on a gitignored path.
+
+  Cortex additions on top of the upstream body: a table cutting it against `/dream` and
+  `/catch-me-up` on **in-flight state versus durable knowledge** (a lesson learned belongs in the
+  committed digest, not a temp file gone by next week); redaction must **say what it redacted**, so
+  the next agent knows a value exists instead of inheriting a silent gap; and name the branch, or
+  the next agent goes to `master` looking for changes that are not there.
+- **`/writing-for-agents`** — the authoring discipline for documents an agent consumes, and the
+  vocabulary Cortex was missing for its own product: **context pointers** (a skill description, a
+  routing-table line — the wording, not the target, decides whether the material is ever reached),
+  the **two loads** (context load on the agent's window, cognitive load on the human), the
+  **information hierarchy** and progressive disclosure, **completion criteria** and premature
+  completion, **leading words**, and the pruning tests — duplication, relevance, sediment, no-ops.
+
+  Ported because it names what Cortex does for a living. Every ritual writes one of these
+  documents — root `AGENTS.md` and its routing table, scoped leaves, `CONTEXT.md`, skills,
+  `.cortex/memory/` digests — and `/optimize-context` could **audit** them while nothing described
+  how to **write** one. Those two are now wired as halves of one job, and `/skill-creator` points
+  at `SKILL-MECHANICS.md` for the model-invoked vs user-invoked choice it cannot make alone.
+
+  Cortex keeps one deliberate divergence: upstream weighs `disable-model-invocation` purely as
+  context load versus cognitive load, while `/onboard`, `/migrate-engine`, `/team-init` and
+  `/connect-brain` carry it because they are once-only or destructive. Safety outranks the load
+  trade, and the skill says so.
 - **`/grilling`** — the shared interview discipline: work a decision as a *design tree*, ask the
   whole settled *frontier* in one round with a recommended answer for each, and let every round of
   answers push the frontier outward until no branch is left silently assumed. Facts are the
@@ -16,12 +297,112 @@ this project now versions independently of any package manager (see `VERSION`).
   actual work after the report — and no such skill existed. `/analyze-spec`, `/level-up` and
   `/onboard` all interview the user ad hoc and now have one spelling to borrow.
 
+### Changed
+
+- **`/cortex-install` became the wizard it always described.** It presented four choices at once —
+  context layer, briefs, bundle, nothing — in a fixed order with no relation to what the repo
+  actually needed. `analyse()` already ranked every finding by severity and that ranking was thrown
+  away before reaching the only place it mattered, so a repo whose worst problem was a possible
+  secret and one whose worst problem was a missing `AGENTS.md` were asked the same four questions in
+  the same order.
+
+  Findings now carry an optional machine-readable **offer** — `scaffold` · `brief` · `enrich` ·
+  `bundle` · `triage-secrets` · `memory` — and `offers()` returns them as a ranked, de-duplicated
+  worklist the skill walks top-down. **The report is the wizard's script**; the repo's own state
+  chooses the running order.
+
+  Offers **collapse by action**, which is what keeps a thirty-finding report from becoming a
+  thirty-question interview: five areas that each want a brief are one question naming five
+  candidates. A merged entry inherits its highest member's severity, so collapsing can never bury a
+  critical finding, and carries the titles that produced it so the wizard can say *why* it is
+  asking. Severity does not imply an offer — *no test files found* is high and Cortex has no action
+  that writes tests, so it stays a finding with no question attached.
+
+  Consent is **propose-all-then-one-yes**: step 4 walks every offer with nothing on disk, step 5
+  plays the worklist back as a list of paths and takes one confirmation, step 6 applies in worklist
+  order. Rejected on both flanks — per-write prompts train users to click through the one prompt
+  that matters, and a single up-front yes stretched to cover files it never named is not consent
+  either. Enrichment states its token cost *before* its question and must be named in the playback;
+  it is the only offer that spends real money. `triage-secrets` shows and stops — no rotation, no
+  redaction, because some hits are fixtures and a false positive acted on destroys trust in every
+  other finding. "Later" is a real answer and survives into the close.
+
+  Verified against two real legacy repos (108 and 70 files): dozens of findings, five ranked
+  questions each. Recorded in
+  [ADR 0006](docs/adr/0006-the-report-is-the-wizards-script.md).
+- **The install sequence can finally start itself.** Cortex's design promises that landing on a repo
+  with code *fires* the sequence — index, report, user picks, apply. It never could:
+  `/cortex-install` carried `disable-model-invocation: true`, so only a human typing its name could
+  begin it. The flag had no stated reason — `AGENTS.md` justifies it for `/onboard`,
+  `/migrate-engine`, `/team-init` and `/connect-brain` (once-only or destructive) and the test guards
+  exactly those four. `/cortex-install` only reads. The flag was inherited, and it blocked the
+  sequence the whole design is built around.
+
+  Protection moves to where it belongs — a **consent gate on the first write**. With no `.cortex/`
+  yet it asks before writing anything, including the index, because generated-and-gitignored is not
+  the same as invisible: those are files appearing in a project on a run nobody asked for. Once
+  `.cortex/` exists, re-indexing needs no ceremony. Reading was never gated and still isn't.
+
+  Rejected: shipping a `SessionStart` hook (the plugin ships no hooks at all today, and it would run
+  before the user expressed any intent) and splitting off a read-only "orient" skill (a second
+  spelling of a shipped ritual, and useless for the motivating case — a repo with no index is
+  exactly where an agent needs to act). Recorded in
+  [ADR 0005](docs/adr/0005-the-install-sequence-may-start-itself.md).
+- **`/analyze-spec` gained the vocabulary for what it cannot yet see.** It could lock decisions and
+  rule work out of scope, but had no way to say "this is in scope and I cannot yet phrase the
+  question sharply" — so that material either hardened into confident detail nobody had decided, or
+  fell into `Out of scope` and was silently abandoned.
+
+  Now: **destination** (named first, because it fixes the scope every later decision is judged
+  against), **fog of war** (in scope, not yet sharp), and the test between them — can you state the
+  question *precisely now*, not can you answer it. The spec template gained **Not yet specified**
+  alongside `Out of scope`; the two are different rulings, one about sharpness and one about scope.
+  If naming the destination surfaces no fog at all, the ritual now says so and stops: that is
+  `/plan-feature` work, not a spec.
+
+  Harvested from upstream's `wayfinder`, which is **not** being ported. Reading it showed the
+  overlap concern was wrong — it is genuinely different — but it is hard-wired to an issue tracker
+  (map as a labelled issue, tickets as child issues, frontier from native blocking dependencies)
+  and cascades into `research` and `prototype`, both already skipped. This repo has zero issues and
+  runs on PRs, the same reason `to-tickets` and `triage` were skipped. Verdict and reasoning are
+  recorded in the harvest doc; revisit only if a tracker is adopted.
+
 ### Fixed
+
+- **`/cortex-scaffold` had no source to write from on a greenfield repo.** It opens by refreshing
+  the index and warning that "a scaffold written from assumption is worse than none: it reads as
+  authoritative and is wrong" — then tells the agent to fill every `{{placeholder}}` from the index
+  and the code. On an empty repo there is no code, so following it means inventing a stack (the
+  exact failure it warns about) or leaving `{{placeholders}}` behind, which read as instructions to
+  the next agent and never get cleaned up.
+
+  The honest source on greenfield is the user, so it now **interviews instead of reading** — via
+  `/grilling`, asking the four questions the template needs in one round rather than one at a time.
+  Layout and `CONTEXT.md` behave differently there (no aspirational directories; seed the glossary
+  from the words the user actually used), and the result is labelled for what it is: a greenfield
+  brief is a **hypothesis**, and the first `/cortex-install` over real code is what tests it.
+- **The greenfield install flow existed in the design and nowhere in the code.** `/cortex-install`
+  claimed in its own description to work on "greenfield and legacy repos", and the design spec
+  specifies two distinct sequences — but only the legacy one was implemented. Running it on an
+  empty repo produced **three ranked findings, one of them `high`**, about missing documentation
+  for code that does not exist: AGENTS.md called "the single highest-leverage file" for a repo with
+  zero files, and a glossary demanded because "domain terms are undefined" where there is no
+  domain. It then closed by pointing at `/cortex-brief` for "the areas listed above" — naming areas
+  the index had explicitly found none of.
+
+  Absurd output on a first run is expensive: it teaches a new user the report is noise, and the
+  report is the entire product before anything is written.
+
+  Now `analyse` forks on `isGreenfield` and emits one honest `low` finding, `render` closes with
+  the matching instruction (scaffold; briefs and enrichment wait for code), and `/cortex-install`
+  carries the fork explicitly — on the index's file count, not on a guess about the repo. Also
+  fixes the stray `- ` bullet an empty language map rendered.
 - **MIT attribution on `/improve-codebase-architecture`.** It was ported from
   [mattpocock/skills](https://github.com/mattpocock/skills) by a parallel session without the
   footer every other ported file carries. A licence obligation, not a style nit.
 
 ### Documented
+
 - `docs/superpowers/specs/2026-08-17-mattpocock-harvest.md` — the full survey of upstream's 18
   engineering + 7 productivity skills against what Cortex already ships: 5 already ported, 2 not
   ours to take, 5 already covered by the bundle, 4 worth porting, 9 skipped with reasons. The
@@ -312,6 +693,13 @@ bash — no Node, no Python, no engine. **Breaking:** the Node installer is reti
 - Demonstrated end-to-end on a real repo (`ai_saas`): brain installed, old engine migrated (10
   verified memory facts harvested), nested briefs created for auth / webhooks / RAG.
 
+[2.8.1]: https://github.com/marinvch/Cortex/releases/tag/v2.8.1
+[2.8.0]: https://github.com/marinvch/Cortex/releases/tag/v2.8.0
+[2.7.0]: https://github.com/marinvch/Cortex/releases/tag/v2.7.0
+[2.6.1]: https://github.com/marinvch/Cortex/releases/tag/v2.6.1
+[2.6.0]: https://github.com/marinvch/Cortex/releases/tag/v2.6.0
+[2.5.0]: https://github.com/marinvch/Cortex/releases/tag/v2.5.0
+[2.4.0]: https://github.com/marinvch/Cortex/releases/tag/v2.4.0
 [2.3.0]: https://github.com/marinvch/Cortex/releases/tag/v2.3.0
 [2.2.0]: https://github.com/marinvch/Cortex/releases/tag/v2.2.0
 [2.1.0]: https://github.com/marinvch/Cortex/releases/tag/v2.1.0

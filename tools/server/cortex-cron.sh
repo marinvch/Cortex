@@ -5,19 +5,32 @@
 # AI summary is OPTIONAL: only used when ANTHROPIC_API_KEY is set — otherwise a plain, deterministic
 # git-based digest is written (boring is beautiful; it always works).
 #
-# Usage (from cron):
+# Usage (from cron — `server-setup.sh cron` writes these lines for you):
 #   BRAIN_DIR=$HOME/cortex-work bash cortex-cron.sh --daily
-#   BRAIN_DIR=$HOME/cortex-work ANTHROPIC_API_KEY=sk-... bash cortex-cron.sh --weekly
+#   . ~/.config/cortex/cron.env; BRAIN_DIR=$HOME/cortex-work bash cortex-cron.sh --weekly
+#
+# The key is SOURCED from a 0600 env file, never written inline. A key on the command line lands in
+# shell history, in `ps` for the life of the process, and — if copied into a crontab — in the output
+# of `crontab -l`, which is the one command people run to check their schedule.
 #
 # Env:
-#   BRAIN_DIR           path to a git clone of the brain repo (required)
+#   BRAIN_DIR           path to a git clone of the brain repo. Falls back to AI_OS_ROOT, which is
+#                       what the rest of Cortex uses — the two halves of server mode should not
+#                       need two different variable names to say the same thing. BRAIN_DIR still
+#                       wins when both are set, so existing crontabs keep working.
+#   AI_OS_ROOT          alias for BRAIN_DIR (see above)
 #   ANTHROPIC_API_KEY   optional; enables an AI summary of the changes
-#   CORTEX_MODEL        optional; Claude model id (default below) — check the current id
+#   CORTEX_MODEL        optional; Claude model id. Model ids age out — when the log says "summary
+#                       unavailable", this default is the first thing to check.
+#   CORTEX_API_URL      optional; the messages endpoint. Overridable so the failure path is
+#                       testable — a hardcoded URL cannot be exercised without the network.
 set -euo pipefail
 
 MODE="${1:---daily}"
-BRAIN_DIR="${BRAIN_DIR:?set BRAIN_DIR to your brain clone}"
-MODEL="${CORTEX_MODEL:-claude-sonnet-4-6}"
+BRAIN_DIR="${BRAIN_DIR:-${AI_OS_ROOT:-}}"
+: "${BRAIN_DIR:?set BRAIN_DIR (or AI_OS_ROOT) to your brain clone}"
+MODEL="${CORTEX_MODEL:-claude-sonnet-5}"
+API_URL="${CORTEX_API_URL:-https://api.anthropic.com/v1/messages}"
 # Resolve the health collector to an ABSOLUTE path before the cd below —
 # `dirname "$0"` is relative when this script is invoked by a relative path,
 # and would then point inside $BRAIN_DIR instead of the tools directory.
@@ -60,13 +73,28 @@ if [ -n "${ANTHROPIC_API_KEY:-}" ] && [ -n "$material" ]; then
     esc="$(printf '%s' "$prompt" | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))' 2>/dev/null || printf '""')"
     body="{\"model\":\"$MODEL\",\"max_tokens\":800,\"messages\":[{\"role\":\"user\",\"content\":$esc}]}"
   fi
-  resp="$(curl -sS https://api.anthropic.com/v1/messages \
+  resp="$(curl -sS "$API_URL" \
     -H "x-api-key: ${ANTHROPIC_API_KEY}" \
     -H "anthropic-version: 2023-06-01" \
     -H "content-type: application/json" \
     -d "$body" 2>/dev/null || true)"
   if command -v jq >/dev/null 2>&1; then
     summary="$(printf '%s' "$resp" | jq -r '.content[0].text // empty' 2>/dev/null || true)"
+  else
+    # The request was built and sent, and the answer cannot be read. Without jq the summary is
+    # unreachable even on a completely successful call.
+    echo "cortex-cron: summary unavailable — jq is not installed, so the API response cannot be parsed" >&2
+  fi
+
+  # The deterministic digest below is the intended fallback and still gets written. What must not
+  # happen is this failing quietly: a bad key, a retired model id or an unreachable network would
+  # otherwise produce a normal-looking digest, exit 0, and never tell anyone the AI half is dead.
+  # That silence is how CORTEX_MODEL sat on a nonexistent model id without anyone noticing.
+  if [ -z "$summary" ]; then
+    err_detail="$(printf '%s' "$resp" | head -c 200 | tr '\n' ' ')"
+    echo "cortex-cron: summary unavailable — the API call returned nothing usable (model: $MODEL)" >&2
+    [ -n "$err_detail" ] && echo "cortex-cron: response was: $err_detail" >&2
+    echo "cortex-cron: writing the deterministic digest instead; the run itself is fine" >&2
   fi
 fi
 

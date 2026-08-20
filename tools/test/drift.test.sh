@@ -2,14 +2,14 @@
 # Тестове за homelab-drift.sh. Синтетични фикстури — не докосват живата машина.
 set -uo pipefail
 
-DRIFT="$(cd "$(dirname "$0")" && pwd)/homelab-drift.sh"
+DRIFT="$(cd "$(dirname "$0")/.." && pwd)/homelab-drift.sh"
 PASS=0; FAIL=0
 ok(){   printf '  ok   %s\n' "$1"; PASS=$((PASS+1)); }
 bad(){  printf '  FAIL %s\n     %s\n' "$1" "$2"; FAIL=$((FAIL+1)); }
 
 setup(){ # създава празен свят: $T/repo и $T/live
   T="$(mktemp -d)"
-  mkdir -p "$T/repo/bin" "$T/repo/monitor" "$T/repo/cron" "$T/repo/system" "$T/live" "$T/mon"
+  mkdir -p "$T/repo/scripts" "$T/repo/monitor" "$T/repo/cron" "$T/repo/system" "$T/live" "$T/mon"
   : > "$T/repo/cron/casaos.crontab"
 }
 teardown(){ rm -rf "$T"; }
@@ -20,7 +20,7 @@ run(){ HOMELAB_REPO="$T/repo" HOMELAB_LIVE_BIN="$T/live" HOMELAB_LIVE_MON="$T/mo
 
 # --- чист случай ------------------------------------------------------------------------
 setup
-echo 'echo hi' > "$T/repo/bin/a.sh"; cp "$T/repo/bin/a.sh" "$T/live/a.sh"
+echo 'echo hi' > "$T/repo/scripts/a.sh"; cp "$T/repo/scripts/a.sh" "$T/live/a.sh"
 out="$(run)"; rc=$?
 [ $rc -eq 0 ] && ok "идентични файлове → изход 0" || bad "идентични файлове → изход 0" "rc=$rc: $out"
 echo "$out" | grep -q 'дрейф: няма' && ok "и го казва" || bad "и го казва" "$out"
@@ -28,7 +28,7 @@ teardown
 
 # --- различен скрипт --------------------------------------------------------------------
 setup
-echo 'echo hi'  > "$T/repo/bin/a.sh"
+echo 'echo hi'  > "$T/repo/scripts/a.sh"
 echo 'echo ПРОМЕНЕНО' > "$T/live/a.sh"
 out="$(run)"; rc=$?
 [ $rc -eq 1 ] && ok "различен скрипт → изход 1" || bad "различен скрипт → изход 1" "rc=$rc"
@@ -38,7 +38,7 @@ teardown
 
 # --- липсващ на машината ----------------------------------------------------------------
 setup
-echo 'echo hi' > "$T/repo/bin/gone.sh"
+echo 'echo hi' > "$T/repo/scripts/gone.sh"
 out="$(run)"
 echo "$out" | grep -q 'липсва на машината' && ok "липсващ жив файл се лови" || bad "липсващ жив файл се лови" "$out"
 teardown
@@ -106,11 +106,11 @@ teardown
 
 # --- --adopt не пипа нищо само́ ------------------------------------------------------------
 setup
-echo 'echo hi'  > "$T/repo/bin/a.sh"
+echo 'echo hi'  > "$T/repo/scripts/a.sh"
 echo 'echo друго' > "$T/live/a.sh"
-before="$(cat "$T/repo/bin/a.sh")"
+before="$(cat "$T/repo/scripts/a.sh")"
 out="$(run --adopt)"; rc=$?
-[ "$(cat "$T/repo/bin/a.sh")" = "$before" ] && ok "--adopt не презаписва репото сам" || bad "--adopt не презаписва репото сам" "промени файла"
+[ "$(cat "$T/repo/scripts/a.sh")" = "$before" ] && ok "--adopt не презаписва репото сам" || bad "--adopt не презаписва репото сам" "промени файла"
 echo "$out" | grep -q 'git commit' && ok "--adopt показва ръчната команда" || bad "--adopt показва ръчната команда" "$out"
 [ $rc -eq 0 ] && ok "--adopt излиза с 0" || bad "--adopt излиза с 0" "rc=$rc"
 teardown

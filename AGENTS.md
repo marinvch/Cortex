@@ -21,7 +21,7 @@
 
 | папка | какво | живото копие |
 |---|---|---|
-| `bin/` | watchdog-и и помощни скриптове (разположени по машината) | `/home/casaos/*.sh`, `*.py` |
+| `scripts/` | watchdog-и и помощни скриптове (разположени по машината) | `/home/casaos/*.sh`, `*.py` |
 | `tools/` | инструменти на самото репо (не се разполагат) | — |
 | `monitor/` | двустепенният health check | `~/claude-monitor/` |
 | `cron/` | таблиците на `casaos` и `root` | `crontab -l`, `sudo crontab -l` |
@@ -29,7 +29,7 @@
 
 ## Три скрипта нарочно не се проследяват
 
-`bin/sync-movie-subs.sh`, `bin/heal-loop.py` и `bin/heal-stalled.py` носят **зашити API
+`scripts/sync-movie-subs.sh`, `scripts/heal-loop.py` и `scripts/heal-stalled.py` носят **зашити API
 ключове** (Bazarr, Sonarr, Radarr). Стоят в `.gitignore`, докато ключовете не се изнесат в
 `~/.homelab-secrets.env` с права 600. Проверката за дрейф знае, че липсата им е нарочна, и
 не я докладва като находка.

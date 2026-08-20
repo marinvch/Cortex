@@ -32,7 +32,7 @@ while IFS= read -r f; do
   elif ! cmp -s "$f" "$live"; then
     note "различен скрипт: $live ≠ bin/$name"
   fi
-done < <(find "$REPO/bin" -maxdepth 1 -type f \( -name '*.sh' -o -name '*.py' \) 2>/dev/null)
+done < <(find "$REPO/scripts" -maxdepth 1 -type f \( -name '*.sh' -o -name '*.py' \) 2>/dev/null)
 
 # --- 2. monitor/ срещу ~/claude-monitor -------------------------------------------------
 while IFS= read -r f; do

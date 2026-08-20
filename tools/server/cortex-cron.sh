@@ -61,6 +61,29 @@ mkdir -p "$(dirname "$OUT")"
 health="$(bash "$HL" 2>/dev/null || echo '- (health collection failed)')"
 health_fm="$(bash "$HL" --frontmatter 2>/dev/null || true)"
 
+# 2b. дрейф между репото ~/homelab и живата машина, плюс седмичен индекс/findings.
+# ⚠️ Този скрипт е `set -euo pipefail`, а проверката за дрейф ИЗЛИЗА С 1, когато има
+# находки — това е нормалният ѝ изход, не грешка. Без `|| true` едно разминато
+# копие би валило целия ритуал, тоест и дайджеста, и бекъпа на мозъка.
+# Същото важи за timeout: масивът може да е зает и четенето да заседне.
+# Относително спрямо $HOME, не абсолютен път към конкретен checkout — иначе
+# tools/test/no-private-names.test.sh пада, и с право: този файл се слива с upstream.
+HOMELAB_REPO_DIR="${HOMELAB_REPO_DIR:-$HOME/homelab}"
+drift=""
+if [ -x "$HOMELAB_REPO_DIR/tools/homelab-drift.sh" ]; then
+  drift="$(timeout -k 10 120 bash "$HOMELAB_REPO_DIR/tools/homelab-drift.sh" 2>&1 || true)"
+fi
+
+findings=""
+if [ "$MODE" = "--weekly" ] && [ -d "$HOMELAB_REPO_DIR/.cortex" ]; then
+  CIDX="$(cd "$(dirname "$0")/../.." && pwd)/index/cortex-index.mjs"
+  CFIND="$(cd "$(dirname "$0")/../.." && pwd)/index/cortex-findings.mjs"
+  [ -f "$CIDX" ] && timeout -k 10 300 node "$CIDX" "$HOMELAB_REPO_DIR" >/dev/null 2>&1 || true
+  if [ -f "$CFIND" ]; then
+    findings="$(timeout -k 10 300 node "$CFIND" "$HOMELAB_REPO_DIR" 2>&1 | tail -20 || true)"
+  fi
+fi
+
 # 3a. AI summary if a key is present
 summary=""
 if [ -n "${ANTHROPIC_API_KEY:-}" ] && [ -n "$material" ]; then
@@ -114,6 +137,18 @@ fi
   echo
   echo "## Files changed (last: ${SINCE})"
   if [ -n "$changed" ]; then printf '%s\n' "$changed" | sed 's/^/- /'; else echo "- (nothing changed)"; fi
+  if [ -n "$drift" ]; then
+    echo
+    echo "## Дрейф — репо ~/homelab срещу живата машина"
+    echo
+    printf '%s\n' "$drift" | sed 's/^/    /'
+  fi
+  if [ -n "$findings" ]; then
+    echo
+    echo "## Cortex findings — оперативният код"
+    echo
+    printf '%s\n' "$findings" | sed 's/^/    /'
+  fi
 } > "$OUT"
 
 # 4. commit + push (skip cleanly if nothing to commit)

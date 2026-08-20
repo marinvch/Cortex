@@ -2,6 +2,8 @@ import { readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { briefCandidates } from "./layers.mjs";
 import { scan } from "../../core/scrub.js";
+import { buildCoverage, testStem } from "./coverage.mjs";
+import { UNRESOLVED_LANGUAGES } from "./imports.mjs";
 
 // Findings are PROPOSALS. Nothing here edits a repository — this module returns data and the
 // caller writes exactly one report file. The skill that finds things and the skill that changes
@@ -62,10 +64,31 @@ export function offers(findings) {
 }
 
 /** Files that nothing imports and that are not entry points, tests, docs or config. */
+/**
+ * Files nothing points at. Languages whose imports Cortex cannot resolve are excluded, because in
+ * those every file is an orphan by construction and the finding says nothing about the repo.
+ *
+ * Pointed at a real Rust workspace this reported 59 of 130 files as unreferenced. Each line was
+ * hedged and the aggregate was still misinformation — a reader either believes it and deletes
+ * live code, or learns the section is noise and stops reading the ones that are true.
+ */
 function orphans(index) {
   return index.files.filter(
-    (f) => f.category === "code" && !f.isTest && !f.isEntry && f.inbound === 0 && f.imports.length === 0,
+    (f) =>
+      f.category === "code" &&
+      !f.isTest &&
+      !f.isEntry &&
+      !UNRESOLVED_LANGUAGES.has(f.lang) &&
+      f.inbound === 0 &&
+      f.imports.length === 0,
   );
+}
+
+/** Languages present in this repo whose imports Cortex extracts but cannot resolve. */
+function blindLanguages(index) {
+  const out = new Set();
+  for (const f of index.files) if (f.category === "code" && UNRESOLVED_LANGUAGES.has(f.lang)) out.add(f.lang);
+  return [...out].sort();
 }
 
 /**
@@ -73,16 +96,7 @@ function orphans(index) {
  * Tests routinely live in a sibling directory rather than beside the code, so matching on the
  * containing directory reports false positives on the ordinary src/ + test/ layout.
  */
-export function testStem(path) {
-  let name = path.split("/").pop();
-  name = name.replace(/\.[a-z0-9]+$/i, "");
-  name = name
-    .replace(/\.(test|spec)$/i, "")
-    .replace(/_(test|spec)$/i, "")
-    .replace(/^(test|spec)_/i, "")
-    .replace(/(Test|Tests|Spec|Specs)$/, "");
-  return name.toLowerCase();
-}
+export { testStem };
 
 /** Production modules that no test covers, grouped by directory. */
 function untestedAreas(index, root) {
@@ -90,48 +104,14 @@ function untestedAreas(index, root) {
   // when they sit in different directories; imports catch a module exercised by a test named after
   // something else, which is how most integration tests are organised; mentions catch a CLI run as
   // a subprocess, which neither of the others can see.
-  const coveredByName = new Set();
-  const testPaths = new Set();
-  for (const f of index.files) {
-    if (!f.isTest) continue;
-    coveredByName.add(testStem(f.path));
-    testPaths.add(f.path);
-  }
-  const coveredByImport = new Set();
-  for (const e of index.edges) {
-    if (testPaths.has(e.from)) coveredByImport.add(e.to);
-  }
-
-  // Third signal: a test that names the file in a string literal. CLIs are routinely tested by
-  // spawning them as a subprocess, which is invisible to both signals above — the test neither
-  // imports the module nor is named after it. Quoted-only, so a passing mention in a comment does
-  // not count as coverage.
-  const coveredByMention = new Set();
-  if (testPaths.size && root) {
-    const basenames = new Map();
-    for (const f of index.files) {
-      if (f.category === "code" && !f.isTest) basenames.set(f.path.split("/").pop(), f.path);
-    }
-    for (const t of testPaths) {
-      let text;
-      try {
-        text = readFileSync(join(root, t), "utf8");
-      } catch {
-        continue;
-      }
-      for (const [base, path] of basenames) {
-        if (text.includes(`"${base}"`) || text.includes(`'${base}'`) || text.includes(`\`${base}\``)) {
-          coveredByMention.add(path);
-        }
-      }
-    }
-  }
+  // Three signals, each alone misreporting — see index/lib/coverage.mjs, which owns this because
+  // impact.mjs needs the same answer and a second copy would drift.
+  const coverage = buildCoverage(index, root);
 
   const byDir = new Map();
   for (const f of index.files) {
     if (f.category !== "code" || f.isTest) continue;
-    const stem = testStem(f.path);
-    const covered = coveredByName.has(stem) || coveredByImport.has(f.path) || coveredByMention.has(f.path);
+    const covered = coverage.isCovered(f.path);
     const dir = f.path.includes("/") ? f.path.split("/").slice(0, -1).join("/") : ".";
     if (!byDir.has(dir)) byDir.set(dir, { dir, code: 0, untested: 0, commits: 0, examples: [] });
     const d = byDir.get(dir);
@@ -265,12 +245,27 @@ export function analyse(index, root) {
     );
   }
   if (leaky.length) {
+    // A test certificate is a real private key and belongs in the report. It is not a leaked
+    // production credential, and ranking it `critical` makes it the FIRST thing the wizard asks
+    // about — severity is control flow here (ADR 0006).
+    //
+    // Run against six well-maintained open-source repositories, four came back critical and every
+    // single match was a test fixture, a placeholder or a comment. A tool that cries wolf on four
+    // of six respected repos teaches people to skip the section, and then it fails on the one that
+    // matters. So: critical only when something outside a test path matched.
+    const inTestPath = (p) => /(^|\/)(tests?|testdata|__tests__|spec|fixtures?|examples?|mocks?)(\/|$)/i.test(p);
+    const production = leaky.filter((l) => !inTestPath(l.path));
+    const allFixtures = production.length === 0;
     out.push(
       finding(
-        "critical",
+        allFixtures ? "medium" : "critical",
         "security",
-        `Possible secrets in ${leaky.length} file${leaky.length === 1 ? "" : "s"}`,
-        "Cortex refuses to write memory containing these patterns, and they should not be in the repo either. Verify each one — some will be test fixtures or examples, which is exactly why this is reported rather than acted on.",
+        allFixtures
+          ? `Secret-shaped strings in ${leaky.length} test file${leaky.length === 1 ? "" : "s"}`
+          : `Possible secrets in ${production.length} file${production.length === 1 ? "" : "s"}`,
+        allFixtures
+          ? "Every match sits under a test or fixture path, so this is very likely intentional — test certificates and dummy credentials are normal. Reported rather than hidden because Cortex cannot tell a fixture from a real key that was filed in the wrong place. Add a `cortex:allow-secrets` marker to settle it."
+          : "Cortex refuses to write memory containing these patterns, and they should not be in the repo either. Verify each one — some will be test fixtures or examples, which is exactly why this is reported rather than acted on.",
         leaky.slice(0, 20).map((l) => `${l.path}: ${l.hits.map((h) => h.kind).join(", ")}`),
         // Show and stop. There is deliberately no action here that edits a file: some hits are
         // fixtures, and one false positive acted on destroys trust in every other finding.
@@ -311,13 +306,26 @@ export function analyse(index, root) {
   }
 
   // --- Structure -----------------------------------------------------------------------------
+  const blind = blindLanguages(index);
+  if (blind.length) {
+    out.push(
+      finding(
+        "low",
+        "structure",
+        `Import graph does not cover ${blind.join(", ")}`,
+        "Cortex reads imports by convention rather than with a compiler, and it cannot resolve this language's module system. Files in it are left out of the unreferenced list, and `/cortex-impact` will report no dependents for them — that is Cortex being blind, not the files being unused. Treat any structural claim about them as absent rather than negative.",
+        [],
+      ),
+    );
+  }
+
   const orph = orphans(index);
   if (orph.length) {
     out.push(
       finding(
         "low",
         "structure",
-        `${orph.length} file${orph.length === 1 ? "" : "s"} appear unreferenced`,
+        `${orph.length} file${orph.length === 1 ? " appears" : "s appear"} unreferenced`,
         "No resolvable import points at these, and they import nothing themselves. Cortex resolves imports by convention, so dynamically loaded or framework-discovered files show up here too — treat this as a list to check, not to delete.",
         orph.slice(0, 15).map((f) => f.path),
       ),
@@ -457,7 +465,7 @@ export function render(index, findings, { day }) {
     `- **${s.tests}** test files`,
     // An empty language map rendered as a bare "- " bullet.
     ...(langs ? [`- ${langs}`] : []),
-    `- ${index.layers.length} structural areas`,
+    `- ${index.areas.length} structural areas`,
     index.commit ? `- indexed at \`${index.commit.slice(0, 7)}\`` : "- not a git repository",
     "",
   ];

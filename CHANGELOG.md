@@ -3,6 +3,644 @@
 All notable changes to Cortex. Format based on [Keep a Changelog](https://keepachangelog.com);
 this project now versions independently of any package manager (see `VERSION`).
 
+## [2.22.0] — 2026-08-19
+
+### Added — `/diagnosing-bugs`, ported and given the repo's map
+The last unharvested skill from [mattpocock/skills](https://github.com/mattpocock/skills) that fit
+Cortex. Phases 1–6 are upstream and sound: **build a red-capable feedback loop before forming any
+theory**, reproduce, minimise, generate 3–5 falsifiable hypotheses before testing one, instrument
+one variable at a time, fix with a regression test, clean up.
+
+Three additions, and each is only possible because the repo has an index and a context layer:
+
+- **Phase 0 — orient before guessing.** `cortex-impact` gives the blast radius and, more usefully,
+  *which of it no test covers* — a bug lives disproportionately in code nothing exercises, and the
+  uncovered dependent is where the Phase 5 regression test belongs. `cortex-review` gives the
+  documents that govern the suspect, which frequently *state* the bug outright: "the raw body is
+  required for signature verification". `index.layers` places it — a depth-0 failure implicates
+  everything above it; an entry point usually does not implicate the kernel.
+- **A violated invariant outranks a hunch.** Phase 3 ranks anything Phase 0 surfaced near the top,
+  because it is the only class of hypothesis that arrives with written evidence behind it.
+- **The regression test must fail for the right reason.** Upstream says *watch it fail*; that is not
+  enough. A test failing for an unrelated reason goes green on the fix and proves nothing. This repo
+  shipped four such assertions in a single week and found every one by making the code wrong on
+  purpose. Phase 6 also asks that a bug caused by a stale document gets the document fixed — that
+  one recurs otherwise.
+
+`capability: judgment`. Phase 0 is skipped when the repo has no `.cortex/` index; the rest works
+anywhere.
+
+`/diagnosing-bugs` and `/cortex-review` both read the context layer and are **not**
+interchangeable: review judges a *change* you already made, diagnosis hunts a *symptom* you cannot
+explain. Phase 0 is where the second borrows the first's evidence.
+
+## [2.21.0] — 2026-08-19
+
+### Fixed — `index.layers` was a list of directories
+It grouped files by top-level folder, so `.github`, `agents` and `docs` were reported as
+architectural strata. The CLI printed *"Areas: 23"* and the findings report said *"23 structural
+areas"* — only the field name still claimed to be layering, and anything reading `index.layers`
+for structure got folders.
+
+It is `index.areas` now, from `inferAreas`. Same data, honest name.
+
+### Added — real layering, from the import graph
+`index.layers` now means what it says: depth 0 imports nothing inside the repo, depth *n* is one
+more than the deepest in-repo file it imports. Every file carries `depth`, and `index.cycles` lists
+files with no order among themselves.
+
+This needed trustworthy edges across every language, which arrived in 2.18.0 — it was not
+computable before.
+
+It reproduces this repo's documented architecture without being told it: `core` avg depth 0.50,
+`index` 0.90, `mcp` 1.45 — the `core/ ← index/ + mcp/` that `AGENTS.md` claims and
+`core/test/architecture.test.js` enforces by hand.
+
+**Cycles are condensed, not skipped.** The first version memoised a depth-first walk and skipped
+back-edges: correct on a DAG, quietly wrong everywhere else, because a node finalised while a
+dependency was still on the stack keeps a depth computed without it and every dependent compounds
+the error. On gson that produced **fourteen levels with ninety-nine files sharing the deepest** — a
+number that looks like architecture and is arithmetic noise. Tarjan for strongly-connected
+components, then longest path over the condensation, gives gson seven levels and 31 files in
+cycles.
+
+An earlier draft also marked everything *downstream* of a cycle as cyclic, which on a Java repo —
+where mutually-referencing classes are ordinary — swallowed 163 of 313 files. Only the members of a
+cycle are in it.
+
+Documentation is excluded: a markdown file imports nothing and sat at depth 0 beside the kernel,
+which put 238 documents into "the foundation" and buried the handful actually there.
+
+Both numbers are printed by `cortex-index`, because a reader shown only one will assume it is the
+other — which is exactly what the old field name did.
+
+### Tests
+11 added and mutation-tested. One mutation was **missed and should have been**: removing the
+self-edge filter changes nothing, because the condensation already drops edges inside a component.
+The guard is defensive rather than load-bearing, and the test now says so instead of implying it
+protects something.
+
+## [2.20.0] — 2026-08-19
+
+### Added — `/cortex-review`: the context layer gets read back
+Cortex writes `AGENTS.md`, `CONTEXT.md` and ADRs. Nothing ever **read them back**. The context
+layer could be generated, and audited for bloat by `/optimize-context`, and never once consulted
+to judge a change — which made it write-only, and left the whole product one-directional.
+
+Two axes:
+
+- **Standards** — does the change break a rule this repo has *written down*? Quoted, with
+  `file:line`. A finding that cannot cite the document it rests on is an opinion, and is labelled
+  as one.
+- **Drift** — did the change just make one of those documents **wrong**? This is the half no other
+  review tool looks for, and this repo has shipped the failure twice: `index/AGENTS.md` said
+  *"Coverage uses two signals"* for weeks after it used three, and the root pointed at
+  `mcp/lib/scrub.js` months after scrub moved to `core/`. Neither broke a test. Both misled the
+  next agent that read them — the entire cost of a context layer being wrong rather than absent.
+
+`node index/cortex-review.mjs --staged | --since REF | <paths> [--json]` is the deterministic
+evidence pass: governing briefs nearest-scope-first, glossary terms, and every document that names
+something the change touched. It finds and cites; it never judges. The ritual does the judging, at
+the `judgment` capability floor.
+
+Three rules earn their keep, each found by running it rather than reasoning about it:
+
+- **The nearest brief first, and the root always too.** A review reading only the leaf misses the
+  repo-wide invariants. Sorting on the display label (`"(repo root)"`, eleven characters) put the
+  root ahead of every leaf — the exact opposite of the stated order.
+- **A shim is not a third authority.** `CLAUDE.md` and `GEMINI.md` hold one line, `@AGENTS.md`.
+- **A basename is evidence only when it identifies one file.** `coverage.mjs` occurs once, so a
+  document naming it means that file. `AGENTS.md` occurs in every package — matching it flagged
+  twenty documents the moment the root brief was edited. Length cannot see that; the index can.
+
+A repo with no context layer is told so, and pointed at `/cortex-install`. Improvising a review
+from general principles is how a tool that claims to check *documented* rules starts inventing
+them.
+
+### Tests
+14 unit and 16 CLI. The module was **mutation-tested** — all six rules deleted in turn, each
+caught. One CLI assertion was **vacuous on first writing**: it matched the phrase "two signals",
+which also appears in the tool's own cautionary footer, so it passed with the quoted line removed
+from the output entirely. It now asserts the rendered `:3  <text>` form.
+
+## [2.19.0] — 2026-08-19
+
+### Fixed — the secrets finding cried wolf on well-maintained repositories
+Run against six respected open-source projects, **four came back with a `critical` secrets
+finding, and not one was a leak**:
+
+| repo | matched | what it actually was |
+|---|---|---|
+| gson | `token="$next-version$"` | a Maven antrun placeholder |
+| sinatra | `secret: 'CHANGEME…'` | a commented-out example in Rack's own docs |
+| requests | `http://{}:{}@{}:9000` | a Python format template |
+| gin, requests | `tests/certs/*.key` | test certificates |
+
+Severity is control flow ([ADR 0006](docs/adr/0006-the-report-is-the-wizards-script.md)) — the
+wizard walks `offers()` top-down — so **the first question Cortex asked a new user was a false
+alarm**. A tool that cries wolf on four of six respected repos teaches people to skip the section,
+and then it fails on the one that matters.
+
+Two rules, in `core/scrub.js` and `index/lib/findings.mjs`:
+
+- **A placeholder standing in for a credential is not a credential.** `${VAR}`, `{{var}}`, `{}`,
+  `$name$`, `<your-key>`, `process.env.X`, `CHANGEME`. This is not a loosening of the gate: there
+  is no secret in a reference to protect.
+- **A match only under a test or fixture path reports `medium`, not `critical`**, with wording that
+  says where it came from. A test certificate is a real private key and belongs in the report; it
+  is not the thing to deal with first. One match outside a test path and the finding is critical
+  again, so this cannot be used to hide a leak by filing it under `tests/`.
+
+All six repos now open the interview with `scaffold`, the question actually worth asking first.
+
+### Fixed — the scanner flagged its own documentation
+Writing those examples as literals set the scanner off against `core/scrub.js` itself. They are
+prose now: a file that must never hold credentials should not need an exemption marker to describe
+them, and reaching for the marker by reflex is how a real finding gets buried later.
+
+### Tests
+Four added, **mutation-tested in both directions** — the placeholder rule disabled *and* inverted,
+the severity rule removed *and* over-applied. Each mutation fails a different test, so neither rule
+can silently stop working or start swallowing real leaks.
+
+## [2.18.0] — 2026-08-19
+
+Ruby, PHP and Java had *no import extraction at all* — not a resolution gap, an absent case in the
+switch. And `UNRESOLVED_LANGUAGES` had never named them, so all three reported blindness as
+absence. Measured against `sinatra/sinatra`, `slimphp/Slim` and `google/gson`:
+
+| repo | language | edges | unreferenced |
+|---|---|---|---|
+| gson | Java | 0 → **1018** | 122 → 15 |
+| Slim | PHP | 0 → **305** | 72 → 7 |
+| sinatra | Ruby | 0 → **109** | 56 → **0** |
+
+`/cortex-impact` on `Gson.java` — the library's central class — reported *"Nothing in the index
+imports these"*. It now reports **124 affected files**.
+
+### Added — Java, PHP and Ruby imports resolve
+
+- **Java.** A package is a directory, so `import com.google.gson.internal.Excluder` is
+  `com/google/gson/internal/Excluder.java` beneath a `src/main/java`-style root. Roots are matched
+  longest-first, because a multi-module build has one per module and the same package path can
+  exist under two. `import static a.b.C.member` names a member, so the path shortens until it lands
+  on a file.
+- **PHP.** PSR-4 maps a namespace prefix to a directory and `composer.json` declares it — read, not
+  guessed, for the same reason Go reads `go.mod`. Longest prefix wins, so a specific namespace beats
+  the umbrella one. `autoload-dev` counts too.
+- **Ruby.** `require_relative 'x'` is path-relative; `require 'sinatra/base'` searches the load path,
+  which for a gem is its `lib/`. Extraction tags the relative form so the resolver never has to
+  guess which one a line meant. A repo shipping several gems has several load paths — sinatra
+  carries three.
+
+Every candidate must exist in the index, so a wrong reading yields no edge rather than an invented
+one. Third-party namespaces (`java.util`, `Psr\Http`, the `rack` gem) resolve to nothing, correctly.
+
+**A stated limit:** Java classes in the *same package* need no import, so a class used only within
+its own package still shows as unreferenced. Resolving that means resolving unqualified type names,
+which needs a parser — ruled out by [ADR 0004](docs/adr/0004-no-runtime-dependencies.md). Most of
+gson's fifteen remaining orphans are that, plus `package-info.java` files and build-time templates.
+
+### Fixed — a language with a framework row but no language row
+`rails`, `laravel`, `django` and `flask` were signals; Ruby, PHP, Java and Python were not. A
+Sinatra app is not Rails and a Maven project is neither, so all four reported **no language at
+all** — and the skills chosen from an empty stack are the generic ones.
+
+Java is asserted from either build tool, since a Gradle project has no `pom.xml` and is no less
+Java for it.
+
+### Fixed — the reported manifest list had drifted from the manifest specs
+It is a second regex rather than something derived from `SIGNALS`, and it never learned about Maven
+or Gradle: gson detected Java *from* `pom.xml` while reporting zero manifests. It now lists all
+eight of gson's modules.
+
+### Tests
+Ten added, and the resolvers were **mutation-tested** — each rule deleted in turn to confirm
+something failed. No regression across the other four repositories: gin holds at 248 edges, ripgrep
+at 119, requests at 98, Cortex itself at 93.
+
+## [2.17.0] — 2026-08-19
+
+### Added — Rust imports resolve
+2.16.0 taught the reports to say *"Cortex cannot resolve rust imports"* rather than *"nothing
+depends on this"*. Saying it honestly was the floor, not the goal.
+
+`resolveRustImport` handles `mod x;` and `use crate::a::b`, measured against `BurntSushi/ripgrep`:
+**0 edges → 119**, and **92% of extracted specifiers resolve**. The remainder are inline
+`#[cfg(test)] mod tests { … }` blocks, which have no file to point at — an honest ceiling rather
+than a gap.
+
+Three rules carry it, each found by pointing it at a real workspace rather than reasoned out:
+
+- **A crate root owns its own directory.** `mod color;` in `src/lib.rs` means `src/color.rs`; the
+  same line in `src/printer.rs` means `src/printer/color.rs`. The same holds for a nested `mod.rs`,
+  which is where getting it wrong does damage — the crate-root fallback silently returns the wrong
+  file rather than nothing.
+- **`crate::` means the crate the FILE is in, not the workspace.** Roots are derived from where
+  `lib.rs`/`main.rs` actually sit, not from `Cargo.toml` + `/src`: ripgrep keeps its binary crate in
+  `crates/core/main.rs` with no `src/` at all, and the manifest-derived guess missed a third of the
+  workspace. Longest match wins.
+- **A file directly in `tests/`, `benches/`, `examples/` or `src/bin/` is its own crate root**, since
+  cargo compiles each as a separate binary. Without this every integration test's helper module
+  resolved to nothing.
+
+A use path is tried longest-first and shortened, because `use crate::json::Printer` names a type
+inside `json.rs` — only the filesystem knows where the module stops and the item begins. Every
+candidate must exist in the index, so a wrong reading yields no edge rather than an invented one.
+
+`UNRESOLVED_LANGUAGES` is now empty and stays in place. The distinction is the point: a language
+listed there that does resolve suppresses a real graph, and one missing that does not resolve
+reports blindness as absence. Both fail silently, so a test pins both directions.
+
+### Fixed — `pub mod x;` was never extracted
+The pattern matched bare `mod x;` only, so it missed precisely the public surface of every library
+crate. Three of ripgrep's `ignore` modules were reported unreferenced while `lib.rs` declared them
+one line away from ones that resolved fine. `pub(crate) mod` too.
+
+ripgrep's unreferenced list: **59 → 8**. What remains is `build.rs`, benches, examples, fuzz targets
+and a facade crate — all genuinely imported by nothing.
+
+### Tests
+Seven added, and the suite was **mutation-tested** rather than assumed. One rule — the crate-root
+module directory — could be deleted with nothing failing, because the fallback rescued the only case
+under test. The fix was a fixture where both candidate files exist, so the fallback returns the
+*wrong* one instead of nothing. No regression elsewhere: gin holds at 248 edges, requests at 98,
+Cortex itself at 93.
+
+## [2.16.0] — 2026-08-19
+
+The Go, Rust and Python signal rows had only ever been exercised by fixtures written by whoever
+wrote the test. Pointed at three real repositories — `gin-gonic/gin`, `BurntSushi/ripgrep` and
+`psf/requests` — two of them produced an empty import graph, and everything downstream reported
+that emptiness as fact.
+
+**gin: 130 files, 0 edges.** `/cortex-impact` on a file the whole framework depends on printed
+*"Nothing in the index imports these"*. The orphan finding called **59 of 130 files** unreferenced.
+Both outputs carried their honest hedge and both were useless.
+
+### Added — Go imports resolve
+A Go import names a *package*, and a package is a directory, so one specifier resolves to many
+files — the only language here that does. `resolveGoImport` reads the module path from `go.mod`,
+strips it to get a directory, and maps that to the non-test `.go` files in it. Manifest-driven and
+deterministic, like the rest of the index.
+
+Imports outside the module stay external. `net/http` is a real dependency but not a file in this
+repo, and an invented edge is indistinguishable from a true one for every consumer of the graph.
+The module boundary is checked on a path separator, not a string prefix: `github.com/x/y-extra` is
+not `github.com/x/y`.
+
+**gin now indexes 248 edges.** `/cortex-impact` reports 16 affected files with correct depths, and
+the orphan finding reports none.
+
+### Fixed — Cortex said "nothing depends on this" when it meant "I did not look"
+Rust still resolves through a module system Cortex does not model. That was already documented in
+`imports.mjs`; what was not handled is what the reports do with it. Every Rust file was an orphan
+by construction, and `/cortex-impact` reported no dependents for all of them.
+
+`UNRESOLVED_LANGUAGES` now names those languages so consumers can tell blindness from absence:
+
+- the orphan finding **excludes** them, and a separate finding says the graph does not cover them —
+  a quietly missing finding is indistinguishable from a clean bill of health
+- `/cortex-impact` prints *"Cortex cannot resolve rust imports, so it has no graph for these files.
+  This is not 'nothing depends on them' — it is 'Cortex did not look'."*
+
+On ripgrep the unreferenced list went from **59 files to one** — a Homebrew formula that genuinely
+is not imported.
+
+Also fixed: that finding read *"1 file appear unreferenced"*, visible only once the count dropped
+to one.
+
+### Tests
+Four added. One was **vacuous on first writing** — the module-boundary assertion passed even with
+the boundary check removed, because a loose prefix match sliced out a directory name that happened
+not to exist. It now uses a directory the loose match would find, and fails when the check is
+removed. Every new assertion was verified by planting a regression.
+
+## [2.15.0] — 2026-08-19
+
+Found by pointing Cortex at two repositories on stacks it had never been tuned on — a mobile app,
+and a monorepo whose manifests live in subdirectories. Both passes were read-only: the index went
+to a temp file via `--out`, and neither target was left with a `.cortex/`.
+
+The monorepo passed cleanly, which is the more reassuring half. Cortex read all four nested
+`package.json` files, and reported Express, React, Mongoose, TypeScript and GitHub Actions with a
+correct evidence sentence for each. Nothing about that stack had been anticipated.
+
+### Added — React Native and Expo are detected
+The mobile app reported as `react`, full stop. Every skill proposed from that stack described a
+website, and nothing in the report hinted the answer was wrong — the failure `stack.mjs` warns
+about in its own header comment, reached from the outside for the first time.
+
+They are two rows, not one. A bare React Native app is not an Expo app — different build, different
+router, different commands — and collapsing them would put an `npx expo` instruction in front of
+someone with no `expo` CLI. A test pins that a bare RN app is *not* called an Expo app.
+
+### Fixed — a repo with a test runner and no tests fell between two candidates
+`write-first-test` required that *no* runner be declared; `add-test` fired whenever one was,
+regardless of whether a single test existed. A repo with jest in `devDependencies` and zero test
+files landed in the gap and was told **"jest already set up — new work should extend it, not invent
+a second way"**, when there was no convention to extend. That is `create-expo-app`, CRA, and most
+starters — not an edge case.
+
+Zero tests is now the whole trigger for `write-first-test`, and `add-test` requires a runner *and*
+an existing test to read the convention off.
+
+The offer had to become honest rather than merely present. Its old title — *Set up a test runner and
+write the first real test* — is visibly wrong to someone whose manifest already names one, and a
+report wrong on the part a reader can check is not trusted on the parts they cannot. That is exactly
+why the previous test forbade the offer here. It is now titled *Get a real test running for the first
+time*, true either way, with the evidence sentence naming which case the repo is in: "jest is in a
+manifest but no test file exists — the runner is installed, not used".
+
+### Tests
+Two added, both verified non-vacuous by planting regressions. The revised test pins the *wording* of
+the offer rather than its absence, and carries the old assertion's reasoning so the next person to
+widen a candidate knows what the constraint was protecting.
+
+## [2.14.0] — 2026-08-19
+
+### Added — `/cortex-impact`: what breaks if this changes
+The index has carried import edges since the first version, and everything read them forwards:
+*what does this file import*. Nobody asks that. The question before touching a file is the reverse
+one — **who depends on me, and is any of it tested?** Nothing could answer it.
+
+`node index/cortex-impact.mjs <paths|--staged|--since REF>` walks the graph backwards and prints the
+blast radius nearest-first: hop count, whether a test exercises each file, and churn as the tiebreak
+within a depth. Three sections carry the answer — paths the index does not know (reported, never
+dropped: a typo contributing nothing reads as *nothing depends on this*), files no test exercises,
+and the tests worth running. `--json` for a ritual to walk, `--depth N` to bound an enormous radius.
+
+Deterministic per `index/AGENTS.md` — no LLM, no network, no clock — so it sits in the `mechanical`
+capability tier and runs on any model, or none.
+
+**Every number is a floor.** Import resolution is regex-based ([ADR 0004](docs/adr/0004-no-runtime-dependencies.md)
+rules out a parser, since a plugin install clones the repo and runs no build), so dynamic and
+computed imports are invisible. The field is `atLeast`, there is no `total`, and no flag turns it
+into one: "3 files affected" when the truth is 5 invites a reader to stop looking; "at least 3"
+does not. An empty radius prints *a floor, not a proof* — an entry point or a dynamically loaded
+module looks exactly like dead code here.
+
+### Changed — coverage detection has one home
+`index/lib/coverage.mjs`, extracted from `findings.mjs` where the three-signal heuristic (name ·
+import · string-mention) was computed inline. Impact needs the same answer, and a second copy would
+agree today and disagree in a month with nothing to say which was right. Behaviour is unchanged —
+all 41 findings tests pass against the extracted module.
+
+### Tests
+`index/test/impact.test.mjs` (15) covers the reverse walk, cycles, depth ordering, the churn
+tiebreak, unknown-path reporting and output stability. `tools/test/cortex-impact.test.sh` (20)
+covers the CLI against a real git fixture, and most of its assertions defend a *sentence* rather
+than a number — the failure mode here is a confident total, not a crash. Both were verified
+non-vacuous by planting regressions.
+
+## [2.13.0] — 2026-08-19
+
+### Added — every ritual declares what it needs from the setup running it
+Cortex names self-hosted and own-LLM setups as an audience ([ADR 0008](docs/adr/0008-three-audiences-one-seam.md))
+and gave them nothing to consult. A ritual that needs multi-round judgment looked exactly like one
+that appends a line to a file.
+
+The failure this closes is not a crash. A weak model runs `/cortex-enrich`, writes plausible-but-wrong
+summaries for every file, and those summaries feed `recall` — so it is not a bad answer once, it is a
+bad answer **every time anyone searches**, and nothing announces it.
+
+- **`capability:` frontmatter on all 34 rituals** — `mechanical` (12), `judgment` (16), `strong` (6).
+  Assigned by asking one question each: what happens on a small model? "Still works" is mechanical;
+  "produces something plausible and wrong" is judgment, because plausible-and-wrong is the failure
+  nobody notices.
+- **`node tools/cortex-capability.mjs`** prints the table, filterable by tier. It reads the
+  frontmatter rather than restating it, so the table cannot drift from the rituals it describes.
+- **Every `strong` ritual carries a `## When the floor is not met` section** — a declared floor with
+  no way under it is a wall. Each names a real alternative rather than "use a better model":
+  `/level-up` → `/audit` (a fixed rubric instead of judgment); `/analyze-spec` → `/plan-feature`;
+  `/improve-codebase-architecture` → the deterministic findings report; `/grilling` → the same
+  interview conducted in writing, so the file carries the state the model cannot; `/cortex-audit` →
+  run it with every finding treated as `[judgment]`, withdrawing the autonomy but keeping the scan;
+  `/cortex-enrich` → **skip it**, because enrichment is additive by design and a missing one degrades
+  Cortex to deterministic behaviour while a wrong one poisons it.
+- **Two guards.** `core/test/plugin.test.js` asserts every skill declares a valid floor *in the
+  frontmatter* — checked across all skills, not a named list, so a new ritual cannot ship undeclared —
+  and that every `strong` one has its degraded section. `tools/test/capability-floor.test.sh` asserts
+  the CLI that reads them, because a table nobody can print is a table nobody consults.
+
+This was the last open item on the 2026-08-15 "big task" follow-on list, and it was blocked on the
+ritual collapse in 2.9.0: a floor declared on both `/cortex-doctor` and `/cortex-audit` would have
+described one job twice and hardened the duplication. Collapse first, declare second.
+
+## [2.12.0] — 2026-08-19
+
+### Added — a profile says which world an install serves
+The employer firewall always opened by asserting *"one vault instance holds exactly one world"* — and
+then hardcoded that world to *personal*. So a work machine could not say it was one, even though the
+manual's own answer to work knowledge is "a separate vault instance on the work machine". And the
+rule was prose everywhere and code nowhere: grepping `core/`, `index/` and `mcp/` for "firewall"
+returned one hit, in an unrelated test.
+
+- **`core/profile.js`** owns `home` · `work` · `lab`, declared with `CORTEX_PROFILE`.
+  `home` (the default) refuses employer and client material. `work` is the same rule read from the
+  other side — employer material is expected, personal notes are refused, because a private note in
+  a work brain is the mirror of the leak `home` guards against. `lab` refuses nothing.
+- **`lab` refusing nothing and publishing nothing is one decision, stored as one policy object.** A
+  profile that refused nothing locally and still pushed would be a way to switch the firewall off and
+  keep leaking. `mcp/lib/capture.js` still *writes* the team note — sealing must not lose work — and
+  returns `pushed: false, error: "outward_sync_disabled"` instead of a silent success.
+- **Declared, never detected.** A work laptop and a home laptop have the same shape on disk, so
+  there is nothing honest to infer; the same reasoning that made `server` a declared audience in
+  [ADR 0008](docs/adr/0008-three-audiences-one-seam.md). Inferring it from a hostname would be a
+  guess about which secrets are safe to write down.
+- **The default fails safe.** An undeclared work machine gets the strict-about-employer-content
+  firewall — worst case, a refused write someone wanted. The opposite default would let an
+  undeclared machine behave like a lab, which is a leak rather than an inconvenience.
+- **An unknown value is fatal.** `CORTEX_PROFILE=works` exits 1 and names the valid set. Falling back
+  quietly to `home` would look identical to a correct home install while the user believed the
+  firewall pointed the other way.
+- **`/cortex-profile`** reports and sets it, and is required to explain the consequence first — a
+  profile decides what Cortex will refuse to write. It also names the mismatch worth catching:
+  `work` left on a personal machine fills the brain with employer content on a box that may sync to
+  a personal remote.
+- The server's startup line now prints all three axes:
+  `cortex: profile=home (default) audience=solo (...) mode=vault root=...`
+- [ADR 0015](docs/adr/0015-a-profile-is-the-world-an-install-serves.md).
+
+### Changed
+- `AGENTS.md`'s firewall now says *which* profile it describes instead of asserting one world. It is
+  still `home` for this instance, and the twelve ritual restatements are unchanged — detecting
+  "employer content" deterministically is not possible, and pretending otherwise would be worse than
+  the honest prose. What moved into code is the axis and the one enforceable consequence.
+
+## [2.11.0] — 2026-08-19
+
+### Added — skills chosen from the stack, not from a default list
+Every repo used to get the same two skills. A Next.js app with Prisma and no tests got exactly what
+a Rust CLI got, because nothing downstream of the index could tell them apart — the context layer
+was tailored and the skills were not.
+
+- **The index knows the stack now.** `index/lib/stack.mjs` detects runtime, frameworks, data layer,
+  services, test runner and delivery from manifests and file paths — deterministic, per
+  `index/AGENTS.md`: no network, no LLM, no clock. It reads dependency names as **keys**, so
+  `next-auth` never implies Next.js and `flask-admin` never implies Flask.
+  Two signal shapes, because the difference is load-bearing: a file can **confirm** a manifest hit
+  (a Prisma dependency without a `schema.prisma` is someone else's schema, and an `/add-migration`
+  skill pointing at it would be worse than no skill) or **stand alone** (a `tsconfig.json` is proof
+  of TypeScript by itself, since framework-compiled repos never name the compiler).
+- **`index/lib/skills.mjs` proposes from that stack** — declarative, the way `offers()` already is.
+  Each candidate declares its own `when()` and an evidence sentence naming what was *detected*, so
+  the set is enumerable without reading any bodies and a new stack is a row, not another branch.
+  Rank is control flow: the ritual walks it top-down, as in
+  [ADR 0006](docs/adr/0006-the-report-is-the-wizards-script.md).
+- **`index/cortex-skills.mjs`** prints the proposal, or `--offers` for the JSON worklist. It writes
+  **nothing at all**, not even under `.cortex/`.
+- **`/cortex-skills`** presents the proposals with their evidence, the user picks each one, and the
+  agent writes the bodies — because a useful body quotes this repo's real commands and real paths,
+  and inventing those is exactly the failure a deterministic module cannot detect in itself.
+
+On a real Next.js repo this now detects TypeScript · Next.js · React · Prisma · NextAuth · Stripe ·
+Supabase and proposes six skills, each with its reason: a webhook skill because Stripe is a
+dependency, a migration skill because the repo owns a Prisma schema, a first-test skill because it
+has none.
+
+### Fixed
+- **A stackless index now proposes nothing instead of guessing.** An index written before stack
+  detection has no `stack` key, and falling back to an empty one let candidates fire on `stats`
+  alone — telling a repo with Vitest configured that it had "no test runner in any manifest", when
+  nothing had read a manifest. Every candidate's evidence presumes detection ran; if it did not, the
+  honest answer is to say so and re-index.
+
+### Changed
+- `/cortex-scaffold` now offers `/cortex-skills` alongside `/cortex-brief` as the next step, and says
+  what it is for: the context layer it just wrote is tailored to the repo, and its skills are not.
+- `tools/test/install-on-a-project.test.sh` asserts the whole chain end to end — index detects the
+  stack, the proposal names the skills that stack implies, and the target repo is left untouched.
+  The fixture gained a `tsconfig.json` and declares `@prisma/client` rather than the CLI, which is
+  what a real Next.js repo looks like; both corrections came from the fixture failing and exposing
+  genuine detection gaps.
+
+## [2.10.1] — 2026-08-19
+
+### Fixed
+- **`/cortex-scaffold` could skip a file it was told to write, and report success.** Step 3 lists
+  the files as bullets, and a bulleted list is easy to half-complete — the second shim is the one
+  that goes missing, because writing the first satisfies the feeling of having written the shims.
+  Observed on a real install: `CLAUDE.md` was written and `GEMINI.md` was not. Nothing errored.
+  A missing shim fails silently and forever — that agent reads no context, and the gap only ever
+  surfaces as it being inexplicably worse in that repo.
+  Step 4 verified placeholders, commands and paths, but never that the files it had just been told
+  to write existed. It now runs an explicit existence check over the whole list, and anything
+  MISSING is written or named to the user as deliberately skipped.
+
+### Changed
+- **`archives/` holds one lifecycle now: your vault's, ignored in full.** It used to hold two — the
+  product's own retired pieces (the Node installer, the engine-era framework docs, the old view
+  scripts, the stale-engine prompts) sat next to personal removals, so the ignore rules needed six
+  lines and two negations to say which half was shareable. Every negation is a chance to get it
+  backwards, and getting it backwards *in this folder* means committing something that was archived
+  to keep it private. The rules are now `archives/*` plus `!archives/README.md`.
+- **The product half moved to `docs/history/`**, with a README saying what each retired piece was
+  and what replaced it. `.cortexignore` already excludes `docs/`, so none of it is loaded as
+  knowledge — retired instructions should not come back through recall as if they were current.
+- **`tools/test/archives-is-personal.test.sh`** pins both halves: everything under `archives/` is
+  ignored except the README, nothing but the README is tracked there, `docs/history/` is tracked and
+  excluded from the graph, and no file still points at a pre-move path.
+
+### Added
+- **`tools/README.md` documents how to try Cortex on your own repo without letting it write
+  anything** — `CORTEX_E2E_REPO=/path/to/your/repo bash tools/test/run.sh install-on-a-project`.
+  It runs the real pipeline against your code and asserts your repo is left without a `.cortex/`.
+
+### Fixed
+- **A v1.0.0 changelog entry named a private repository.** Cortex is public, and developing it by
+  testing against real repositories creates a standing temptation to write down what was learned in
+  the terms it was learned in — which ties a named account to a private codebase. The entry now
+  describes the shape and not the subject, and `tools/test/no-private-names.test.sh` keeps it that
+  way: it fails if any tracked file names a known private project, or if a test hardcodes an
+  absolute path to somebody’s repo instead of taking `CORTEX_E2E_REPO` at runtime.
+- **`.gitignore` said "dated archive folders come from `/cortex-audit` and `/cortex-audit`."** A
+  find-and-replace in 2.9.0 renamed both halves of "`/cortex-doctor` and `/cortex-audit`" when only
+  one of them was the collapsed ritual. The line is rewritten as part of the change above.
+
+## [2.10.0] — 2026-08-19
+
+### Added — the version fact has one home
+- **`tools/cortex-version.mjs` owns version propagation.** A release used to write the version by
+  hand into seven files and verify it in four, so releasing was a memory exercise with a test that
+  fired *after* the mistake — and two sites where it never fired at all. `VERSION` is now the
+  interface and the rest are implementation:
+  `node tools/cortex-version.mjs --set 2.10.0` stamps them all, a bare run checks for drift, and
+  `--list` shows what each site holds. Adding a site is one entry in `SITES`, which **both** the
+  writer and the checker read — a checker with its own private idea of where versions live is how
+  four of seven sites came to be verified.
+- **The `## [x.y.z]` changelog entry is checked, never generated.** A release entry says what
+  changed and why, which no string substitution knows; `--set` refuses and names the missing
+  heading. The link *reference* is fully derivable, so that one is generated — it was the site that
+  got missed by hand, because a missing one breaks no build and renders as literal text.
+- **`tools/test/version-sites.test.sh`** — the guard behind the generator, not instead of it. It
+  fails a build whose sites disagree, and exercises the writer against a scratch repo via
+  `CORTEX_VERSION_ROOT`, so the writer is never shipped having only ever been read.
+- [ADR 0013](docs/adr/0013-the-version-has-one-home.md).
+
+### Added — proof that Cortex works on somebody else's repo
+- **`tools/test/install-on-a-project.test.sh`** runs the whole install pipeline — index → findings →
+  the `--offers` worklist the wizard walks — against a repository shaped like real product code: a
+  Next.js app with TypeScript, an api directory, generated Prisma output, committed `.env` files and
+  no tests. Every other test in the suite points Cortex at fixtures shaped by the people who wrote
+  the tests; this one asserts the product works, not just the parts.
+  It **builds** that repo rather than pointing at a path on disk, so it runs on every machine. Set
+  `CORTEX_E2E_REPO=<path>` to additionally run a read-only pass against a real project — that mode
+  writes through `--out` and asserts the target repo is left without a `.cortex/`, which is
+  `/cortex-install`'s promise made executable.
+
+### Fixed
+- **`core/package.json` read `2.2.0` while the product shipped `2.9.1`** — six releases behind,
+  drifting in silence because nothing compared it to anything. It is in `SITES` now, so it cannot
+  rot again. This was the exact failure `mcp/test/version.test.js` exists to prevent, occurring in
+  the one site it does not cover.
+
+### Decided
+- [ADR 0014](docs/adr/0014-the-package-split-stays-rejected.md) — **Cortex is not being split into
+  published packages.** [ADR 0001](docs/adr/0001-two-repos-not-two-packages.md) set the test ("the
+  split is a directory boundary, not a distribution one") and
+  [ADR 0004](docs/adr/0004-no-runtime-dependencies.md) settles it: a plugin install clones the repo
+  and runs no `npm install`, so three manifests would be resolved by nobody. The rotted
+  `core/package.json` above is the empirical version of the same argument — a manifest nobody
+  resolves is a manifest nobody notices is wrong. Recorded so the next review stops here.
+
+## [2.9.1] — 2026-08-19
+
+### Fixed
+- **`capture` filed notes under the UTC day, not yours.** `core/date.js` stamps local time;
+  `mcp/server.js` carried its own clock — `new Date().toISOString().slice(0, 10)` — eleven lines
+  below an import of `core/memory.js`, which stamps through `core/date.js`. A thought captured at
+  01:00 in UTC+3 landed in `daily/2026-08-18.md` when the person filing it was living on the 19th.
+  Demonstrated end-to-end through the MCP protocol at 03:59 UTC with `TZ=Pacific/Midway`: before the
+  fix `capture` wrote `inbox/2026-08-19.md`, a day that timezone has not reached; after it, the
+  `2026-08-18.md` the user is actually in. `server.js` was the **only** UTC clock in the repository —
+  memory, findings and every shell tool already stamped local — so the fix is a deletion, not a
+  choice between conventions.
+- **Two shell scripts invented a date when `date` failed.** `|| echo 2026-07-01` wrote a hardcoded
+  past day into every project stub's frontmatter, and `|| echo 0` set an epoch of zero that made
+  `age_days` go negative, silently classifying every dormant repo as active — the inverse of the
+  check it fed. Both are plausible wrong values a reader cannot spot. There is no system Cortex runs
+  on without `date`, so the stamp is now a hard, named failure.
+
+### Added
+- **`core/date.js` has its first test.** It was the one `core/` module without one, which is how a
+  second clock came to sit beside it unnoticed. The suite pins local-vs-UTC at both ends of the day,
+  zero-padding, and the explicit-`Date` seam that keeps callers testable — with `TZ` fixed inside the
+  test so it means the same thing on a UTC machine and a negative-offset one.
+- **`mcp/test/one-clock.test.js`** scans `mcp/` for `new Date()`, `Date.now()` and `toISOString`, so a
+  second clock fails the suite instead of shipping. Same shape as
+  `mcp/test/vault-is-the-only-door.test.js`. The allowlist has one reasoned entry: `lib/noteid.js`
+  uses an epoch as a collision-resistant id component, never as a calendar day.
+- **`cortex_today`, `cortex_timestamp` and `cortex_epoch`** in `tools/_cortex-lib.sh` — the shell
+  counterpart of `core/date.js`, used by `cortex-rm.sh` and `cortex-scan-projects.sh`.
+- **`tools/test/date-parity.test.sh`** pins the two scripts that cannot source the lib.
+  `cortex-init.sh` is a zero-dependency installer and `tools/server/cortex-cron.sh` lands on a server
+  beside only `server-setup.sh`, so both keep their own `date` call and get the slugify treatment: a
+  parity test comparing format strings (normalising `%F` against `%Y-%m-%d`) and refusing any new
+  literal fallback. Shell tests: 107 → 118.
+- [ADR 0012](docs/adr/0012-one-clock-per-language.md) — the wall clock is read in exactly one place
+  per language, and two tests enforce it.
+
 ## [2.9.0] — 2026-08-19
 
 ### Changed — `/cortex-doctor` and `/scope-area` are gone
@@ -728,9 +1366,24 @@ bash — no Node, no Python, no engine. **Breaking:** the Node installer is reti
 ### Validated
 - Local CI green (12/12): every script parses, the installer smoke test passes, all 12 skills have
   valid frontmatter, the GitHub Actions workflow is bash-only.
-- Demonstrated end-to-end on a real repo (`ai_saas`): brain installed, old engine migrated (10
-  verified memory facts harvested), nested briefs created for auth / webhooks / RAG.
+- Demonstrated end-to-end on a real repo: brain installed, old engine migrated (10 verified
+  memory facts harvested), nested briefs created for auth / webhooks / RAG.
 
+[2.22.0]: https://github.com/marinvch/Cortex/releases/tag/v2.22.0
+[2.21.0]: https://github.com/marinvch/Cortex/releases/tag/v2.21.0
+[2.20.0]: https://github.com/marinvch/Cortex/releases/tag/v2.20.0
+[2.19.0]: https://github.com/marinvch/Cortex/releases/tag/v2.19.0
+[2.18.0]: https://github.com/marinvch/Cortex/releases/tag/v2.18.0
+[2.17.0]: https://github.com/marinvch/Cortex/releases/tag/v2.17.0
+[2.16.0]: https://github.com/marinvch/Cortex/releases/tag/v2.16.0
+[2.15.0]: https://github.com/marinvch/Cortex/releases/tag/v2.15.0
+[2.14.0]: https://github.com/marinvch/Cortex/releases/tag/v2.14.0
+[2.13.0]: https://github.com/marinvch/Cortex/releases/tag/v2.13.0
+[2.12.0]: https://github.com/marinvch/Cortex/releases/tag/v2.12.0
+[2.11.0]: https://github.com/marinvch/Cortex/releases/tag/v2.11.0
+[2.10.1]: https://github.com/marinvch/Cortex/releases/tag/v2.10.1
+[2.10.0]: https://github.com/marinvch/Cortex/releases/tag/v2.10.0
+[2.9.1]: https://github.com/marinvch/Cortex/releases/tag/v2.9.1
 [2.9.0]: https://github.com/marinvch/Cortex/releases/tag/v2.9.0
 [2.8.1]: https://github.com/marinvch/Cortex/releases/tag/v2.8.1
 [2.8.0]: https://github.com/marinvch/Cortex/releases/tag/v2.8.0

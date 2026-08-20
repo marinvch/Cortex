@@ -1,6 +1,7 @@
 ---
 name: cortex-scaffold
 description: Write the context layer into a repo — root AGENTS.md, agent shims, CONTEXT.md glossary, docs/adr/ and .cortex/. Use after reading a findings report, or when the user says "add the context layer", "scaffold cortex here", "write the AGENTS.md". This is the apply step; it is invoked explicitly and never runs on its own.
+capability: judgment
 ---
 
 # /cortex-scaffold — write the context layer
@@ -95,6 +96,19 @@ to write anything carrying a credential into it.
 
 Do not report success without checking:
 
+- **Every file step 3 lists exists.** Run the check, do not recall it:
+
+  ```bash
+  for f in AGENTS.md CLAUDE.md GEMINI.md CONTEXT.md docs/adr/TEMPLATE.md .cortex/memory; do
+    [ -e "$f" ] && echo "  ok      $f" || echo "  MISSING $f"
+  done
+  ```
+
+  Step 3 is a bulleted list, and a bulleted list is easy to half-complete — the second shim is the
+  one that goes missing, because the first one satisfies the feeling of having written the shims.
+  A missing `GEMINI.md` fails silently and forever: Gemini reads no context, nothing errors, and
+  the gap only surfaces as that agent being inexplicably worse in this repo. Anything reported
+  MISSING gets written now, or named to the user in step 5 as deliberately skipped.
 - Every `{{placeholder}}` is gone. Grep for `{{` and fix what you find.
 - Every command in the *Running it* section actually exists — check `package.json` scripts, the
   Makefile, or whatever this repo uses. A wrong test command is the single most costly error here,
@@ -104,7 +118,9 @@ Do not report success without checking:
 ## 5. Report
 
 List the files written, as paths. Suggest committing them so the whole team gets the context.
-Then offer the natural next step: `/cortex-brief` for the areas the findings report proposed.
+Then offer the two natural next steps: `/cortex-brief` for the areas the findings report proposed,
+and `/cortex-skills` for skills that fit this stack. Say what the second one is for — the context
+layer you just wrote is tailored to this repo, and its skills are not yet.
 
 ## Gotchas
 

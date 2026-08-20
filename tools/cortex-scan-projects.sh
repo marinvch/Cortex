@@ -14,10 +14,12 @@ LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/_cortex-lib.sh"
 . "$LIB" || { echo "cortex: cannot load $LIB" >&2; exit 1; }
 
 VAULT="$(cd "$(dirname "$0")/.." && pwd)"
-ROOT="${1:-$(cd "$VAULT/.." && pwd)}"          # default: folder containing the vault (e.g. D:/Projects/Personal)
-# If the vault sits under D:/Projects/Personal, scan the whole D:/Projects tree:
+ROOT="${1:-$(cd "$VAULT/.." && pwd)}"          # default: the folder containing the vault
+# A vault parked in a "personal" subfolder is a hint that the sibling folder is the whole code tree,
+# so scan one level up instead of only the personal half. Named generically on purpose: this file is
+# public, and a worked example using someone's real directory layout discloses their machine.
 case "$ROOT" in */Personal|*/personal) ROOT="$(cd "$ROOT/.." && pwd)";; esac
-TODAY="$(date +%Y-%m-%d 2>/dev/null || echo 2026-07-01)"
+TODAY="$(cortex_today)"
 mkdir -p "$VAULT/projects"
 
 # slugify() comes from _cortex-lib.sh. The local copy this replaced deleted non-alphanumerics
@@ -27,7 +29,7 @@ mkdir -p "$VAULT/projects"
 # Repos with no commit in this many days are collapsed into a Projects Map row instead of
 # getting their own stub page. Override: DORMANT_DAYS=365 bash tools/cortex-scan-projects.sh
 DORMANT_DAYS="${DORMANT_DAYS:-180}"
-NOW_EPOCH="$(date +%s 2>/dev/null || echo 0)"
+NOW_EPOCH="$(cortex_epoch)"
 
 declare -A SEEN
 MOC_PERSONAL=""; MOC_BRAIN=""; MOC_OTHER=""; MOC_DORMANT=""; COUNT=0; SKIP=0; DORMANT=0; WORKSKIP=0

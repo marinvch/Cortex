@@ -1,9 +1,9 @@
 #!/bin/bash
-# Tests for qbit-watchdog-decide.py — the wedge-detection logic.
+# Tests for scripts/qbit-watchdog-decide.py — the wedge-detection logic.
 # Each case builds synthetic qBittorrent API payloads + a state file and asserts
 # the decision. No Docker, no network, no real qBittorrent.
 set -u
-DECIDE=/home/casaos/qbit-watchdog-decide.py
+DECIDE="$(cd "$(dirname "$0")/../.." && pwd)/scripts/qbit-watchdog-decide.py"
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 pass=0; fail=0
@@ -112,5 +112,5 @@ if ! grep -q '"old"' "$TMP/state.json"; then pass=$((pass+1)); echo "  ok   remo
 else fail=$((fail+1)); echo "  FAIL removed torrent still in state"; state_of; fi
 
 echo
-echo "$pass passed, $fail failed"
+echo "passed: $pass  failed: $fail"
 [ "$fail" -eq 0 ]

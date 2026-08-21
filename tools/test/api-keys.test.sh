@@ -98,15 +98,16 @@ has "subs: назовава липсващия ключ" "BAZARR_API_KEY" "$out"
 # присвояването на `K`, изрязани от истинския файл, не от копие. Ако някой премести или
 # преименува тези редове, изрязването няма да намери котвата и тестът пада вместо да лъже.
 printf 'BAZARR_API_KEY=fromfile\n' > "$T/baz.env"
-anchor="$(grep -n '^K=' "$SUBS" | head -1 | cut -d: -f1)"
-if [ -z "$anchor" ]; then
-  bad "subs: намирам секцията с ключа" "няма ред, започващ с K= — скриптът е пренаписан"
+anchor="$(grep -n '^fi$' "$SUBS" | head -1 | cut -d: -f1)"
+if [ -z "$anchor" ] || ! sed -n "1,${anchor}p" "$SUBS" | grep -q 'BAZARR_API_KEY'; then
+  bad "subs: намирам секцията с ключа" "секцията не свършва с fi преди първото споменаване на ключа — скриптът е пренаписан"
 else
   ok "subs: намирам секцията с ключа"
   sed -n "1,${anchor}p" "$SUBS" > "$T/head.sh"
-  got="$(env -i PATH="$PATH" HOME="$T" HOMELAB_SECRETS="$T/baz.env" BAZARR_API_KEY=fromenv \
-         bash -c '. "$0"; echo "$K"' "$T/head.sh" 2>&1)"
-  eq "subs: средата бие файла" "fromenv" "$got"
+  head_run(){ env -i PATH="$PATH" HOME="$T" HOMELAB_SECRETS="$T/baz.env" "$@" \
+              bash -c '. "$0"; echo "$K"' "$T/head.sh" 2>&1; }
+  eq "subs: средата бие файла"        "fromenv"  "$(head_run BAZARR_API_KEY=fromenv)"
+  eq "subs: без среда се пада на файла" "fromfile" "$(head_run)"
 fi
 
 summary

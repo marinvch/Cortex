@@ -3,10 +3,16 @@
 # Guards: temp >= 75C, load1 >= 8.0, throttling detected, or RAID degraded.
 
 # Ключът живее извън скрипта, за да може той да влезе в git — виж ~/homelab/AGENTS.md.
+# Приоритетът е среда → файл, същият като в heal-loop.py и heal-stalled.py. Затова
+# файлът се source-ва САМО когато ключът го няма в средата: `.` презаписва средата, а
+# това правеше файла по-силен от нея и чупеше пускането с временен ключ.
 SECRETS="${HOMELAB_SECRETS:-$HOME/.homelab-secrets.env}"
-[ -r "$SECRETS" ] || { echo "липсва $SECRETS (chmod 600) — виж ~/homelab/AGENTS.md" >&2; exit 1; }
-. "$SECRETS"
-K="${BAZARR_API_KEY:?BAZARR_API_KEY липсва в $SECRETS}"
+K="${BAZARR_API_KEY:-}"
+if [ -z "$K" ]; then
+  [ -r "$SECRETS" ] || { echo "липсва $SECRETS (chmod 600) — виж ~/homelab/AGENTS.md" >&2; exit 1; }
+  . "$SECRETS"
+  K="${BAZARR_API_KEY:?BAZARR_API_KEY липсва в $SECRETS}"
+fi
 LIST=/home/casaos/sub-sync-list.tsv
 LOG=/home/casaos/sub-sync.log
 SKIP_ID=35   # Air, already synced during testing

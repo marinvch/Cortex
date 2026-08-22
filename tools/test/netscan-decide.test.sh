@@ -75,4 +75,41 @@ has "находката казва кой е портът" '23' "$OUT"
 OUT=$(run "$KNOWN_P" '[{"mac":"54:df:1b:f6:eb:de","ips":["192.168.1.12"],"hostnames":["tv"],"ports":[]}]')
 hasnt "затворен порт мълчи" 'NEW_LISTENER' "$OUT"
 
+# --- нископриоритетните чакат потвърждение ----------------------------------
+# run2 <known> <observed> — като run, но с pending файл, който преживява цикли.
+run2(){
+  if [ -n "$1" ]; then echo "$1" > "$T/known.json"; else rm -f "$T/known.json"; fi
+  echo "$2" > "$T/observed.json"
+  python3 "$DECIDE" --known "$T/known.json" --observed "$T/observed.json" \
+                    --now "$NOW" --absent-days 30 \
+                    --pending "$T/pending.json" --confirm-runs 2
+}
+save_pending(){ echo "$1" | python3 -c 'import json,sys; json.dump(json.load(sys.stdin)["pending"], open(sys.argv[1],"w"))' "$T/pending.json"; }
+
+rm -f "$T/pending.json"
+OBS_P='[{"mac":"54:df:1b:f6:eb:de","ips":["192.168.1.12"],"hostnames":["tv"],"ports":[80,23]}]'
+
+OUT=$(run2 "$KNOWN_P" "$OBS_P")
+hasnt "първи цикъл още не пуска NEW_LISTENER" '"type": "NEW_LISTENER"' "$OUT"
+has   "но го запомня като чакащ" 'NEW_LISTENER' "$OUT"
+save_pending "$OUT"
+
+OUT=$(run2 "$KNOWN_P" "$OBS_P")
+has "втори пореден цикъл го пуска" '"type": "NEW_LISTENER"' "$OUT"
+save_pending "$OUT"
+
+# --- прекъсването нулира брояча --------------------------------------------
+rm -f "$T/pending.json"
+OUT=$(run2 "$KNOWN_P" "$OBS_P"); save_pending "$OUT"
+OUT=$(run2 "$KNOWN_P" '[{"mac":"54:df:1b:f6:eb:de","ips":["192.168.1.12"],"hostnames":["tv"],"ports":[80]}]')
+save_pending "$OUT"
+OUT=$(run2 "$KNOWN_P" "$OBS_P")
+hasnt "след прекъсване броенето започва отначало" '"type": "NEW_LISTENER"' "$OUT"
+
+# --- високоприоритетните не чакат ------------------------------------------
+rm -f "$T/pending.json"
+OUT=$(run2 "$KNOWN" '[{"mac":"54:df:1b:f6:eb:de","ips":["192.168.1.12"],"hostnames":["tv"]},
+                      {"mac":"aa:bb:cc:dd:ee:03","ips":["192.168.1.98"],"hostnames":[]}]')
+has "NEW_DEVICE минава от първия цикъл" '"type": "NEW_DEVICE"' "$OUT"
+
 summary

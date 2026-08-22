@@ -14,6 +14,12 @@ import sys
 
 DAY = 86400
 
+# Тези две находки са шумни по природа: устройство се връща от режим на заспиване,
+# порт се появява за миг. Изискваме ги в NET_CONFIRM_RUNS ПОРЕДНИ цикъла.
+# Останалите три са или истински, или признак за атака — там закъснението струва
+# повече от фалшивата тревога.
+NEEDS_CONFIRM = {"RETURNED", "NEW_LISTENER"}
+
 
 def is_randomized(mac):
     """Вдигнат locally-administered бит (бит 1 на първия октет) значи, че MAC-ът
@@ -38,6 +44,8 @@ def main():
     ap.add_argument("--observed", required=True)
     ap.add_argument("--now", type=int, required=True)
     ap.add_argument("--absent-days", type=int, default=30)
+    ap.add_argument("--pending", default=None)
+    ap.add_argument("--confirm-runs", type=int, default=1)
     args = ap.parse_args()
 
     known_doc = load(args.known, None)
@@ -128,9 +136,27 @@ def main():
                 "detail": "адресът %s отговаря с %d различни MAC-а" % (ip, len(macs)),
             })
 
+    prev_pending = load(args.pending, {}) or {}
+    pending = {}
+    emit = []
+    for f in findings:
+        if f["type"] not in NEEDS_CONFIRM or args.confirm_runs <= 1:
+            emit.append(f)
+            continue
+        key = "%s|%s|%s" % (f["type"], f["mac"], f["detail"])
+        seen = int(prev_pending.get(key, 0)) + 1
+        if seen >= args.confirm_runs:
+            emit.append(f)
+        else:
+            # Записва се само докато чака. Изчезне ли находката, ключът не се
+            # пренася и броенето започва отначало — точно това прави
+            # потвърждението смислено.
+            pending[key] = seen
+
     json.dump({
         "first_run": first_run,
-        "findings": findings,
+        "findings": emit,
+        "pending": pending,
         "registry": {"devices": sorted(registry.values(), key=lambda d: d["mac"])},
     }, sys.stdout, ensure_ascii=False, indent=1)
     print()

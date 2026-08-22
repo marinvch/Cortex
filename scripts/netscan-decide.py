@@ -62,6 +62,7 @@ def main():
                 "ips": dev.get("ips", []),
                 "hostnames": dev.get("hostnames", []),
                 "randomized": rand,
+                "ports": dev.get("ports", []),
             }
             # При първо пускане всичко е ново по дефиниция — това не е находка,
             # а базата. Обобщеното известие се сглобява от netscan.sh.
@@ -84,10 +85,48 @@ def main():
                 "detail": "върна се след %d дни отсъствие" % int(gap_days),
             })
 
+        old_names = set(prev.get("hostnames") or [])
+        new_names = set(dev.get("hostnames") or [])
+        # Само придобиване на непознато име е сигнал. Изчезването на име е
+        # рутинно — DHCP лизингът изтича и hostname-ът просто липсва.
+        if new_names and old_names and not (new_names & old_names):
+            findings.append({
+                "type": "HOSTNAME_CHANGED",
+                "mac": mac,
+                "detail": "беше %s, сега %s" % (
+                    ",".join(sorted(old_names)), ",".join(sorted(new_names))),
+            })
+
+        old_ports = set(prev.get("ports") or [])
+        new_ports = set(dev.get("ports") or [])
+        opened = new_ports - old_ports
+        if opened:
+            findings.append({
+                "type": "NEW_LISTENER",
+                "mac": mac,
+                "detail": "нови отворени портове: %s" % (
+                    ",".join(str(p) for p in sorted(opened))),
+            })
+
         prev["last_seen"] = args.now
         prev["ips"] = dev.get("ips", prev.get("ips", []))
         prev["hostnames"] = dev.get("hostnames", prev.get("hostnames", []))
         prev["randomized"] = rand
+        prev["ports"] = dev.get("ports", prev.get("ports", []))
+
+    # Един IP, отговарящ с два различни MAC-а в рамките на един цикъл, е
+    # класически признак на ARP spoofing.
+    by_ip = {}
+    for dev in observed:
+        for ip in dev.get("ips", []):
+            by_ip.setdefault(ip, set()).add(dev["mac"].lower())
+    for ip, macs in sorted(by_ip.items()):
+        if len(macs) > 1:
+            findings.append({
+                "type": "MAC_COLLISION",
+                "mac": ",".join(sorted(macs)),
+                "detail": "адресът %s отговаря с %d различни MAC-а" % (ip, len(macs)),
+            })
 
     json.dump({
         "first_run": first_run,

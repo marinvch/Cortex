@@ -52,4 +52,27 @@ has "връщане след 30+ дни дава RETURNED" 'RETURNED' "$OUT"
 OUT=$(run "$KNOWN" '[]')
 eq "изчезнало устройство мълчи" '0' "$(echo "$OUT" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["findings"]))')"
 
+# --- смяна на hostname при познат MAC (сигнал за spoofing) ------------------
+OUT=$(run "$KNOWN" '[{"mac":"54:df:1b:f6:eb:de","ips":["192.168.1.12"],"hostnames":["not-a-tv"]}]')
+has "смяна на hostname дава HOSTNAME_CHANGED" 'HOSTNAME_CHANGED' "$OUT"
+has "находката казва старото име" 'tv' "$OUT"
+
+# --- един IP с два MAC-а в един цикъл (ARP spoofing) ------------------------
+OUT=$(run "$KNOWN" '[{"mac":"54:df:1b:f6:eb:de","ips":["192.168.1.12"],"hostnames":["tv"]},
+                     {"mac":"aa:bb:cc:dd:ee:02","ips":["192.168.1.12"],"hostnames":[]}]')
+has "дублиран IP дава MAC_COLLISION" 'MAC_COLLISION' "$OUT"
+has "колизията сочи спорния адрес" '192.168.1.12' "$OUT"
+
+# --- познато устройство отваря нов порт -------------------------------------
+KNOWN_P='{"devices":[{"mac":"54:df:1b:f6:eb:de","state":"known","last_seen":1786999000,
+          "first_seen":1786000000,"ips":["192.168.1.12"],"hostnames":["tv"],
+          "randomized":false,"ports":[80]}]}'
+OUT=$(run "$KNOWN_P" '[{"mac":"54:df:1b:f6:eb:de","ips":["192.168.1.12"],"hostnames":["tv"],"ports":[80,23]}]')
+has "нов порт дава NEW_LISTENER" 'NEW_LISTENER' "$OUT"
+has "находката казва кой е портът" '23' "$OUT"
+
+# --- затворен порт не е находка ---------------------------------------------
+OUT=$(run "$KNOWN_P" '[{"mac":"54:df:1b:f6:eb:de","ips":["192.168.1.12"],"hostnames":["tv"],"ports":[]}]')
+hasnt "затворен порт мълчи" 'NEW_LISTENER' "$OUT"
+
 summary

@@ -1,0 +1,55 @@
+#!/bin/bash
+# Тестове за scripts/netscan-decide.py — диференцирането спрямо регистъра.
+# Всеки случай подава синтетични JSON файлове. Без мрежа, без ARP, без AdGuard.
+set -u
+. "$(cd "$(dirname "$0")" && pwd)/lib.sh"
+DECIDE="$REPO/scripts/netscan-decide.py"
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+
+NOW=1787000000   # фиксирано „сега", за да са тестовете детерминистични
+
+# run <known_json_или_празно> <observed_json>
+run(){
+  if [ -n "$1" ]; then echo "$1" > "$T/known.json"; else rm -f "$T/known.json"; fi
+  echo "$2" > "$T/observed.json"
+  python3 "$DECIDE" --known "$T/known.json" --observed "$T/observed.json" \
+                    --now "$NOW" --absent-days 30
+}
+
+# --- първо пускане ----------------------------------------------------------
+OUT=$(run "" '[{"mac":"54:df:1b:f6:eb:de","ips":["192.168.1.12"],"hostnames":["tv"]}]')
+has "първо пускане се маркира" '"first_run": true' "$OUT"
+hasnt "първо пускане не праща NEW_DEVICE" 'NEW_DEVICE' "$OUT"
+has "първо пускане записва устройството" '54:df:1b:f6:eb:de' "$OUT"
+
+# --- познато устройство, нищо ново ------------------------------------------
+KNOWN='{"devices":[{"mac":"54:df:1b:f6:eb:de","state":"known","last_seen":1786999000,
+        "first_seen":1786000000,"ips":["192.168.1.12"],"hostnames":["tv"],"randomized":false}]}'
+OUT=$(run "$KNOWN" '[{"mac":"54:df:1b:f6:eb:de","ips":["192.168.1.12"],"hostnames":["tv"]}]')
+eq "познато устройство не дава находки" '0' "$(echo "$OUT" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["findings"]))')"
+
+# --- ново устройство --------------------------------------------------------
+OUT=$(run "$KNOWN" '[{"mac":"54:df:1b:f6:eb:de","ips":["192.168.1.12"],"hostnames":["tv"]},
+                     {"mac":"aa:bb:cc:dd:ee:01","ips":["192.168.1.99"],"hostnames":[]}]')
+has "ново устройство дава NEW_DEVICE" 'NEW_DEVICE' "$OUT"
+has "находката носи MAC-а" 'aa:bb:cc:dd:ee:01' "$OUT"
+
+# --- рандомизиран MAC се разпознава ----------------------------------------
+# 0xea = 11101010 → бит 1 вдигнат → locally administered
+OUT=$(run "$KNOWN" '[{"mac":"ea:85:59:a8:0a:01","ips":["192.168.1.13"],"hostnames":["iphone"]}]')
+has "рандомизиран MAC се маркира" '"randomized": true' "$OUT"
+# 0x54 = 01010100 → бит 1 нулев → истински vendor MAC
+OUT=$(run "$KNOWN" '[{"mac":"54:df:1b:f6:eb:de","ips":["192.168.1.12"],"hostnames":["tv"]}]')
+has "vendor MAC не се маркира" '"randomized": false' "$OUT"
+
+# --- връщане след дълго отсъствие ------------------------------------------
+OLD='{"devices":[{"mac":"54:df:1b:f6:eb:de","state":"known","last_seen":1784000000,
+      "first_seen":1780000000,"ips":["192.168.1.12"],"hostnames":["tv"],"randomized":false}]}'
+OUT=$(run "$OLD" '[{"mac":"54:df:1b:f6:eb:de","ips":["192.168.1.12"],"hostnames":["tv"]}]')
+has "връщане след 30+ дни дава RETURNED" 'RETURNED' "$OUT"
+
+# --- отсъстващо устройство не е находка ------------------------------------
+OUT=$(run "$KNOWN" '[]')
+eq "изчезнало устройство мълчи" '0' "$(echo "$OUT" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["findings"]))')"
+
+summary

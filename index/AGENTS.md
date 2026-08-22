@@ -31,6 +31,19 @@ four `cortex-*.mjs` files at the top are the CLIs that skills invoke.
 - **`walk.mjs` asks git, not `.cortexignore`.** Those answer different questions:
   `.cortexignore` says what is not *knowledge in a vault*, and honouring it here dropped this
   repo's own `tools/` and `skills/` from its index. Do not "fix" this by reading it again.
+- **`bin/` and `obj/` are skipped by name only until git contradicts it.** Those two live in
+  `AMBIGUOUS_SKIP_DIRS`, not `CODE_SKIP_DIRS`, because the name means build output in one ecosystem
+  and hand-written source in the next — `bin/cli.js`, `bin/rails`, an ops repo's shell tools. A
+  file git *tracks* is source; an untracked one is output. Skipping them outright made `bin/n` —
+  the whole of `tj/n` — invisible, with nothing in the report to say so. Keep the set to those two:
+  a vendored `node_modules/` is committed too and must still never be indexed.
+- **What a guess drops gets counted; what a certainty drops does not.** `listFiles` returns
+  `{ files, skipped }`, and `skipped` carries only the ambiguous-directory losses — measured, so
+  the number means *readable source you cannot see* rather than compiled output. It reaches the
+  reader as `stats.skipped` and one CLI line. Do not extend it to `node_modules/`: a count nobody
+  can act on buries the one they can, and walking that tree to produce it costs more than the
+  index. This half is why the `bin/` bug was expensive rather than merely wrong — the run printed
+  a plausible number and nothing marked it incomplete.
 - **Import resolution is regex-based**, so dynamic and computed imports are missed. That is a
   documented limit, not a bug — it is why the orphan finding says "worth checking", never "safe to
   delete".
@@ -40,6 +53,16 @@ four `cortex-*.mjs` files at the top are the CLIs that skills invoke.
   is invisible to both name and import, which is what the mention signal is for. Quoted-only, so a
   file named in a comment is not counted as exercised. Do not copy this heuristic into a third
   caller — two copies would agree today and disagree in a month, with nothing to say which is right.
+- **A citation is checkable; a claim is not.** `citationDrift` resolves the paths a context document
+  names — doc-relative first (honouring `../`), then root — and only tokens whose last segment has an
+  extension and which do not start with `/`. Those rules are not fussiness: without them, run against
+  this repo, "contains a slash" returned **157** findings and almost none were drift — forty ritual
+  names, JSON-RPC methods, repo slugs. With them, 7. Literal fixtures showed none of it; only real
+  prose did, so run it against a real repo before trusting a change here. And it deliberately does
+  not chase prose: `index/AGENTS.md` saying "Coverage uses two signals" while the code used three is
+  real drift and invisible here, because the path was never wrong. Do not extend the CLI to guess at
+  sentences — a deterministic tool claiming to find *all* drift is worse than one that states where
+  it stops.
 - **`cortex-impact.mjs` reads the graph backwards** — who imports me, not what do I import — and
   every count it returns is a floor, named `atLeast` so a caller cannot print it as a total.
 - Batching is deterministic so an interrupted enrichment resumes — re-run `plan`, and `status`

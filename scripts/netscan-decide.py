@@ -31,6 +31,18 @@ def is_randomized(mac):
         return False
 
 
+def pending_key(f):
+    """Ключът, под който находка чака потвърждение между циклите.
+
+    НЕ включва `detail`: при RETURNED той носи „върна се след N дни", а
+    `last_seen` е ЗАМРАЗЕН, докато находката чака — значи N расте с всеки
+    изминал ден, ключът се сменя и броячът започва отначало. При дневна каденца
+    находката не се потвърждава никога. `type|mac` е достатъчно: в един цикъл
+    има най-много една находка от даден тип за даден MAC.
+    """
+    return "%s|%s" % (f["type"], f["mac"])
+
+
 def load(path, default):
     if not path or not os.path.exists(path):
         return default
@@ -114,8 +126,7 @@ def main():
                 "detail": "върна се след %d дни отсъствие" % int(gap_days),
             }
             findings.append(f)
-            key = "%s|%s|%s" % (f["type"], f["mac"], f["detail"])
-            deferred[key] = {"last_seen": args.now}
+            deferred[pending_key(f)] = {"last_seen": args.now}
         else:
             # Няма активна находка — базата се движи нормално, както досега.
             prev["last_seen"] = args.now
@@ -148,8 +159,8 @@ def main():
                         ",".join(str(p) for p in sorted(opened))),
                 }
                 findings.append(f)
-                key = "%s|%s|%s" % (f["type"], f["mac"], f["detail"])
-                deferred[key] = {"ports": dev["ports"], "last_probe": args.now}
+                deferred[pending_key(f)] = {
+                    "ports": dev["ports"], "last_probe": args.now}
             else:
                 # Истинска препроверка без нова информация — базата се движи
                 # нормално И евентуален стар pending брояч правилно пада (viж
@@ -190,7 +201,7 @@ def main():
     pending = {}
     emit = []
     for f in findings:
-        key = "%s|%s|%s" % (f["type"], f["mac"], f["detail"])
+        key = pending_key(f)
         if f["type"] not in NEEDS_CONFIRM or args.confirm_runs <= 1:
             emit.append(f)
             # Излъчена веднага (или NEEDS_CONFIRM не важи тук) — базата, ако
@@ -217,10 +228,9 @@ def main():
     # находката реално не се потвърди, вече е обработено по-горе — там ключът
     # просто не се появява в findings този цикъл и естествено отпада тук.)
     for mac in not_probed_macs:
-        prefix = "NEW_LISTENER|%s|" % mac
-        for k, v in prev_pending.items():
-            if k.startswith(prefix) and k not in pending:
-                pending[k] = v
+        k = "NEW_LISTENER|%s" % mac
+        if k in prev_pending and k not in pending:
+            pending[k] = prev_pending[k]
 
     json.dump({
         "first_run": first_run,

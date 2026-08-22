@@ -22,3 +22,7 @@ monitor/logs/
 
 # ── Работни артефакти на Cortex ────────────────────────────────────────
 .cortex/index/
+
+# worktree-та на SDD — работни копия, не влизат в репото
+.worktrees/
+.superpowers/

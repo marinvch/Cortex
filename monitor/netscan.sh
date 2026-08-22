@@ -274,7 +274,16 @@ NOW=$(date +%s)
 NET_REPROBE_SEC=$(( ${NET_REPROBE_HOURS:-24} * 3600 ))
 
 DEVS=$(add_ports "$DEVS")
-printf '%s\n' "$DEVS" > "$SEEN_F.tmp" && mv "$SEEN_F.tmp" "$SEEN_F"
+# Проверката не е формалност: без `||` провален запис (пълен диск, зает `.tmp`
+# път, отнето право) оставяше $SEEN_F от предишния цикъл, decide.py сравняваше
+# срещу СТАРО наблюдение, логът казваше „няма находки" и изходът беше 0. Тих
+# фалшив „чисто" в инструмент за детекция. Същият образец като другите два
+# записа (commit_state): лог + ненулев изход.
+printf '%s\n' "$DEVS" > "$SEEN_F.tmp" && mv "$SEEN_F.tmp" "$SEEN_F" || {
+  log "netscan: записът на net-seen.json се провали — НЕ приемам това за 'няма находки', прекратявам"
+  rm -f "$SEEN_F.tmp" 2>/dev/null
+  exit 1
+}
 
 PENDING_F="$STATEDIR/netscan-pending.json"
 RESULT=$(python3 "$DECIDE" --known "$KNOWN_F" --observed "$SEEN_F" \

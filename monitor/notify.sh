@@ -2,7 +2,7 @@
 # notify.sh — публикува известие по MQTT към Home Assistant.
 # Ползва същия канал и креденшъли като qbit-watchdog.sh.
 #
-# Употреба: notify.sh <STATUS> <съобщение>
+# Употреба: notify.sh <STATUS> <съобщение> [етикет на викащия]
 # Известява САМО при ISSUE_FOUND / ISSUE_FIXED. При OK мълчи.
 set -u
 
@@ -11,6 +11,9 @@ BASE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 STATUS="${1:-}"
 MESSAGE="${2:-}"
+# Трети аргумент = кой вика. Незадължителен НАРОЧНО: healthcheck.sh и
+# dream-cron.sh работят на живата машина и продължават непроменени.
+CALLER="${3:-}"
 
 [ -z "$STATUS" ] && { echo "употреба: notify.sh <STATUS> <съобщение>" >&2; exit 2; }
 
@@ -48,9 +51,23 @@ PAYLOAD="[$STATUS] $TS — $MESSAGE"
 #
 # NOTIFY_REPEAT_HOURS в config.env: >0 = напомняй пак след толкова часа дори
 # при непроменен текст. 0 (по подразбиране) = само при промяна.
+#
+# Отпечатъкът е ПО ВИКАЩ (2026-08-22). Дотогава healthcheck.sh, netscan.sh и
+# dream-cron.sh делеха един-единствен notify-last.fp, защото BASE е ~/claude-monitor
+# и за трите: всяко известие от netscan обръщаше отпечатъка и хронична находка на
+# healthcheck, която вече е мълчала, се препубликуваше. Тоест точно проблемът,
+# заради който файлът съществува, се връщаше през задната врата.
+# Без трети аргумент името остава старото — съвместимост с живите скриптове.
 FINGERPRINT="$STATUS|$MESSAGE"
 FP_HASH="$(printf '%s' "$FINGERPRINT" | md5sum | cut -d' ' -f1)"
-FP_FILE="${NOTIFY_STATE_DIR:-$BASE/state}/notify-last.fp"
+# Етикетът се почиства до [A-Za-z0-9._-]: идва от аргумент и не бива да може да
+# изведе пътя извън state/.
+CALLER_SAFE="$(printf '%s' "$CALLER" | tr -c 'A-Za-z0-9._-' '_')"
+if [ -n "$CALLER_SAFE" ]; then
+  FP_FILE="${NOTIFY_STATE_DIR:-$BASE/state}/notify-last-$CALLER_SAFE.fp"
+else
+  FP_FILE="${NOTIFY_STATE_DIR:-$BASE/state}/notify-last.fp"
+fi
 REPEAT_H="${NOTIFY_REPEAT_HOURS:-0}"
 
 mkdir -p "$(dirname "$FP_FILE")" 2>/dev/null

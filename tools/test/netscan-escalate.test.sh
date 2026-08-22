@@ -16,6 +16,21 @@ export NET_DECIDE="$REPO/scripts/netscan-decide.py"
 # на стъба, иначе netscan.sh би викал истинския `claude` от /home/casaos/.local/bin.
 export CLAUDE_BIN="$T/bin/claude"
 cp "$REPO/monitor/config.env" "$T/mon/config.env"
+# NET_PORTS="" — probe_ports няма какво да пробва, значи няма нито един реален
+# TCP опит по /dev/tcp. Без това add_ports щеше да прати истински пакети към
+# 192.168.1.0/24 (нов MAC на трето пускане, и от Critical-1 поправката насам —
+# и препробваните познати устройства на всяко следващо пускане). `ip` и `curl`
+# са стъбнати, но /dev/tcp не е — точно тук тестът преди пипаше живата мрежа.
+#
+# ESCALATE_COOLDOWN_SEC=0 — сценариите по-долу представят ПОРЕДНИ 15-минутни
+# цикъла на инвентара, изкуствено притиснати един до друг в рамките на секунди.
+# Реалният cooldown от Important 2 би блокирал третото пускане веднага след
+# първото. Самият cooldown механизъм се тества отделно в
+# netscan-cooldown.test.sh, с истинска (ненулева) стойност.
+{
+  echo 'NET_PORTS=""'
+  echo 'ESCALATE_COOLDOWN_SEC=0'
+} >> "$T/mon/config.env"
 
 cat > "$T/bin/ip" <<'STUB'
 #!/bin/bash
@@ -68,7 +83,10 @@ STUB
 chmod +x "$T/bin/ip"
 : > "$NOTIFY_CALLS"; : > "$CLAUDE_CALLS"
 run_scan
-has "новото устройство вика Claude" 'netscan-prompt' "$(cat "$CLAUDE_CALLS")"
+# Проверката е за подниз от самия netscan-prompt.md шаблон, не за файловото му
+# име — netscan.sh не бива да пъха маркери в промпта само за да зарадва теста
+# (ревюто хвана точно такъв маркер; PROMPT-ът стига до Claude, значи е шум там).
+has "новото устройство вика Claude" 'Оценка на устройство в домашната мрежа' "$(cat "$CLAUDE_CALLS")"
 has "новото устройство известява" 'ISSUE_FOUND' "$(cat "$NOTIFY_CALLS")"
 has "промптът съдържа MAC-а" '00:11:22:33:44:55' "$(cat "$CLAUDE_CALLS")"
 
@@ -76,5 +94,11 @@ has "промптът съдържа MAC-а" '00:11:22:33:44:55' "$(cat "$CLAUDE
 : > "$NOTIFY_CALLS"; : > "$CLAUDE_CALLS"
 run_scan
 eq "същото устройство не звъни повторно" '0' "$(wc -l < "$NOTIFY_CALLS")"
+
+# Провалът на decide.py (Important 1), cooldown-ът (Important 2) и
+# препробването на портове (Critical 1) са в отделни файлове —
+# netscan-decide-failure.test.sh, netscan-cooldown.test.sh, netscan-reprobe.test.sh.
+# Тук всяко run_scan е ~0.8-0.9s (десетина python3 процеса); държим файла само
+# на четирите сценария от оригиналния бриф, за да остане бърз.
 
 summary

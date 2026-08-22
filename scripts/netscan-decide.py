@@ -70,8 +70,13 @@ def main():
                 "ips": dev.get("ips", []),
                 "hostnames": dev.get("hostnames", []),
                 "randomized": rand,
-                "ports": dev.get("ports", []),
             }
+            # Липсващ ключ значи „не е probe-вано този цикъл", НЕ „няма отворени
+            # портове". Празен списък от probe е валидна информация; липсващ
+            # ключ не е — затова се пише само ако присъства в наблюдението.
+            if "ports" in dev:
+                registry[mac]["ports"] = dev["ports"]
+                registry[mac]["last_probe"] = args.now
             # При първо пускане всичко е ново по дефиниция — това не е находка,
             # а базата. Обобщеното известие се сглобява от netscan.sh.
             if not first_run:
@@ -105,22 +110,27 @@ def main():
                     ",".join(sorted(old_names)), ",".join(sorted(new_names))),
             })
 
-        old_ports = set(prev.get("ports") or [])
-        new_ports = set(dev.get("ports") or [])
-        opened = new_ports - old_ports
-        if opened:
-            findings.append({
-                "type": "NEW_LISTENER",
-                "mac": mac,
-                "detail": "нови отворени портове: %s" % (
-                    ",".join(str(p) for p in sorted(opened))),
-            })
+        # "ports" липсва, когато устройството не е било дължимо за препроверка
+        # този цикъл (виж NET_REPROBE_HOURS в netscan.sh) — сравнение с нищо
+        # би дало фалшив NEW_LISTENER на всеки цикъл без реална проверка.
+        if "ports" in dev:
+            old_ports = set(prev.get("ports") or [])
+            new_ports = set(dev["ports"])
+            opened = new_ports - old_ports
+            if opened:
+                findings.append({
+                    "type": "NEW_LISTENER",
+                    "mac": mac,
+                    "detail": "нови отворени портове: %s" % (
+                        ",".join(str(p) for p in sorted(opened))),
+                })
+            prev["ports"] = dev["ports"]
+            prev["last_probe"] = args.now
 
         prev["last_seen"] = args.now
         prev["ips"] = dev.get("ips", prev.get("ips", []))
         prev["hostnames"] = dev.get("hostnames", prev.get("hostnames", []))
         prev["randomized"] = rand
-        prev["ports"] = dev.get("ports", prev.get("ports", []))
 
     # Един IP, отговарящ с два различни MAC-а в рамките на един цикъл, е
     # класически признак на ARP spoofing.

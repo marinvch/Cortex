@@ -133,6 +133,71 @@ probe_ports(){
   local IFS=','; echo "${open[*]:-}"
 }
 
+# add_ports <json-масив> — добавя "ports" за MAC, който е НОВ (не е в
+# регистъра KNOWN_F), ИЛИ чийто `last_probe` е по-стар от NET_REPROBE_SEC
+# секунди (в секунди, не часове — NET_REPROBE_HOURS се преобразува веднъж
+# долу, преди първото извикване). Устройство, което не се пробва този цикъл,
+# изобщо НЕ получава "ports" ключ — decide.py разчита точно на това, за да
+# различи "не е проверено" от "проверено, нула отворени портове".
+#
+# Изисква KNOWN_F, NOW и NET_REPROBE_SEC да са зададени от викащия — дефинирана
+# е ТУК, преди --lib пазача, за да могат тестовете да я викат поединично.
+#
+# Три ясни стъпки, вместо да се събира всичко по два пъти:
+#   1. python казва кои MAC-ове са дължими за проверка и на кой адрес са
+#   2. bash ги пробва един по един
+#   3. python слива резултата обратно в JSON-а, само за пробваните
+add_ports(){
+  local devs="$1" mac ip ports
+  local tmp; tmp=$(mktemp); trap 'rm -f "$tmp"' RETURN
+
+  while IFS=$'\t' read -r mac ip; do
+    [ -n "$mac" ] && [ -n "$ip" ] || continue
+    ports=$(probe_ports "$ip")
+    log "проверка на портове $mac ($ip) — отворени: ${ports:-няма}"
+    printf '%s\t%s\n' "$mac" "$ports" >> "$tmp"
+  done < <(printf '%s' "$devs" | python3 -c '
+import json, sys
+devs = json.load(sys.stdin)
+now = int(sys.argv[2])
+reprobe_sec = int(sys.argv[3])
+try:
+    known = {d["mac"]: d for d in json.load(open(sys.argv[1]))["devices"]}
+except (OSError, ValueError, KeyError):
+    known = {}          # няма регистър още → първо пускане, нищо не е "дължимо"
+    devs = []
+for d in devs:
+    if not d.get("ips"):
+        continue
+    prev = known.get(d["mac"])
+    if prev is None:
+        due = True                                   # нов MAC — винаги се пробва
+    else:
+        last_probe = prev.get("last_probe")
+        due = last_probe is None or (now - int(last_probe)) >= reprobe_sec
+    if due:
+        print("%s\t%s" % (d["mac"], d["ips"][0]))
+' "$KNOWN_F" "$NOW" "$NET_REPROBE_SEC")
+
+  printf '%s' "$devs" | python3 -c '
+import json, sys
+devs = json.load(sys.stdin)
+ports = {}
+try:
+    with open(sys.argv[1], encoding="utf-8") as fh:
+        for line in fh:
+            mac, _, p = line.rstrip("\n").partition("\t")
+            ports[mac] = [int(x) for x in p.split(",") if x]
+except OSError:
+    pass
+for d in devs:
+    if d["mac"] in ports:      # само пробваните тук — липсата на ключ е информация
+        d["ports"] = ports[d["mac"]]
+json.dump(devs, sys.stdout, ensure_ascii=False)
+print()
+' "$tmp"
+}
+
 # --lib значи „само дефинирай функциите" — така тестовете ги викат поединично,
 # без да пускат sweep по живата мрежа.
 #
@@ -161,58 +226,23 @@ DECIDE="$NET_DECIDE"
 DEVS=$(collect_arp)
 DEVS=$(enrich_adguard "$DEVS")
 
-# add_ports — добавя "ports" САМО за MAC-ове, които още не са в регистъра.
-# Три ясни стъпки, вместо да се събира всичко по два пъти:
-#   1. python казва кои са новите и на кой адрес са
-#   2. bash ги пробва един по един
-#   3. python слива резултата обратно в JSON-а
-add_ports(){
-  local devs="$1" mac ip ports
-  local tmp; tmp=$(mktemp); trap 'rm -f "$tmp"' RETURN
-
-  while IFS=$'\t' read -r mac ip; do
-    [ -n "$mac" ] && [ -n "$ip" ] || continue
-    ports=$(probe_ports "$ip")
-    log "ново устройство $mac ($ip) — отворени портове: ${ports:-няма}"
-    printf '%s\t%s\n' "$mac" "$ports" >> "$tmp"
-  done < <(printf '%s' "$devs" | python3 -c '
-import json, sys
-devs = json.load(sys.stdin)
-try:
-    known = {d["mac"] for d in json.load(open(sys.argv[1]))["devices"]}
-except (OSError, ValueError, KeyError):
-    known = set()          # няма регистър още → първо пускане, нищо не е "ново"
-    devs = []
-for d in devs:
-    if d["mac"] not in known and d.get("ips"):
-        print("%s\t%s" % (d["mac"], d["ips"][0]))
-' "$KNOWN_F")
-
-  printf '%s' "$devs" | python3 -c '
-import json, sys
-devs = json.load(sys.stdin)
-ports = {}
-try:
-    with open(sys.argv[1], encoding="utf-8") as fh:
-        for line in fh:
-            mac, _, p = line.rstrip("\n").partition("\t")
-            ports[mac] = [int(x) for x in p.split(",") if x]
-except OSError:
-    pass
-for d in devs:
-    d["ports"] = ports.get(d["mac"], [])
-json.dump(devs, sys.stdout, ensure_ascii=False)
-print()
-' "$tmp"
-}
+# NOW се изчислява веднъж и се преизползва навсякъде долу (реprobe прага,
+# decide.py, обобщението при първо пускане) — една консистентна представа за
+# "сега" за целия цикъл, вместо разминаващи се `date +%s` извиквания.
+NOW=$(date +%s)
+NET_REPROBE_SEC=$(( ${NET_REPROBE_HOURS:-24} * 3600 ))
 
 DEVS=$(add_ports "$DEVS")
 printf '%s\n' "$DEVS" > "$SEEN_F.tmp" && mv "$SEEN_F.tmp" "$SEEN_F"
 
 PENDING_F="$STATEDIR/netscan-pending.json"
 RESULT=$(python3 "$DECIDE" --known "$KNOWN_F" --observed "$SEEN_F" \
-                 --now "$(date +%s)" --absent-days "${NET_ABSENT_DAYS:-30}" \
-                 --pending "$PENDING_F" --confirm-runs "${NET_CONFIRM_RUNS:-2}")
+                 --now "$NOW" --absent-days "${NET_ABSENT_DAYS:-30}" \
+                 --pending "$PENDING_F" --confirm-runs "${NET_CONFIRM_RUNS:-2}") || {
+  log "netscan: decide.py се провали (изход $?) — НЕ приемам това за 'няма находки'"
+  exit 1
+}
+[ -n "$RESULT" ] || { log "netscan: decide.py върна празно — прекратявам"; exit 1; }
 
 python3 -c '
 import json, sys
@@ -248,9 +278,23 @@ elif [ -z "$FINDINGS" ]; then
 fi
 
 # Дедупликация по отпечатък — едно и също устройство не звъни повторно.
+# ВНИМАНИЕ: FP_F се записва едва СЛЕД успешно известяване (виж по-долу), не
+# тук — умре ли процесът по време на 300s чакането на Claude, находката не
+# бива да остане маркирана като вече обработена.
 FP_F="$STATEDIR/netscan-escalation.fp"
 FP=$(printf '%s' "$FINDINGS" | md5sum | cut -d' ' -f1)
 [ "$FP" = "$(cat "$FP_F" 2>/dev/null || echo)" ] && { log "същата находка — без ескалация"; exit 0; }
+
+# Rate-limit — най-много едно Claude пускане на ESCALATE_COOLDOWN_SEC, по
+# същия образец като healthcheck.sh: рандомизиран MAC дава нов текст (и оттам
+# нов отпечатък) при всяко свързване, а самата дедупликация по-горе не пази
+# от това. Без спирачка това е ескалация на всеки 15-минутен цикъл.
+ESC_F="$STATEDIR/netscan-last-escalation"
+ESC_PREV=$(cat "$ESC_F" 2>/dev/null || echo 0)
+if [ $(( NOW - ESC_PREV )) -lt "${ESCALATE_COOLDOWN_SEC:-3600}" ]; then
+  log "cooldown активен ($(( (${ESCALATE_COOLDOWN_SEC:-3600} - NOW + ESC_PREV) / 60 )) мин остават) — без ескалация"
+  exit 0
+fi
 
 # Същият lock като healthcheck.sh и dream-cron.sh: два Claude процеса на 4 ядра
 # вече веднъж вдигнаха load до 20 (06.08.2026).
@@ -259,18 +303,18 @@ if ! flock -n 9; then
   log "друг Claude процес държи lock-а — пропускам, ще ескалирам следващия път"
   exit 0
 fi
-printf '%s\n' "$FP" > "$FP_F"
+# Заключваме ПРЕДИ да запишем ESC_F — пропуснат пуск не бива да изяде
+# cooldown прозореца, иначе истинска ескалация се губи за цял час.
+echo "$NOW" > "$ESC_F"
 
 log "ЕСКАЛАЦИЯ към Claude"
-# Изричен маркер "netscan-prompt.md" в самия промпт — проследимост при четене
-# на лога, кой шаблон точно е бил използван за тази ескалация.
 PROMPT="$(cat "$BASE/netscan-prompt.md")
 
-## Находки от инвентара (netscan-prompt.md):
+## Находки от инвентара:
 $FINDINGS
 "
 # Tier 2 не събира сам — Tier 1 му подава всичко. Затова нула инструменти.
-OUT=$(timeout "${CLAUDE_TIMEOUT_SEC:-300}" "${CLAUDE_BIN:-claude}" -p "$PROMPT" \
+OUT=$(timeout "${CLAUDE_TIMEOUT_SEC:-300}" "$CLAUDE_BIN" -p "$PROMPT" \
         --model "${CLAUDE_MODEL:-sonnet}" \
         --max-turns 1 \
         --output-format text \
@@ -285,5 +329,9 @@ STATUS=$(echo "$OUT" | grep -oE 'STATUS: (OK|ISSUE_FOUND)' | tail -1 | cut -d' '
 [ -z "$STATUS" ] && STATUS=ISSUE_FOUND
 SUMMARY=$(echo "$OUT" | grep -vE '^\s*$' | grep -v '^STATUS:' | tail -3 | tr '\n' ' ' | cut -c1-300)
 log "STATUS: $STATUS"
-"$BASE/notify.sh" "$STATUS" "$SUMMARY"
+if "$BASE/notify.sh" "$STATUS" "$SUMMARY"; then
+  printf '%s\n' "$FP" > "$FP_F"
+else
+  log "notify.sh се провали — находката НЕ се маркира като известена, ще опитаме пак"
+fi
 exit 0

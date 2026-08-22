@@ -79,11 +79,22 @@ enrich_adguard(){
     . "$NET_ADGUARD_CREDS"
     user="${ADGUARD_USER:-}"; pass="${ADGUARD_PW:-}"
   fi
-  resp=$(curl -sS --max-time 5 -u "$user:$pass" \
-              "${NET_ADGUARD_URL:-http://127.0.0.1:8090}/control/clients" 2>/dev/null) || {
-    log "AdGuard не отговори — продължавам без имена"
+  # `-f` е задължителен: без него curl излиза с 0 при 401/403/404, python по-долу
+  # хваща ValueError и pass-ва → нула реда в лога, нула имена. Тоест сгрешен
+  # креденшъл ТИХО изключваше цяла категория находки (HOSTNAME_CHANGED). С `-f`
+  # HTTP грешката е изход 22 и се различава в лога от „услугата не отговори":
+  # първото се поправя от човек (креденшъл/път), второто минава само.
+  local rc=0
+  resp=$(curl -fsS --max-time 5 -u "$user:$pass" \
+              "${NET_ADGUARD_URL:-http://127.0.0.1:8090}/control/clients" 2>/dev/null) || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    if [ "$rc" -eq 22 ]; then
+      log "AdGuard отказа достъп (curl 22 — HTTP 4xx/5xx, вероятно грешен креденшъл или сгрешен път); имената остават от предишния цикъл"
+    else
+      log "AdGuard не отговори (curl $rc) — продължавам без имена"
+    fi
     printf '%s\n' "$devs"; return 0
-  }
+  fi
   printf '%s' "$devs" | python3 -c '
 import json, sys
 devs = json.load(sys.stdin)

@@ -161,7 +161,15 @@ def main():
             not_probed_macs.add(mac)
 
         prev["ips"] = dev.get("ips", prev.get("ips", []))
-        prev["hostnames"] = dev.get("hostnames", prev.get("hostnames", []))
+        # Празен списък имена значи „нямаме информация", НЕ „устройството няма
+        # имена" — същата семантика като при "ports". `collect_arp` ВИНАГИ слага
+        # "hostnames": [], значи фолбекът `prev.get(...)` е недостижим и един
+        # цикъл без AdGuard (или просто изтекъл DHCP лизинг) изтриваше
+        # сравнителната база: следващия път устройството може да се представи с
+        # друго име и HOSTNAME_CHANGED мълчи. Загубата на име никога не е
+        # положителна информация, затова не мести базата.
+        if dev.get("hostnames"):
+            prev["hostnames"] = dev["hostnames"]
         prev["randomized"] = rand
 
     # Един IP, отговарящ с два различни MAC-а в рамките на един цикъл, е

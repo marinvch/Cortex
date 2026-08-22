@@ -57,6 +57,17 @@ OUT=$(run "$KNOWN" '[{"mac":"54:df:1b:f6:eb:de","ips":["192.168.1.12"],"hostname
 has "смяна на hostname дава HOSTNAME_CHANGED" 'HOSTNAME_CHANGED' "$OUT"
 has "находката казва старото име" 'tv' "$OUT"
 
+# --- цикъл без AdGuard не бива да трие имената (Critical 2 от финалното ревю)
+# collect_arp ВИНАГИ слага "hostnames": [], значи при спрян AdGuard регистърът
+# получаваше празен списък и сравнителната база за HOSTNAME_CHANGED изчезваше.
+# Следващият път устройството може да се представи с друго име и находката
+# мълчи. Празен списък значи „нямаме информация", не „няма имена".
+OUT=$(run "$KNOWN" '[{"mac":"54:df:1b:f6:eb:de","ips":["192.168.1.12"],"hostnames":[]}]')
+has "цикъл без имена пази старото име в регистъра" '"tv"' "$OUT"
+REG=$(echo "$OUT" | python3 -c 'import json,sys; print(json.dumps(json.load(sys.stdin)["registry"]))')
+OUT=$(run "$REG" '[{"mac":"54:df:1b:f6:eb:de","ips":["192.168.1.12"],"hostnames":["not-a-tv"]}]')
+has "и HOSTNAME_CHANGED пак се задейства след такъв цикъл" 'HOSTNAME_CHANGED' "$OUT"
+
 # --- един IP с два MAC-а в един цикъл (ARP spoofing) ------------------------
 OUT=$(run "$KNOWN" '[{"mac":"54:df:1b:f6:eb:de","ips":["192.168.1.12"],"hostnames":["tv"]},
                      {"mac":"aa:bb:cc:dd:ee:02","ips":["192.168.1.12"],"hostnames":[]}]')

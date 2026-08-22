@@ -75,41 +75,105 @@ has "находката казва кой е портът" '23' "$OUT"
 OUT=$(run "$KNOWN_P" '[{"mac":"54:df:1b:f6:eb:de","ips":["192.168.1.12"],"hostnames":["tv"],"ports":[]}]')
 hasnt "затворен порт мълчи" 'NEW_LISTENER' "$OUT"
 
-# --- нископриоритетните чакат потвърждение ----------------------------------
-# run2 <known> <observed> — като run, но с pending файл, който преживява цикли.
-run2(){
-  if [ -n "$1" ]; then echo "$1" > "$T/known.json"; else rm -f "$T/known.json"; fi
-  echo "$2" > "$T/observed.json"
-  python3 "$DECIDE" --known "$T/known.json" --observed "$T/observed.json" \
-                    --now "$NOW" --absent-days 30 \
-                    --pending "$T/pending.json" --confirm-runs 2
-}
-save_pending(){ echo "$1" | python3 -c 'import json,sys; json.dump(json.load(sys.stdin)["pending"], open(sys.argv[1],"w"))' "$T/pending.json"; }
 
-rm -f "$T/pending.json"
 OBS_P='[{"mac":"54:df:1b:f6:eb:de","ips":["192.168.1.12"],"hostnames":["tv"],"ports":[80,23]}]'
 
-OUT=$(run2 "$KNOWN_P" "$OBS_P")
-hasnt "първи цикъл още не пуска NEW_LISTENER" '"type": "NEW_LISTENER"' "$OUT"
-has   "но го запомня като чакащ" 'NEW_LISTENER' "$OUT"
-save_pending "$OUT"
+# --- многоцикълна симулация: базата и pending-ът се веригат между цикли ----
+# Коренна поправка (2026-08-22, второ ревю): по-старата версия на този тест
+# подаваше ЕДИН И СЪЩ немутиран $KNOWN_P на всеки цикъл — свят, в който
+# регистърът никога не се мести. decide.py всъщност движеше last_seen/ports
+# в СЪЩИЯ цикъл, в който находката още само чакаше потвърждение, което убива
+# RETURNED и NEW_LISTENER безшумно (втори цикъл вече не вижда разлика — базата
+# е скочила напред заедно с наблюдението). Тестът минаваше зелен върху мъртъв
+# код, защото никога не подаваше обратно истинския изход. Тук всеки цикъл
+# получава known.json/pending.json от изхода на ПРЕДИШНИЯ — точно както
+# netscan.sh прави между реални пускания.
+init3(){ # init3 <known_json_или_празно>
+  if [ -n "$1" ]; then echo "$1" > "$T/known.json"; else rm -f "$T/known.json"; fi
+  rm -f "$T/pending.json"
+}
+run3(){ # run3 <observed_json> — верижи known.json/pending.json автоматично
+  echo "$1" > "$T/observed.json"
+  local out
+  out=$(python3 "$DECIDE" --known "$T/known.json" --observed "$T/observed.json" \
+                    --now "$NOW" --absent-days 30 \
+                    --pending "$T/pending.json" --confirm-runs 2)
+  echo "$out" | python3 -c '
+import json, sys
+json.dump({"devices": json.load(sys.stdin)["registry"]["devices"]}, open(sys.argv[1], "w"))
+' "$T/known.json"
+  echo "$out" | python3 -c '
+import json, sys
+json.dump(json.load(sys.stdin)["pending"], open(sys.argv[1], "w"))
+' "$T/pending.json"
+  echo "$out"
+}
+registry_ports(){ # registry_ports <mac> — портовете на MAC-а в текущия known.json
+  python3 -c '
+import json, sys
+for d in json.load(open(sys.argv[1]))["devices"]:
+    if d["mac"] == sys.argv[2]:
+        print(",".join(str(p) for p in d.get("ports", [])))
+        sys.exit()
+print("MISSING")
+' "$T/known.json" "$1"
+}
 
-OUT=$(run2 "$KNOWN_P" "$OBS_P")
-has "втори пореден цикъл го пуска" '"type": "NEW_LISTENER"' "$OUT"
-save_pending "$OUT"
+# --- NEW_LISTENER: два поредни цикъла с probe → излъчва се -----------------
+init3 "$KNOWN_P"   # база: ports=[80]
+OUT=$(run3 "$OBS_P")   # OBS_P: ports=[80,23] (дефиниран по-горе)
+hasnt "NEW_LISTENER: първи цикъл още не пуска" '"type": "NEW_LISTENER"' "$OUT"
+has   "NEW_LISTENER: но го запомня като чакащ" 'NEW_LISTENER' "$OUT"
+eq    "NEW_LISTENER: базата НЕ помръдва, докато чака" '80' "$(registry_ports '54:df:1b:f6:eb:de')"
 
-# --- прекъсването нулира брояча --------------------------------------------
-rm -f "$T/pending.json"
-OUT=$(run2 "$KNOWN_P" "$OBS_P"); save_pending "$OUT"
-OUT=$(run2 "$KNOWN_P" '[{"mac":"54:df:1b:f6:eb:de","ips":["192.168.1.12"],"hostnames":["tv"],"ports":[80]}]')
-save_pending "$OUT"
-OUT=$(run2 "$KNOWN_P" "$OBS_P")
-hasnt "след прекъсване броенето започва отначало" '"type": "NEW_LISTENER"' "$OUT"
+OUT=$(run3 "$OBS_P")
+has "NEW_LISTENER: втори пореден цикъл го излъчва" '"type": "NEW_LISTENER"' "$OUT"
+eq  "NEW_LISTENER: базата се обновява СЛЕД излъчването" '80,23' "$(registry_ports '54:df:1b:f6:eb:de')"
+
+OUT=$(run3 "$OBS_P")   # трети цикъл, портовете вече са в базата — тишина
+hasnt "NEW_LISTENER: не звъни трети път" '"type": "NEW_LISTENER"' "$OUT"
+
+# --- NEW_LISTENER: цикъл БЕЗ probe между двете потвърждения пази брояча ----
+init3 "$KNOWN_P"
+OUT=$(run3 "$OBS_P")
+has "pending преживява: първи цикъл запомня чакащ" 'NEW_LISTENER' "$OUT"
+OUT=$(run3 '[{"mac":"54:df:1b:f6:eb:de","ips":["192.168.1.12"],"hostnames":["tv"]}]')  # без "ports" — непробвано
+eq "pending преживява: непробван цикъл не дава находка" '0' \
+  "$(echo "$OUT" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["findings"]))')"
+eq "pending преживява: базата остава непроменена" '80' "$(registry_ports '54:df:1b:f6:eb:de')"
+OUT=$(run3 "$OBS_P")   # трети цикъл, отново пробвано — брояч е 1+1=2 → излъчва
+has "pending преживява: следващият probe довършва потвърждението" '"type": "NEW_LISTENER"' "$OUT"
+eq  "pending преживява: базата се обновява при излъчването" '80,23' "$(registry_ports '54:df:1b:f6:eb:de')"
+
+# --- NEW_LISTENER: истинско изчезване (пробвано, портът реално липсва) -----
+# нулира брояча — това поведение вече е тествано и трябва да остане така.
+init3 "$KNOWN_P"
+run3 "$OBS_P" >/dev/null   # цикъл 1: пробвано, находка чака (pending=1)
+OUT=$(run3 '[{"mac":"54:df:1b:f6:eb:de","ips":["192.168.1.12"],"hostnames":["tv"],"ports":[80]}]')  # пробвано, 23 вече го няма
+eq "истинско изчезване: не дава находка" '0' \
+  "$(echo "$OUT" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["findings"]))')"
+OUT=$(run3 "$OBS_P")   # цикъл 3: същата находка се появява отново — брои от нула
+hasnt "истинско изчезване нулира брояча" '"type": "NEW_LISTENER"' "$OUT"
+
+# --- RETURNED: два поредни цикъла → излъчва се, базата не мърда до тогава --
+OLD2='{"devices":[{"mac":"54:df:1b:f6:eb:de","state":"known","last_seen":'"$((NOW - 40*86400))"',
+       "first_seen":1780000000,"ips":["192.168.1.12"],"hostnames":["tv"],"randomized":false}]}'
+OBS_RET='[{"mac":"54:df:1b:f6:eb:de","ips":["192.168.1.12"],"hostnames":["tv"]}]'
+init3 "$OLD2"
+OUT=$(run3 "$OBS_RET")
+hasnt "RETURNED: първи цикъл още не пуска" '"type": "RETURNED"' "$OUT"
+has   "RETURNED: но го запомня като чакащ" 'RETURNED' "$OUT"
+
+OUT=$(run3 "$OBS_RET")
+has "RETURNED: втори пореден цикъл го излъчва" '"type": "RETURNED"' "$OUT"
+
+OUT=$(run3 "$OBS_RET")   # last_seen вече е "сега" — не звъни трети път
+hasnt "RETURNED: не звъни трети път" '"type": "RETURNED"' "$OUT"
 
 # --- високоприоритетните не чакат ------------------------------------------
-rm -f "$T/pending.json"
-OUT=$(run2 "$KNOWN" '[{"mac":"54:df:1b:f6:eb:de","ips":["192.168.1.12"],"hostnames":["tv"]},
-                      {"mac":"aa:bb:cc:dd:ee:03","ips":["192.168.1.98"],"hostnames":[]}]')
+init3 "$KNOWN"
+OUT=$(run3 '[{"mac":"54:df:1b:f6:eb:de","ips":["192.168.1.12"],"hostnames":["tv"]},
+             {"mac":"aa:bb:cc:dd:ee:03","ips":["192.168.1.98"],"hostnames":[]}]')
 has "NEW_DEVICE минава от първия цикъл" '"type": "NEW_DEVICE"' "$OUT"
 
 summary

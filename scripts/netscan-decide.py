@@ -53,7 +53,20 @@ def main():
     registry = {d["mac"]: d for d in (known_doc or {}).get("devices", [])}
     observed = load(args.observed, [])
 
+    # findings, натрупани в този цикъл, но ОЩЕ НЕ приложени към регистъра.
     findings = []
+    # deferred[key] — обновяването на базата, което finding "key" носи. Прилага
+    # се към registry само когато находката бъде ИЗЛЪЧЕНА (виж резолюцията на
+    # pending по-долу). Докато находка чака потвърждение, базата, която я е
+    # породила, НЕ се мести — иначе следващият цикъл я сравнява сама със себе
+    # си и находката изчезва след първия поглед, независимо от NET_CONFIRM_RUNS.
+    deferred = {}
+    # MAC-ове, чиито портове НЕ са пробвани този цикъл (липсва "ports" в
+    # наблюдението) — техният pending брояч за NEW_LISTENER трябва да оцелее
+    # непроменен, не да се нулира само защото този цикъл не носи нова
+    # информация.
+    not_probed_macs = set()
+
     for dev in observed:
         mac = dev["mac"].lower()
         prev = registry.get(mac)
@@ -79,6 +92,8 @@ def main():
                 registry[mac]["last_probe"] = args.now
             # При първо пускане всичко е ново по дефиниция — това не е находка,
             # а базата. Обобщеното известие се сглобява от netscan.sh.
+            # NEW_DEVICE не е в NEEDS_CONFIRM, значи винаги излиза веднага —
+            # регистрирането на новото устройство не се отлага.
             if not first_run:
                 findings.append({
                     "type": "NEW_DEVICE",
@@ -90,13 +105,20 @@ def main():
                 })
             continue
 
+        # --- RETURNED: базата (last_seen) не се мести, докато находката чака --
         gap_days = (args.now - prev.get("last_seen", args.now)) / DAY
         if gap_days >= args.absent_days:
-            findings.append({
+            f = {
                 "type": "RETURNED",
                 "mac": mac,
                 "detail": "върна се след %d дни отсъствие" % int(gap_days),
-            })
+            }
+            findings.append(f)
+            key = "%s|%s|%s" % (f["type"], f["mac"], f["detail"])
+            deferred[key] = {"last_seen": args.now}
+        else:
+            # Няма активна находка — базата се движи нормално, както досега.
+            prev["last_seen"] = args.now
 
         old_names = set(prev.get("hostnames") or [])
         new_names = set(dev.get("hostnames") or [])
@@ -110,6 +132,7 @@ def main():
                     ",".join(sorted(old_names)), ",".join(sorted(new_names))),
             })
 
+        # --- NEW_LISTENER: базата (ports/last_probe) не се мести, докато чака -
         # "ports" липсва, когато устройството не е било дължимо за препроверка
         # този цикъл (виж NET_REPROBE_HOURS в netscan.sh) — сравнение с нищо
         # би дало фалшив NEW_LISTENER на всеки цикъл без реална проверка.
@@ -118,16 +141,25 @@ def main():
             new_ports = set(dev["ports"])
             opened = new_ports - old_ports
             if opened:
-                findings.append({
+                f = {
                     "type": "NEW_LISTENER",
                     "mac": mac,
                     "detail": "нови отворени портове: %s" % (
                         ",".join(str(p) for p in sorted(opened))),
-                })
-            prev["ports"] = dev["ports"]
-            prev["last_probe"] = args.now
+                }
+                findings.append(f)
+                key = "%s|%s|%s" % (f["type"], f["mac"], f["detail"])
+                deferred[key] = {"ports": dev["ports"], "last_probe": args.now}
+            else:
+                # Истинска препроверка без нова информация — базата се движи
+                # нормално И евентуален стар pending брояч правилно пада (viж
+                # по-долу: not_probed_macs не включва този MAC, значи старият
+                # му pending запис просто не се пренася напред).
+                prev["ports"] = dev["ports"]
+                prev["last_probe"] = args.now
+        else:
+            not_probed_macs.add(mac)
 
-        prev["last_seen"] = args.now
         prev["ips"] = dev.get("ips", prev.get("ips", []))
         prev["hostnames"] = dev.get("hostnames", prev.get("hostnames", []))
         prev["randomized"] = rand
@@ -150,18 +182,37 @@ def main():
     pending = {}
     emit = []
     for f in findings:
+        key = "%s|%s|%s" % (f["type"], f["mac"], f["detail"])
         if f["type"] not in NEEDS_CONFIRM or args.confirm_runs <= 1:
             emit.append(f)
+            # Излъчена веднага (или NEEDS_CONFIRM не важи тук) — базата, ако
+            # беше отложена, се прилага СЕГА, в същия цикъл.
+            upd = deferred.get(key)
+            if upd:
+                registry[f["mac"]].update(upd)
             continue
-        key = "%s|%s|%s" % (f["type"], f["mac"], f["detail"])
         seen = int(prev_pending.get(key, 0)) + 1
         if seen >= args.confirm_runs:
             emit.append(f)
+            upd = deferred.get(key)
+            if upd:
+                registry[f["mac"]].update(upd)
         else:
             # Записва се само докато чака. Изчезне ли находката, ключът не се
             # пренася и броенето започва отначало — точно това прави
             # потвърждението смислено.
             pending[key] = seen
+
+    # Устройства, непробвани този цикъл, не носят нова информация за портовете
+    # им — предишният им NEW_LISTENER pending брояч се пренася НЕПРОМЕНЕН, не
+    # се нулира само защото не сме проверили. (Устройство, което Е пробвано и
+    # находката реално не се потвърди, вече е обработено по-горе — там ключът
+    # просто не се появява в findings този цикъл и естествено отпада тук.)
+    for mac in not_probed_macs:
+        prefix = "NEW_LISTENER|%s|" % mac
+        for k, v in prev_pending.items():
+            if k.startswith(prefix) and k not in pending:
+                pending[k] = v
 
     json.dump({
         "first_run": first_run,

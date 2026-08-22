@@ -40,4 +40,16 @@ OUT=$(PATH="$T/bin:$PATH" bash -c '. '"$REPO"'/monitor/netscan.sh --lib; enrich_
 eq "при невалиден отговор пак е валиден JSON" '1' \
    "$(echo "$OUT" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))')"
 
+# --- --lib НЕ пуска sweep дори при директно изпълнение --------------------
+# Ако този тест падне с таймаут или изведе MAC адреси, пазачът е пропуснал и
+# скриптът е пингнал живата мрежа. Времето е доказателството: sweep по /24 отнема
+# десетки секунди, а само дефиниране на функции — милисекунди.
+START=$(date +%s)
+OUT=$(timeout 5 bash "$REPO/monitor/netscan.sh" --lib 2>&1); RC=$?
+ELAPSED=$(( $(date +%s) - START ))
+eq "директно изпълнение с --lib излиза с 0" '0' "$RC"
+[ "$ELAPSED" -lt 3 ] && ok "директно изпълнение с --lib не пуска sweep (${ELAPSED}s)" \
+  || bad "директно изпълнение с --lib не пуска sweep" "отне ${ELAPSED}s — вероятно е пингнало мрежата"
+hasnt "не изкарва MAC адреси" 'lladdr' "$OUT"
+
 summary

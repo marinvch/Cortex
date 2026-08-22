@@ -66,6 +66,54 @@ print()
 '
 }
 
+# enrich_adguard <json-масив> — добавя hostname-и от AdGuard.
+#
+# AdGuard е единственият източник, който знае как се казват устройствата, защото
+# е DNS-ът на цялата мрежа. Но е и услуга, която може да е спряна — затова тази
+# функция НИКОГА не се проваля: при какъвто и да е отказ връща входа непроменен.
+enrich_adguard(){
+  local devs="$1" resp=""
+  local user="" pass=""
+  if [ -r "${NET_ADGUARD_CREDS:-}" ]; then
+    # shellcheck disable=SC1090
+    . "$NET_ADGUARD_CREDS"
+    user="${ADGUARD_USER:-}"; pass="${ADGUARD_PW:-}"
+  fi
+  resp=$(curl -sS --max-time 5 -u "$user:$pass" \
+              "${NET_ADGUARD_URL:-http://127.0.0.1:8090}/control/clients" 2>/dev/null) || {
+    log "AdGuard не отговори — продължавам без имена"
+    printf '%s\n' "$devs"; return 0
+  }
+  printf '%s' "$devs" | python3 -c '
+import json, sys
+devs = json.load(sys.stdin)
+raw = sys.argv[1]
+names = {}
+try:
+    doc = json.loads(raw)
+    for c in doc.get("clients") or []:
+        for ident in c.get("ids") or []:
+            names[ident] = c.get("name", "")
+    for c in doc.get("auto_clients") or []:
+        ip = c.get("ip")
+        if ip and ip not in names:
+            names[ip] = c.get("name", "")
+except (ValueError, AttributeError):
+    pass          # боклук от AdGuard не бива да къса инвентара
+for d in devs:
+    for ip in d.get("ips", []):
+        n = names.get(ip)
+        if n and n not in d["hostnames"]:
+            d["hostnames"].append(n)
+json.dump(devs, sys.stdout, ensure_ascii=False)
+print()
+' "$resp"
+}
+
+# --lib значи „само дефинирай функциите" — така тестовете ги викат поединично,
+# без да пускат sweep по живата мрежа.
+[ "${1:-}" = "--lib" ] && return 0 2>/dev/null
+
 if [ "${1:-}" = "--collect-only" ]; then
   collect_arp
   exit 0

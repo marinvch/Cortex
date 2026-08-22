@@ -110,6 +110,24 @@ print()
 ' "$resp"
 }
 
+# probe_ports <ip> — проверява краткия списък NET_PORTS през bash /dev/tcp.
+#
+# Нарочно НЕ е nmap: няма нов пакет, няма нужда от root, и обхватът е десетина
+# порта вместо 65535. Пуска се САМО срещу новооткрито устройство — редовното
+# сканиране на всички е точно натоварването, от което стари IoT ключове забиват.
+probe_ports(){
+  local ip="$1" p open=()
+  IFS=',' read -ra _ports <<< "${NET_PORTS:-}"
+  for p in "${_ports[@]}"; do
+    [ -n "$p" ] || continue
+    if timeout 1 bash -c "exec 3<>/dev/tcp/$ip/$p" 2>/dev/null; then
+      open+=("$p")
+      exec 3<&- 2>/dev/null
+    fi
+  done
+  local IFS=','; echo "${open[*]:-}"
+}
+
 # --lib значи „само дефинирай функциите" — така тестовете ги викат поединично,
 # без да пускат sweep по живата мрежа.
 #

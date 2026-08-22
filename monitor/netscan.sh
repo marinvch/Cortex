@@ -250,6 +250,13 @@ fi
 
 mkdir -p "$STATEDIR"
 
+# Ротация на логовете — същият механизъм като в healthcheck.sh (ред 339) и
+# dream-cron.sh (ред 167), със същата настройка LOG_RETENTION_DAYS. Вика се тук,
+# в началото на цикъла, а не по тихия изход: netscan има пет възможни изхода
+# (няма находки, дедупликация, cooldown, зает lock, ескалация) и всеки друг ред
+# би оставял дупки. ОС-ът е на SD карта — неограничен растеж не е абстракция.
+find "$LOGDIR" -name 'netscan-*.log' -mtime +"${LOG_RETENTION_DAYS:-14}" -delete 2>/dev/null
+
 KNOWN_F="$STATEDIR/net-known.json"
 SEEN_F="$STATEDIR/net-seen.json"
 DECIDE="$NET_DECIDE"

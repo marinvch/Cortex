@@ -8,6 +8,13 @@
 set -u
 . "$(cd "$(dirname "$0")" && pwd)/lib.sh"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+# netscan.sh се копира в пясъчника и се source-ва ОТТАМ: BASE се смята от пътя
+# на файла, значи source-ване направо от репото пращаше логовете на add_ports в
+# monitor/logs/ на работното дърво.
+mkdir -p "$T/mon/logs"
+cp "$REPO/monitor/netscan.sh" "$REPO/monitor/config.env" "$T/mon/"
+NS="$T/mon/netscan.sh"
+LOGF="$T/mon/logs/netscan-$(date +%F).log"
 
 NOW=1787000000
 REPROBE_SEC=86400   # 24ч, колкото NET_REPROBE_HOURS по подразбиране
@@ -16,7 +23,8 @@ REPROBE_SEC=86400   # 24ч, колкото NET_REPROBE_HOURS по подразб
 call(){
   if [ -n "$1" ]; then echo "$1" > "$T/known.json"; else echo '{"devices":[]}' > "$T/known.json"; fi
   DEVS_JSON="$2" KNOWN_F="$T/known.json" NOW="$NOW" NET_REPROBE_SEC="$REPROBE_SEC" \
-    bash -c '. "'"$REPO"'/monitor/netscan.sh" --lib; NET_PORTS=""; add_ports "$DEVS_JSON"'
+    SKIP_IPS="${SKIP_IPS:-}" \
+    bash -c '. "'"$NS"'" --lib; NET_PORTS=""; NET_SKIP_IPS="$SKIP_IPS"; add_ports "$DEVS_JSON"'
 }
 
 has_ports(){ # has_ports <json> <mac> → "yes"/"no"
@@ -57,5 +65,17 @@ OUT=$(call "$KNOWN_MIX" '[{"mac":"54:df:1b:f6:eb:de","ips":["192.168.1.12"],"hos
                           {"mac":"aa:bb:cc:dd:ee:01","ips":["192.168.1.99"],"hostnames":[]}]')
 eq "непробваният познат остава без ключ" 'no'  "$(has_ports "$OUT" '54:df:1b:f6:eb:de')"
 eq "новият получава ключ дори в същия цикъл" 'yes' "$(has_ports "$OUT" 'aa:bb:cc:dd:ee:01')"
+
+# --- NET_SKIP_IPS важи и за пробването на портове (Important 1) --------------
+# Спецът казва „адреси, които да не се пипат ИЗОБЩО", а досега само sweep-ът го
+# спазваше: изключен адрес пак получаваше 10 TCP опита от add_ports.
+: > "$LOGF"
+OUT=$(SKIP_IPS="192.168.1.12" call '' '[{"mac":"54:df:1b:f6:eb:de","ips":["192.168.1.12"],"hostnames":[]}]')
+eq "изключен адрес не се пробва (няма ports ключ)" 'no' "$(has_ports "$OUT" '54:df:1b:f6:eb:de')"
+has "и логът го казва" 'NET_SKIP_IPS' "$(cat "$LOGF" 2>/dev/null)"
+OUT=$(SKIP_IPS="192.168.1.99" call '' '[{"mac":"54:df:1b:f6:eb:de","ips":["192.168.1.12"],"hostnames":[]},
+                                        {"mac":"aa:bb:cc:dd:ee:01","ips":["192.168.1.99"],"hostnames":[]}]')
+eq "непроменен съсед пак се пробва" 'yes' "$(has_ports "$OUT" '54:df:1b:f6:eb:de')"
+eq "изключеният в същия цикъл остава непробван" 'no' "$(has_ports "$OUT" 'aa:bb:cc:dd:ee:01')"
 
 summary

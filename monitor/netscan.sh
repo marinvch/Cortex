@@ -32,6 +32,19 @@ sweep(){
     *) log "netscan: NET_SUBNET=$NET_SUBNET — поддържа се само /24, sweep пропуснат"
        return 1 ;;
   esac
+  # NET_SWEEP_BATCH=0 (или нечислова стойност) прави `$(( n % NET_SWEEP_BATCH ))`
+  # фатална аритметична грешка: shell-ът излиза по средата на цикъла, а вече
+  # пуснатите ping-ове остават без `wait`. Тоест сгрешена единица в конфига
+  # превръща инвентара в 254 успоредни процеса на 4 ядра. Отказваме шумно.
+  case "${NET_SWEEP_BATCH:-}" in
+    ''|*[!0-9]*)
+      log "netscan: NET_SWEEP_BATCH='${NET_SWEEP_BATCH:-}' — трябва да е цяло число ≥1, sweep пропуснат"
+      return 1 ;;
+  esac
+  if [ "$NET_SWEEP_BATCH" -lt 1 ]; then
+    log "netscan: NET_SWEEP_BATCH=$NET_SWEEP_BATCH — трябва да е поне 1, sweep пропуснат"
+    return 1
+  fi
   for i in $(seq 1 254); do
     case " $NET_SKIP_IPS " in *" $base.$i "*) continue ;; esac
     ping -c1 -W1 -n "$base.$i" >/dev/null 2>&1 &
@@ -135,7 +148,11 @@ probe_ports(){
     # Тихо „затворен" в инструмент за детекция е по-опасно от шумен отказ.
     p="${p// /}"
     [ -n "$p" ] || continue
-    if timeout 1 bash -c "exec 3<>/dev/tcp/$ip/$p" 2>/dev/null; then
+    # Адресът и портът се подават като АРГУМЕНТИ ($0/$1), а низът е в единични
+    # кавички: вложеният bash не интерпретира съдържанието им. Долепени в
+    # командния низ, `$(...)` в един ARP запис би се изпълнил тук — awk филтърът
+    # в collect_arp не бива да е единствената защита срещу изпълнение на код.
+    if timeout 1 bash -c 'exec 3<>/dev/tcp/$0/$1' "$ip" "$p" 2>/dev/null; then
       open+=("$p")
       # Няма нужда от затваряне: дескриптор 3 живее в подпроцеса на timeout и
       # умира с него, включително когато timeout го убие.
@@ -164,6 +181,12 @@ add_ports(){
 
   while IFS=$'\t' read -r mac ip; do
     [ -n "$mac" ] && [ -n "$ip" ] || continue
+    # NET_SKIP_IPS значи „не се пипа ИЗОБЩО", не само от sweep-а: изключен адрес
+    # не бива да получи и десетте TCP опита. Устройството остава без "ports"
+    # ключ, тоест decide.py го смята за непроверено — точно каквото е.
+    case " ${NET_SKIP_IPS:-} " in
+      *" $ip "*) log "пропускам портовете на $mac ($ip) — в NET_SKIP_IPS"; continue ;;
+    esac
     ports=$(probe_ports "$ip")
     log "проверка на портове $mac ($ip) — отворени: ${ports:-няма}"
     printf '%s\t%s\n' "$mac" "$ports" >> "$tmp"

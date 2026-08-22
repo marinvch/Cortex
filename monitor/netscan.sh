@@ -150,5 +150,140 @@ if [ "${1:-}" = "--collect-only" ]; then
 fi
 
 mkdir -p "$STATEDIR"
-sweep
-collect_arp
+
+KNOWN_F="$STATEDIR/net-known.json"
+SEEN_F="$STATEDIR/net-seen.json"
+DECIDE="$NET_DECIDE"
+
+# NETSCAN_SKIP_SWEEP съществува само за тестовете — живото пускане винаги пингва.
+[ -n "${NETSCAN_SKIP_SWEEP:-}" ] || sweep
+
+DEVS=$(collect_arp)
+DEVS=$(enrich_adguard "$DEVS")
+
+# add_ports — добавя "ports" САМО за MAC-ове, които още не са в регистъра.
+# Три ясни стъпки, вместо да се събира всичко по два пъти:
+#   1. python казва кои са новите и на кой адрес са
+#   2. bash ги пробва един по един
+#   3. python слива резултата обратно в JSON-а
+add_ports(){
+  local devs="$1" mac ip ports
+  local tmp; tmp=$(mktemp); trap 'rm -f "$tmp"' RETURN
+
+  while IFS=$'\t' read -r mac ip; do
+    [ -n "$mac" ] && [ -n "$ip" ] || continue
+    ports=$(probe_ports "$ip")
+    log "ново устройство $mac ($ip) — отворени портове: ${ports:-няма}"
+    printf '%s\t%s\n' "$mac" "$ports" >> "$tmp"
+  done < <(printf '%s' "$devs" | python3 -c '
+import json, sys
+devs = json.load(sys.stdin)
+try:
+    known = {d["mac"] for d in json.load(open(sys.argv[1]))["devices"]}
+except (OSError, ValueError, KeyError):
+    known = set()          # няма регистър още → първо пускане, нищо не е "ново"
+    devs = []
+for d in devs:
+    if d["mac"] not in known and d.get("ips"):
+        print("%s\t%s" % (d["mac"], d["ips"][0]))
+' "$KNOWN_F")
+
+  printf '%s' "$devs" | python3 -c '
+import json, sys
+devs = json.load(sys.stdin)
+ports = {}
+try:
+    with open(sys.argv[1], encoding="utf-8") as fh:
+        for line in fh:
+            mac, _, p = line.rstrip("\n").partition("\t")
+            ports[mac] = [int(x) for x in p.split(",") if x]
+except OSError:
+    pass
+for d in devs:
+    d["ports"] = ports.get(d["mac"], [])
+json.dump(devs, sys.stdout, ensure_ascii=False)
+print()
+' "$tmp"
+}
+
+DEVS=$(add_ports "$DEVS")
+printf '%s\n' "$DEVS" > "$SEEN_F.tmp" && mv "$SEEN_F.tmp" "$SEEN_F"
+
+PENDING_F="$STATEDIR/netscan-pending.json"
+RESULT=$(python3 "$DECIDE" --known "$KNOWN_F" --observed "$SEEN_F" \
+                 --now "$(date +%s)" --absent-days "${NET_ABSENT_DAYS:-30}" \
+                 --pending "$PENDING_F" --confirm-runs "${NET_CONFIRM_RUNS:-2}")
+
+python3 -c '
+import json, sys
+json.dump(json.load(sys.stdin)["pending"], open(sys.argv[1], "w"), ensure_ascii=False)
+' "$PENDING_F.tmp" <<< "$RESULT" && mv "$PENDING_F.tmp" "$PENDING_F"
+
+python3 -c '
+import json, sys
+json.dump(json.load(sys.stdin)["registry"], open(sys.argv[1], "w"),
+          ensure_ascii=False, indent=1)
+' "$KNOWN_F.tmp" <<< "$RESULT" && mv "$KNOWN_F.tmp" "$KNOWN_F"
+
+FIRST_RUN=$(printf '%s' "$RESULT" | python3 -c 'import json,sys; print(json.load(sys.stdin)["first_run"])')
+FINDINGS=$(printf '%s' "$RESULT" | python3 -c '
+import json, sys
+for f in json.load(sys.stdin)["findings"]:
+    print("- %s %s: %s" % (f["type"], f["mac"], f["detail"]))
+')
+
+if [ "$FIRST_RUN" = "True" ]; then
+  COUNT=$(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1]))["devices"]))' "$KNOWN_F")
+  FINDINGS="Първо пускане: заварени $COUNT устройства, всички записани в регистъра.
+$(python3 -c '
+import json, sys
+for d in json.load(open(sys.argv[1]))["devices"]:
+    print("- %s ips=%s имена=%s рандомизиран=%s" % (
+        d["mac"], ",".join(d["ips"]) or "-",
+        ",".join(d["hostnames"]) or "-", d["randomized"]))
+' "$KNOWN_F")"
+elif [ -z "$FINDINGS" ]; then
+  log "няма находки"
+  exit 0
+fi
+
+# Дедупликация по отпечатък — едно и също устройство не звъни повторно.
+FP_F="$STATEDIR/netscan-escalation.fp"
+FP=$(printf '%s' "$FINDINGS" | md5sum | cut -d' ' -f1)
+[ "$FP" = "$(cat "$FP_F" 2>/dev/null || echo)" ] && { log "същата находка — без ескалация"; exit 0; }
+
+# Същият lock като healthcheck.sh и dream-cron.sh: два Claude процеса на 4 ядра
+# вече веднъж вдигнаха load до 20 (06.08.2026).
+exec 9>"$STATEDIR/claude.lock"
+if ! flock -n 9; then
+  log "друг Claude процес държи lock-а — пропускам, ще ескалирам следващия път"
+  exit 0
+fi
+printf '%s\n' "$FP" > "$FP_F"
+
+log "ЕСКАЛАЦИЯ към Claude"
+# Изричен маркер "netscan-prompt.md" в самия промпт — проследимост при четене
+# на лога, кой шаблон точно е бил използван за тази ескалация.
+PROMPT="$(cat "$BASE/netscan-prompt.md")
+
+## Находки от инвентара (netscan-prompt.md):
+$FINDINGS
+"
+# Tier 2 не събира сам — Tier 1 му подава всичко. Затова нула инструменти.
+OUT=$(timeout "${CLAUDE_TIMEOUT_SEC:-300}" "${CLAUDE_BIN:-claude}" -p "$PROMPT" \
+        --model "${CLAUDE_MODEL:-sonnet}" \
+        --max-turns 1 \
+        --output-format text \
+        --strict-mcp-config \
+        --disallowedTools "Bash" --disallowedTools "Write" --disallowedTools "Edit" \
+        2>&1) || OUT="$OUT
+(claude -p се провали или изтече)"
+
+{ echo "----- НАЧАЛО ОТГОВОР -----"; echo "$OUT"; echo "----- КРАЙ ОТГОВОР -----"; } >> "$LOG"
+
+STATUS=$(echo "$OUT" | grep -oE 'STATUS: (OK|ISSUE_FOUND)' | tail -1 | cut -d' ' -f2)
+[ -z "$STATUS" ] && STATUS=ISSUE_FOUND
+SUMMARY=$(echo "$OUT" | grep -vE '^\s*$' | grep -v '^STATUS:' | tail -3 | tr '\n' ' ' | cut -c1-300)
+log "STATUS: $STATUS"
+"$BASE/notify.sh" "$STATUS" "$SUMMARY"
+exit 0

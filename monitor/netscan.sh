@@ -331,17 +331,67 @@ FIRST_RUN=$(printf '%s' "$RESULT" | python3 -c 'import json,sys; print(json.load
 # препинателен знак, и всеки ред се реже на 200 знака. Кирилицата оцелява —
 # `isalnum()` в Python е unicode-осъзнат, а самите detail текстове са на
 # български.
-FINDINGS=$(printf '%s' "$RESULT" | python3 -c '
+#
+# Тук се прилага и филтърът за РАНДОМИЗИРАНИ MAC-ове (решение на човека,
+# 2026-08-22): съвременен телефон сменя MAC при всяко свързване, а откакто
+# NEW_DEVICE се известява независимо от оценката на Claude, всяко свързване би
+# било истинско известие — това изгаря доверието в целия канал. Затова такова
+# устройство се ЗАПИСВА и се ЛОГВА, но не буди никого, ОСВЕН ако слуша на порт
+# от NET_ALERT_PORTS. Филтърът важи САМО за NEW_DEVICE: MAC_COLLISION,
+# HOSTNAME_CHANGED и NEW_LISTENER минават винаги, независимо от randomized —
+# те значат промяна в устройство, което вече познаваме, а не поредното
+# свързване на телефон.
+#
+# Изходът е с етикет на всеки ред: K = находката минава, D = отпаднала.
+FILTERED=$(printf '%s' "$RESULT" | python3 -c '
 import json, sys
 ALLOWED = set(" .,:;=_-/()")
 def defang(s):
     out = "".join(c if (c.isalnum() or c in ALLOWED) else "?" for c in str(s))
     return out[:200]
-for f in json.load(sys.stdin)["findings"]:
-    print("- %s %s: %s" % (defang(f["type"]), defang(f["mac"]), defang(f["detail"])))
-')
+res = json.load(sys.stdin)
+try:
+    with open(sys.argv[1], encoding="utf-8") as fh:
+        observed = {d["mac"]: d for d in json.load(fh)}
+except (OSError, ValueError, KeyError, TypeError):
+    observed = {}          # без наблюдение няма как да твърдим „няма опасен порт"
+alert = set()
+for p in sys.argv[2].replace(" ", "").split(","):
+    try:
+        alert.add(int(p))
+    except ValueError:
+        pass
+rand = {d["mac"]: bool(d.get("randomized"))
+        for d in res["registry"]["devices"]}
+for f in res["findings"]:
+    tag = "K"
+    if f["type"] == "NEW_DEVICE" and rand.get(f["mac"]):
+        ports = set(observed.get(f["mac"], {}).get("ports") or [])
+        if not (ports & alert):
+            tag = "D"
+    print("%s\t%s\t%s\t%s" % (
+        tag, defang(f["type"]), defang(f["mac"]), defang(f["detail"])))
+' "$SEEN_F" "${NET_ALERT_PORTS:-}")
+
+FINDINGS=$(printf '%s\n' "$FILTERED" | awk -F'\t' '$1=="K"{printf "- %s %s: %s\n", $2, $3, $4}')
+# SUMMARY_HEAD носи ТИПА и MAC-а на всяка находка. Без него текстът на
+# известието са само последните три реда от Claude, а notify.sh дедупликира по
+# "STATUS|MESSAGE": две различни нови устройства биха се сблъскали по отпечатък,
+# второто известие би било преглътнато, а netscan би го броил за доставено.
+# Тоест Critical 1 (регистърът се вдига, човекът не научава) се връщаше през
+# задната врата.
+SUMMARY_HEAD=$(printf '%s\n' "$FILTERED" | awk -F'\t' '$1=="K"{printf "%s %s; ", $2, $3}')
+DROPPED=$(printf '%s\n' "$FILTERED" | awk -F'\t' '$1=="D"{printf "%s %s: %s\n", $2, $3, $4}')
+
+if [ -n "$DROPPED" ]; then
+  while IFS= read -r _line; do
+    [ -n "$_line" ] || continue
+    log "рандомизиран MAC без порт от NET_ALERT_PORTS — записва се тихо, без известие и без ескалация: $_line"
+  done <<< "$DROPPED"
+fi
 
 if [ "$FIRST_RUN" = "True" ]; then
+  SUMMARY_HEAD="ПЪРВО ПУСКАНЕ; "
   # Обобщението се чете от РЕЗУЛТАТА, не от $KNOWN_F: при първо пускане
   # регистърът още не е записан на диска — записва се чак след известието.
   FINDINGS="Първо пускане: заварени $(printf '%s' "$RESULT" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["registry"]["devices"]))') устройства, всички записани в регистъра.
@@ -424,20 +474,34 @@ OUT=$(timeout "${CLAUDE_TIMEOUT_SEC:-300}" "$CLAUDE_BIN" -p "$PROMPT" \
 
 STATUS=$(echo "$OUT" | grep -oE 'STATUS: (OK|ISSUE_FOUND)' | tail -1 | cut -d' ' -f2)
 [ -z "$STATUS" ] && STATUS=ISSUE_FOUND
-SUMMARY=$(echo "$OUT" | grep -vE '^\s*$' | grep -v '^STATUS:' | tail -3 | tr '\n' ' ' | cut -c1-300)
+CLAUDE_TAIL=$(echo "$OUT" | grep -vE '^\s*$' | grep -v '^STATUS:' | tail -3 | tr '\n' ' ')
+# Отпред са типът и MAC-ът на всяка находка, отзад — свободният текст на Claude.
+# Редът има значение: `cut` реже опашката, а MAC-ът е това, което различава две
+# находки в дедупликацията на notify.sh.
+SUMMARY=$(printf '%sоценка на Claude: %s — %s' "$SUMMARY_HEAD" "$STATUS" "$CLAUDE_TAIL" | cut -c1-300)
 log "STATUS: $STATUS"
-if "$BASE/notify.sh" "$STATUS" "$SUMMARY" netscan; then
-  # Important 7: при STATUS: OK notify.sh мълчи ПО ПРОЕКТ. За непознато
-  # устройство това значи, че човекът не е научил нищо — а hostname-ът, довел
-  # Claude до „OK", е избран от самото устройство. Затова находката НЕ се
-  # маркира като приключена: нито отпечатък, нито вдигане на регистъра.
-  # Следствие, съзнателно прието: докато устройството е налично и Claude го
-  # оценява като безобидно, цикълът ще ескалира отново на всеки
-  # ESCALATE_COOLDOWN_SEC. Това е цената на това да не може устройство да
-  # заглуши собствената си аларма.
-  if [ "$STATUS" != "ISSUE_FOUND" ] && printf '%s' "$FINDINGS" | grep -q '^- NEW_DEVICE '; then
-    log "STATUS: $STATUS за НЕПОЗНАТО устройство — notify.sh мълчи, значи човекът не е известен; находката остава отворена и регистърът НЕ се вдига"
-  elif commit_state; then
+# Известието излиза НЕЗАВИСИМО от оценката на Claude (BLOCKER 2, 2026-08-22).
+#
+# Предишният вариант (Important 7) блокираше commit_state при `STATUS: OK` за
+# ново устройство, за да не може устройство да заглуши алармата си с избраното
+# от него име. Цената се оказа по-висока от ползата: commit_state пише И ДВАТА
+# файла, значи netscan-pending.json замръзваше (RETURNED и NEW_LISTENER не
+# можеха да наберат потвърждения за ЦЯЛАТА мрежа) и net-known.json замръзваше
+# (last_seen не мърда → след NET_ABSENT_DAYS дни всяко устройство гърми с
+# RETURNED наведнъж). А при `STATUS: OK` notify.sh мълчи по проект, тоест
+# човекът и без това не научаваше нищо: харчеше се квота, за да НЕ се каже.
+#
+# Затова: оценката влияе само на ТЕКСТА, не на това дали известието излиза.
+# Правилото важи за ВСИЧКИ типове находки, не само за NEW_DEVICE — пре-ревюто
+# отбеляза, че HOSTNAME_CHANGED и NEW_LISTENER при `STATUS: OK` също се
+# приключваха тихо. Съзнателно решение: находка, стигнала дотук, вече е минала
+# през decide.py (и през потвърждение, където е нужно) и през филтъра за
+# рандомизирани MAC-ове — тоест е промяна в мрежата, за която човекът трябва да
+# научи. Шумът се удържа от отпечатъка и от cooldown-а, не от мълчанието.
+NOTIFY_STATUS="$STATUS"
+[ "$NOTIFY_STATUS" = "ISSUE_FOUND" ] || NOTIFY_STATUS=ISSUE_FOUND
+if "$BASE/notify.sh" "$NOTIFY_STATUS" "$SUMMARY" netscan; then
+  if commit_state; then
     printf '%s\n' "$FP" > "$FP_F"
   else
     log "базата не се вдигна — находката НЕ се маркира като известена, ще опитаме пак"

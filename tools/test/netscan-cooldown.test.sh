@@ -60,7 +60,10 @@ window_passed(){ rm -f "$T/mon/state/netscan-last-escalation"; }
 arp(){ printf '#!/bin/bash\n' > "$T/bin/ip"; printf 'echo "%s"\n' "$@" >> "$T/bin/ip"; chmod +x "$T/bin/ip"; }
 DEV_A="192.168.1.12 dev eth0 lladdr 54:df:1b:f6:eb:de REACHABLE"
 DEV_B="192.168.1.77 dev eth0 lladdr 00:11:22:33:44:55 REACHABLE"
-DEV_C="192.168.1.88 dev eth0 lladdr 66:77:88:99:aa:bb REACHABLE"
+# 64:.., не 66:..: при 0x66 е вдигнат locally-administered битът, значи MAC-ът
+# е РАНДОМИЗИРАН и от 2026-08-22 NEW_DEVICE за такова устройство без порт от
+# NET_ALERT_PORTS се записва тихо. Тук се тества cooldown-ът, не онзи филтър.
+DEV_C="192.168.1.88 dev eth0 lladdr 64:77:88:99:aa:bb REACHABLE"
 
 # --- първо пускане: изгражда регистъра и консумира cooldown слота -----------
 # (Първото пускане САМО ПО СЕБЕ СИ е известие — first_run прескача проверката
@@ -90,12 +93,12 @@ reset_calls
 arp "$DEV_A" "$DEV_B" "$DEV_C"; run_scan
 eq "втората (различна) находка е спряна от cooldown-а" '0' "$(calls)"
 eq "и тя не известява" '0' "$(wc -l < "$NOTIFY_CALLS")"
-eq "и тя не изчезва от регистъра" '0' "$(in_registry '66:77:88:99:aa:bb')"
+eq "и тя не изчезва от регистъра" '0' "$(in_registry '64:77:88:99:aa:bb')"
 
 # --- и тя се доставя при следващия допустим цикъл --------------------------
 window_passed; run_scan
 eq "втората находка също стига до човека" '1' "$(calls)"
 has "и известява" 'ISSUE_FOUND' "$(cat "$NOTIFY_CALLS")"
-eq "и чак тогава влиза в регистъра" '1' "$(in_registry '66:77:88:99:aa:bb')"
+eq "и чак тогава влиза в регистъра" '1' "$(in_registry '64:77:88:99:aa:bb')"
 
 summary

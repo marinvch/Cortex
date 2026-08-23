@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { buildIndex } from "../lib/build.mjs";
+import { execFileSync } from "node:child_process";
+import { buildIndex, hotspots } from "../lib/build.mjs";
 import { inferAreas, layerKeyFor, briefCandidates } from "../lib/layers.mjs";
 
 function fixture() {
@@ -109,4 +110,107 @@ test("the index reports what an ambiguous directory name cost it", () => {
 
 test("a repo with nothing guessed away reports an empty gap, not a missing field", () => {
   assert.deepEqual(buildIndex(fixture()).stats.skipped, []);
+});
+
+test("tsconfig path aliases resolve, including through an extends chain", () => {
+  // The failure this covers was invisible in fixtures and obvious on a real repo: a Next.js app
+  // wrote 428 of its imports as `@/...` and the index resolved none of them, so four fifths of the
+  // graph was missing and 154 files reported as orphans. Splitting options into a base config and
+  // extending it is the normal layout, and a resolver that stops at `extends` sees nothing.
+  const root = mkdtempSync(join(tmpdir(), "cortex-ts-"));
+  mkdirSync(join(root, "src", "components", "Header"), { recursive: true });
+  mkdirSync(join(root, "src", "utils"), { recursive: true });
+
+  writeFileSync(
+    join(root, "tsconfig.base.json"),
+    `{
+      // generators write comments into these, and a real one had a trailing comma
+      "compilerOptions": { "baseUrl": ".", "paths": { "@/*": ["./src/*"], } }
+    }`,
+  );
+  writeFileSync(join(root, "tsconfig.json"), '{ "extends": "./tsconfig.base.json" }');
+  writeFileSync(
+    join(root, "src", "app.ts"),
+    'import { Header } from "@/components/Header";\nimport { fmt } from "@/utils/fmt";\nimport React from "react";\n',
+  );
+  writeFileSync(join(root, "src", "components", "Header", "index.tsx"), "export const Header = 1;\n");
+  writeFileSync(join(root, "src", "utils", "fmt.ts"), "export const fmt = 1;\n");
+
+  const idx = buildIndex(root);
+  const app = idx.files.find((f) => f.path === "src/app.ts");
+
+  assert.deepEqual(app.imports, ["src/components/Header/index.tsx", "src/utils/fmt.ts"]);
+  assert.ok(!app.imports.some((p) => p.includes("react")), "a real package stays external");
+
+  // The edge has to reach the graph, not just the file record — orphans and impact read edges.
+  assert.ok(idx.edges.some((e) => e.from === "src/app.ts" && e.to === "src/utils/fmt.ts"));
+  assert.equal(idx.files.find((f) => f.path === "src/utils/fmt.ts").inbound, 1);
+});
+
+test("a repo with no tsconfig resolves exactly as before", () => {
+  // Alias resolution is strictly additive: it runs only after the relative resolver returns null,
+  // so a repo that declares nothing can never see a different graph because of it.
+  const root = mkdtempSync(join(tmpdir(), "cortex-nots-"));
+  mkdirSync(join(root, "src"), { recursive: true });
+  writeFileSync(join(root, "src", "a.js"), 'import "./b.js";\nimport "@/ghost";\n');
+  writeFileSync(join(root, "src", "b.js"), "export const b = 1;\n");
+
+  const idx = buildIndex(root);
+  assert.deepEqual(idx.files.find((f) => f.path === "src/a.js").imports, ["src/b.js"]);
+});
+
+// --- churn window ------------------------------------------------------------------------------
+
+function gitRepo(build) {
+  const root = mkdtempSync(join(tmpdir(), "cortex-churn-"));
+  execFileSync("git", ["init", "-q", "."], { cwd: root });
+  execFileSync("git", ["config", "user.email", "t@t"], { cwd: root });
+  execFileSync("git", ["config", "user.name", "t"], { cwd: root });
+  build(root);
+  return root;
+}
+
+function commitAt(root, date) {
+  execFileSync("git", ["add", "-A"], { cwd: root });
+  execFileSync("git", ["commit", "-qm", "c"], {
+    cwd: root,
+    env: { ...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date },
+  });
+}
+
+test("churn falls back to all history rather than silently scoring every file zero", () => {
+  // A real repo with 11 commits, all older than the window, reported commits: 0 for all 120 files.
+  // Nothing said so, and /cortex-brief's "ranked by size, churn and absence of tests" quietly
+  // became ranked by size. A silent constant is worse than a wider window that names itself.
+  const root = gitRepo((r) => writeFileSync(join(r, "a.js"), "export const a = 1;\n"));
+  commitAt(root, "2020-01-01T00:00:00");
+
+  const { counts, window } = hotspots(root);
+  assert.equal(window, "all history", "the window says it widened");
+  assert.equal(counts.get("a.js"), 1, "and the file actually has churn");
+
+  const idx = buildIndex(root);
+  assert.equal(idx.stats.churnWindow, "all history", "the index carries it, so reports can say it");
+  assert.ok(idx.files.find((f) => f.path === "a.js").commits > 0);
+});
+
+test("a repo with recent history keeps the recent window", () => {
+  // The window is recent by design — churn matters because it is current. The fallback must not
+  // quietly turn every repo into an all-time count.
+  const root = gitRepo((r) => writeFileSync(join(r, "a.js"), "export const a = 1;\n"));
+  execFileSync("git", ["add", "-A"], { cwd: root });
+  execFileSync("git", ["commit", "-qm", "now"], { cwd: root });
+
+  const { window } = hotspots(root);
+  assert.equal(window, "3 months ago");
+});
+
+test("no git at all is distinguishable from no churn", () => {
+  // The same distinction UNRESOLVED_LANGUAGES keeps for imports: "I looked and found nothing" and
+  // "I could not look" must not print the same sentence.
+  const root = mkdtempSync(join(tmpdir(), "cortex-nogit-"));
+  writeFileSync(join(root, "a.js"), "export const a = 1;\n");
+  const { counts, window } = hotspots(root);
+  assert.equal(window, null, "null means there was nothing to ask");
+  assert.equal(counts.size, 0);
 });

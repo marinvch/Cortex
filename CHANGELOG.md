@@ -3,6 +3,312 @@
 All notable changes to Cortex. Format based on [Keep a Changelog](https://keepachangelog.com);
 this project now versions independently of any package manager (see `VERSION`).
 
+## [2.27.1] — 2026-08-23
+
+### Fixed — the answer was buried under 2,478 image tiles ([#367](https://github.com/marinvch/Cortex/issues/367))
+
+`/cortex-impact`'s "Not in the index" section is the one the skill is most emphatic about, because a
+path the graph does not know contributes nothing to the walk and silently ignoring it reads as
+"nothing depends on this". So it printed every unknown path, one per line.
+
+On a repo with a DeepZoom tile set that came to **2,483 entries, 2,478 of them tile PNGs**. The
+actual signal — two staged source deletions a reader genuinely had to resolve — was buried, and the
+terminal never reached the affected / unverified / suggested-tests sections at all. **A section
+nobody can read has the same effect as one that was dropped, while looking like diligence.**
+
+Assets are now counted by directory and extension; source is still listed one per line. The total is
+unchanged, and `--json` still carries every path. The asset list is a **closed set** of binary media
+and archives rather than "anything that does not look like code" — an unfamiliar extension is still
+shown individually, because surfacing the path nobody expected is the whole job of the section.
+
+Grouping is by nested map rather than a joined string key: the first version used a space, which
+would have split a directory named `my assets` into a bogus path on any repo that uses spaces.
+
+### Fixed — `/optimize-context` classified by location, halving its headline number ([#372](https://github.com/marinvch/Cortex/issues/372))
+
+Pass 1 decided "always-loaded" vs "on demand" by where a file sits — root versus nested. For
+`.github/instructions/*.md` that is wrong: Copilot decides by `applyTo` frontmatter, so two files
+with `applyTo: "**"` load on **every** file while sitting in a directory the skill treated as
+on-demand. On the repo that reported this, the headline number the skill says to lead with was
+understated by roughly half.
+
+The error ran in the dangerous direction — a repo looks leaner than it is, so the findings that
+would recover the most context rank lowest or get dropped. There was a second-order effect too: two
+always-loaded files are co-loaded, and that is what makes repointing one at the other
+content-preserving rather than lossy. Without reading the frontmatter, a safe repoint was
+indistinguishable from an unsafe one.
+
+Pass 1 now carries a signal table (`applyTo`, `alwaysApply`, `globs`, location as the fallback) and
+requires stating which signal was used per file, so the classification can be checked rather than
+trusted.
+
+## [2.27.0] — 2026-08-23
+
+### Added — vendored code is declared, and stops skewing everything that ranks by size ([#369](https://github.com/marinvch/Cortex/issues/369), [#368](https://github.com/marinvch/Cortex/issues/368))
+
+`walk.mjs` asks git what exists and nothing else, and that stays right. The gap was afterwards: a
+legitimately committed vendored tree — a plugin cache, a generated server, another tool's
+instruction files — was indistinguishable from hand-written source. On a real repo with ~1,900 lines
+of application TypeScript, the index reported 13,532 lines, the **top three** scoped-brief candidates
+were all vendored with the actual application fourth, and `/cortex-enrich` planned 13 of 21 batches
+over that material.
+
+The mechanism is **declared, never guessed** — the same rule as `go.mod`, `composer.json` and
+`tsconfig`. `.gitattributes` already has the vocabulary, and it is the one GitHub itself uses:
+
+```
+.agents/**  linguist-vendored
+.ai-os/**   linguist-generated
+```
+
+A repo that has already marked its vendored trees gets this for free; one that has not says so in a
+file its other tools already read, rather than learning a Cortex-only format. A repo that declares
+nothing is completely unaffected — asserted by a test, because that is the property that makes this
+safe to ship.
+
+**Nothing is excluded from the index.** Git-truth stands: a file you cannot see is worse than one
+you can rank correctly. What changes is that `briefCandidates` and `isEnrichable` skip vendored
+material, and `stats.vendored` names what was skipped — a cost estimate that silently omits half a
+repo reads exactly like one that covers it.
+
+### Added — `/cortex-enrich plan` can finally scope itself ([#368](https://github.com/marinvch/Cortex/issues/368))
+
+The skill has always told the agent to "offer to enrich only the areas that matter if the repo is
+large". There was no flag to express that, so the only way to obey it was to eyeball `batches.json`
+and skip `batchIndex` values by hand — leaving `status` reporting a large pending set with nothing
+to say the skipping was deliberate. **A partial run and an interrupted one looked identical.**
+
+```bash
+cortex-enrich.mjs plan . --include src/
+cortex-enrich.mjs plan . --exclude .github/,.vscode/
+```
+
+The scope is written into `batches.json` and replayed by `status`, so "still to do" and "never
+planned" are finally different states. Prefix matching is on path segments, so `--include src` does
+not sweep in `srcextra/`.
+
+## [2.26.0] — 2026-08-23
+
+### Fixed — the protection was attached to a skill, not to the act ([#366](https://github.com/marinvch/Cortex/issues/366), [#370](https://github.com/marinvch/Cortex/issues/370))
+
+Two issues, one root cause. `/cortex-scaffold` was the only place that added `.cortex/` to
+`.gitignore`, and `/cortex-install` was the only place that stated the consent gate — but neither is
+the only place that **creates** `.cortex/`. `/cortex-brief` re-indexes when the index is stale,
+`/cortex-enrich plan` writes batches, `/cortex-scaffold` and `/cortex-skills` re-index, and an
+install a user stops halfway through has already written one. Each left a directory of generated
+artifacts in `git status`, and one of them created it on a user who was never asked.
+
+**The mechanical half moved into code.** `index/lib/generated.mjs` ignores the generated
+directories at the moment `.cortex/` first exists, by whichever entry point got there first — no
+skill has to remember. Append-only and never clobbering: a broader `.cortex/` the user wrote
+themselves is honoured rather than duplicated, and `.cortex/memory/` is never ignored, because it is
+committed on purpose.
+
+**The gate stayed in the skills, and is now checked.** ADR 0005 says the missing invocation flag
+"is only safe while the gate is present"; `core/test/plugin.test.js` now fails if a skill that can
+create `.cortex/` does not say the user must be asked first. A machine can be relied on to remember
+a `.gitignore` line. It cannot be relied on to ask, so that half is tested rather than assumed.
+
+Every CLI now prints what it created and what it ignored — "generated and gitignored" must never
+quietly mean "invisible".
+
+`/cortex-brief` also gained the step it was missing: **if there is no root `AGENTS.md`, hand off to
+`/cortex-scaffold`.** Every leaf opens by pointing up at a root, and step 3 wires a routing table
+into it, but no step said what to do when there is none — so the agent improvised a spine, which is
+exactly what `/cortex-install` step 6 forbids.
+
+### Fixed — `--out` had quietly stopped meaning it
+
+Caught while writing the above. `--out` exists so Cortex can be pointed at a project someone cares
+about without modifying it, and the new gitignore write used the repo root rather than the output
+path — so `--out` began editing the target's `.gitignore` while leaving no `.cortex/` behind.
+
+The read-only test could not see it: it checked for a stray `.cortex/` directory and nothing else.
+It now fingerprints the **whole tree** before and after, so a write to somewhere the author did not
+think to name still fails. Verified by disabling the fix and watching both assertions fail.
+
+## [2.25.1] — 2026-08-23
+
+### Fixed — churn silently reported zero on any repo younger than the window ([#365](https://github.com/marinvch/Cortex/issues/365))
+
+`hotspots()` counted commits over a hardcoded three-month window. A repo whose entire history
+predates it scored `commits: 0` for **every** file, and nothing said so — not an error, not a
+warning, just a signal that had quietly become a constant. Found on a real repo with 11 commits and
+120 files.
+
+The damage was downstream and invisible: `/cortex-brief`'s "ranked by size, churn and absence of
+tests" degraded to ranking by size alone, `/cortex-impact` lost its tiebreak, and the viewer's hot
+spots emptied. Every one of them printed its usual confident sentence.
+
+When the window finds nothing and the repo does have history, all of it is counted and the index
+records which window was used — `stats.churnWindow` is `"3 months ago"`, `"all history"`, or `null`
+when there is no git at all. That last distinction is the one `UNRESOLVED_LANGUAGES` exists to keep
+for imports: *I looked and found nothing* must not print the same sentence as *I could not look*.
+The findings report now says "in this repo's whole history" when that is what it means, rather than
+claiming three months.
+
+### Fixed — skills invoked Cortex's scripts by a path that does not exist in a target repo ([#371](https://github.com/marinvch/Cortex/issues/371))
+
+Rituals run **inside a target repo**, where `index/` does not exist — the plugin lives in the plugin
+cache. `skills/cortex-impact/SKILL.md` told the agent to run `node index/cortex-impact.mjs`, which
+fails with `MODULE_NOT_FOUND` unless the agent silently substitutes an absolute path; one that does
+not reports the ritual as broken.
+
+The issue named one skill. There were **21 occurrences across five** — `cortex-impact`,
+`cortex-review`, `diagnosing-bugs`, and `cortex-install` and `cortex-next`, both of which acquired
+theirs earlier the same week. All now use `${CLAUDE_PLUGIN_ROOT}`, and `core/test/plugin.test.js`
+fails on any skill that invokes an `index/`, `core/`, `mcp/` or `tools/` script by a bare path — the
+lint the issue asked for, so this cannot come back. The README's plugin-facing commands are fixed
+too, with its clone-only block labelled as such.
+
+## [2.25.0] — 2026-08-23
+
+### Added — TypeScript path aliases resolve, so modern repos stop reading as empty
+
+`index/lib/imports.mjs` resolved relative specifiers and treated everything else as an external
+package. On a modern TypeScript repo that is most of the graph. Measured on a real Next.js app:
+
+| | before | after |
+|---|---|---|
+| resolved imports | 116 | **589** |
+| orphans reported | 154 | **20** |
+| layer depth | 4 | **11** |
+
+428 of that repo's imports were written `@/components/…` against 104 relative ones. The index held
+about a fifth of its edges, and **every consumer was confidently wrong** — the orphan finding named
+134 files that are imported constantly, `/cortex-impact` under-reported blast radius on all of them,
+`depth.mjs` flattened the architecture to four levels, and the viewer drew a scatter of unconnected
+dots. Each output was correctly hedged and each was useless.
+
+`tsconfig.json` / `jsconfig.json` `paths` and `baseUrl` are **declared**, exactly like `go.mod`'s
+module path and `composer.json`'s PSR-4 prefixes, so reading them is not a guess. `build.mjs`
+follows the `extends` chain — splitting options into a base config is the normal layout, and a
+resolver that stops at `extends` sees nothing — and matches the nearest config per file, so a
+monorepo package's own aliases beat the root's.
+
+Two properties keep it honest. The alias pass runs **only after** the relative resolver returns
+null, so it is strictly additive: a repo declaring nothing cannot get a different graph because of
+it. And a bare specifier no alias claims stays external — resolving `react` to a local file because
+a `baseUrl` sat above one would be worse than missing the edge.
+
+`parseJsonc` handles what these files actually contain: `//` and `/* */` comments, which every
+TypeScript generator writes, and the trailing comma a real config carried after its last `paths`
+entry. Strings are respected, so a `//` inside a URL survives. Unparseable input returns `null` —
+a config that cannot be read costs its aliases, never the run.
+
+**Validated against six cloned and local repos**, not fixtures: across all of them, **every one of
+the newly resolved targets exists on disk** — zero false edges — and the two with no `tsconfig`
+produced byte-identical indexes to before. Nothing in the existing test suite could have found this
+gap, which is the argument for the rule.
+
+## [2.24.2] — 2026-08-23
+
+### Fixed — the viewer crashed on the first repo that had an import cycle
+
+`index.cycles` is `depth.cyclic`: a **flat list of the paths** sitting in a strongly connected
+component, not a list of cycles. `buildGaps` read it as an array of arrays, so `c.map` threw and
+blanked **every tab** — Map, Files, Areas, the sequence, all of it. The page loaded its chrome and
+nothing else.
+
+It survived review, unit tests and CI because this repo has zero import cycles and the fixture
+passed `cycles: []`. The branch had never executed. It took pointing the tool at somebody else's
+codebase to run it once — which is the whole reason
+[the standing rule](AGENTS.md) is to validate `index/` against real repos rather than fixtures:
+a fixture is written by the same person as the code, and it inherits their blind spots.
+
+The count was also mislabelled. Three files in one cycle were reported as "3 cycles", which
+disagreed with what `cortex-index` prints for the same repo — it says "3 files in import cycles".
+Both now say the same thing. `tools/test/cortex-view.test.sh` grew a real two-file cycle in its git
+fixture, so the branch runs on every CI job from here.
+
+### Fixed — a dozen nodes all called `index.jsx`
+
+On a React app the map drew twelve nodes reading `index.jsx`, every one a different component and
+none of them identifiable. A basename is only a name when it is unique. Barrel and route files
+(`index`, `main`, `mod`, `__init__`, `route`, `page`, `layout`) now carry their directory —
+`Modal/index.jsx`, `Header/index.jsx` — which is what a developer calls them anyway. Ordinary files
+keep their plain name.
+
+## [2.24.1] — 2026-08-23
+
+### Fixed — the page disagreed with itself between runs
+
+`cortex-view` read "see the repo as a graph" off the filesystem while writing the very page that
+step refers to. The first run therefore rendered a stale answer about itself, and a second run
+produced different bytes from the same index — which breaks the determinism the rest of `index/`
+promises, and makes the page undiffable. It now states the fact it is in the middle of making.
+`readState` grew a narrow `overrides` seam for exactly this case: a caller mid-write that knows
+something the filesystem does not have yet. It is not for assuming a step someone else must run.
+
+### Added — CLI tests for the two CLIs that print instructions
+
+`index/AGENTS.md` already set the standard: a CLI earns a shell test when its failure mode is a
+confident wrong sentence rather than a crash, which is why `cortex-impact.mjs` has one. Both CLIs
+added in 2.24.0 meet that bar and shipped without one.
+
+`tools/test/cortex-next.test.sh` (24 assertions) and `tools/test/cortex-view.test.sh` (17) run
+against real git fixtures. They defend the sentences, not the numbers: that a bare repo is told the
+entry point by name, that an optional step never becomes "next", that a retired `.ai-os/` engine
+outranks every finished step, that `/optimize-context` is offered before `/cortex-scaffold` no
+matter which file was written first — and, for the viewer, that it refuses rather than rendering an
+empty page, writes nothing outside `.cortex/`, leaves tracked files byte-identical, and emits a page
+with no remote script. The determinism regression above is the assertion that caught it.
+
+`cortex-next` also asserts the thing worth asserting about a read-only tool: run on a bare repo, it
+leaves no `.cortex/` behind. That is the product's central claim, made executable.
+
+## [2.24.0] — 2026-08-23
+
+### Added — the sequence, and a picture of the repo
+
+Cortex had an ordering problem, not a capability one. Every ritual knew its own job and none of them
+knew what came after, so the honest answer to *"I installed the plugin, now what"* was a table of
+eleven commands sorted by nothing. A user who ran `/cortex-install` was handed a menu and left to
+guess which row applied to them — and the one row that had to come **before** `/cortex-scaffold`
+(`/optimize-context`, on a repo that already had an `AGENTS.md`) was indistinguishable from the ten
+that did not.
+
+**`/cortex-next` answers it, from the filesystem rather than from memory.**
+
+```
+node index/cortex-next.mjs .          # the ordered runbook, ✓ / → / ·
+node index/cortex-next.mjs . --line   # one line, for a footer
+node index/cortex-next.mjs . --json   # for a ritual to walk
+```
+
+Every ✓ names its evidence — `.cortex/index/index.json`, a report under `.cortex/findings/`,
+`CONTEXT.md`, a `<dir>/AGENTS.md`, a `SKILL.md` under `.claude/skills/`. A step nothing on disk can
+settle is `optional`: it never becomes "next" and never blocks, so nothing is ever ticked silently.
+This is a script and not a judgment call for the same reason the index is deterministic — the
+sequence is a fact about the repository, and a model re-deriving it each session hands the user a
+different answer every time they ask.
+
+`cortex-index`, `cortex-findings` and `cortex-view` now end with the same `Next →` line, so the
+order is never something you have to go back to the README to look up.
+
+### Added — `cortex-view`: the repo as one offline page
+
+The vault has had a force-graph viewer since v1, but `tools/cortex.sh` walks vault folders and
+follows `[[wikilinks]]`. Pointed at a codebase it found nothing and cheerfully wrote an empty graph.
+This is the codebase half:
+
+```
+node index/cortex-view.mjs .     # writes .cortex/view/repo.html and opens it
+```
+
+One self-contained page — no server, no CDN, no runtime, data inlined, works offline. **Next steps**
+(the sequence above, with this repo's position), **Map** (files coloured by area, laid out by import
+depth so it reads top-down rather than as a hairball), **Files** (who imports it, what it imports,
+both clickable), **Areas**, **Gaps** (orphans, cycles, busiest untested code).
+
+Three things it deliberately does not do. It does not draw markdown or config: they have no imports,
+and on this repo 171 isolated nodes pushed the 98 connected ones off screen. It does not call an
+orphan dead — regex import resolution makes dynamic imports invisible, so every row is a question.
+And it does not invent a coverage number: it reuses `lib/coverage.mjs`, so a file exercised only
+through a subprocess reads as untested, which is the safe direction to be wrong in.
+
+It follows the viewer's system theme and renders at device resolution.
+
 ## [2.23.0] — 2026-08-22
 
 ### Added — `--citations`: drift without a diff
@@ -1512,6 +1818,14 @@ bash — no Node, no Python, no engine. **Breaking:** the Node installer is reti
 - Demonstrated end-to-end on a real repo: brain installed, old engine migrated (10 verified
   memory facts harvested), nested briefs created for auth / webhooks / RAG.
 
+[2.27.1]: https://github.com/marinvch/Cortex/releases/tag/v2.27.1
+[2.27.0]: https://github.com/marinvch/Cortex/releases/tag/v2.27.0
+[2.26.0]: https://github.com/marinvch/Cortex/releases/tag/v2.26.0
+[2.25.1]: https://github.com/marinvch/Cortex/releases/tag/v2.25.1
+[2.25.0]: https://github.com/marinvch/Cortex/releases/tag/v2.25.0
+[2.24.2]: https://github.com/marinvch/Cortex/releases/tag/v2.24.2
+[2.24.1]: https://github.com/marinvch/Cortex/releases/tag/v2.24.1
+[2.24.0]: https://github.com/marinvch/Cortex/releases/tag/v2.24.0
 [2.23.0]: https://github.com/marinvch/Cortex/releases/tag/v2.23.0
 [2.22.2]: https://github.com/marinvch/Cortex/releases/tag/v2.22.2
 [2.22.1]: https://github.com/marinvch/Cortex/releases/tag/v2.22.1

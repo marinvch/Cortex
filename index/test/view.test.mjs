@@ -161,3 +161,78 @@ test("enrichment is additive — its absence changes only the detail on a card",
   assert.equal(rich.nodes.find((n) => n.id === "src/a.js").summary, "the entry point");
   assert.equal(rich.stats.enriched, 1);
 });
+
+// ── the band of unconnected files ──────────────────────────────────────────────────────────────
+// Simulated alongside everything else, a node with no edges has only repulsion acting on it, so it
+// drifts outward — 34 loose labels orbiting this repo's graph, reading as "half of it is
+// disconnected". They are parked in a captioned band instead. These are lint-style assertions on
+// the browser script, which has no DOM to run in here; the behaviour itself is a design decision
+// and this is the guard that it was not quietly reverted.
+
+test("the layout parks unconnected files instead of simulating them", () => {
+  const html = renderHtml(buildView(idx(), "/tmp/x"));
+  assert.ok(html.includes("n.pin=1"), "loose nodes are pinned");
+  assert.ok(
+    html.includes("vis(n)&&!n.pin"),
+    "the force step excludes them — otherwise pinning them is undone every frame",
+  );
+});
+
+test("the band says what it is, and hedges what it means", () => {
+  const html = renderHtml(buildView(idx(), "/tmp/x"));
+  assert.ok(html.includes("files with no import edge found"), "the band is captioned");
+  // The hedge is the point: regex resolution cannot see a dynamically loaded or variable-sourced
+  // file, so an empty edge list is a question. A silent band would read as a verdict.
+  assert.ok(html.includes("a question, not a verdict"));
+});
+
+test("a node is a labelled chip, not an anonymous dot", () => {
+  const html = renderHtml(buildView(idx(), "/tmp/x"));
+  assert.ok(html.includes("function chip("), "chips are drawn");
+  assert.ok(html.includes("scale>=CHIP_LOD"), "and fall back to dots when too small to read");
+  // Hit-testing has to follow what is drawn. A radius test against a 200px-wide chip leaves most of
+  // the card unclickable, which is the kind of bug a screenshot never shows.
+  assert.ok(html.includes("Math.abs(dx)<=n.w/2"), "picking uses the chip rectangle");
+});
+
+test("the layout cools, and the fit never zooms past legibility", () => {
+  const html = renderHtml(buildView(idx(), "/tmp/x"));
+  // A graph that never settles cannot be fitted — every fit is undone by the next frame.
+  assert.ok(html.includes("1-frames/760"), "the simulation cools to a stop");
+  assert.ok(
+    html.includes("Math.max(CHIP_LOD+.08"),
+    "fitting stops at the point the chips stop being readable",
+  );
+  assert.ok(html.includes("!touched"), "and never moves a camera the user has already touched");
+});
+
+// ── enrichment reaches the cards ───────────────────────────────────────────────────────────────
+// Two mismatches in one seam, both silent. `merge` writes `.cortex/index/enriched.json` while the
+// viewer and the sequence looked for `enrichment.json`; and `mergeEnrichment` writes `files` as an
+// object keyed by path while buildView read `summaries`, an array. Neither errored, because
+// enrichment is OPTIONAL — an empty result is indistinguishable from a repo that never ran it,
+// which is exactly what let a completed 307-file enrichment show up as no enrichment at all.
+
+test("summaries from the shape merge actually writes reach the cards", () => {
+  const enrichment = {
+    files: {
+      "src/a.js": { path: "src/a.js", summary: "does the thing", role: "core-logic", tags: ["x"] },
+    },
+  };
+  const v = buildView(idx(), "/tmp/x", { enrichment });
+  const card = v.nodes.find((n) => n.path === "src/a.js");
+  assert.equal(card.summary, "does the thing", "the object-keyed form is what merge produces");
+  assert.equal(v.stats.enriched, 1);
+});
+
+test("the older array form still works, so an existing enrichment is not orphaned", () => {
+  const enrichment = { summaries: [{ path: "src/a.js", summary: "legacy shape", role: "utility" }] };
+  const v = buildView(idx(), "/tmp/x", { enrichment });
+  assert.equal(v.nodes.find((n) => n.path === "src/a.js").summary, "legacy shape");
+});
+
+test("no enrichment is still the normal optional case", () => {
+  const v = buildView(idx(), "/tmp/x");
+  assert.equal(v.stats.enriched, 0);
+  assert.equal(v.nodes.find((n) => n.path === "src/a.js").summary ?? "", "");
+});

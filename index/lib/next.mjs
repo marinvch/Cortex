@@ -10,6 +10,7 @@
 
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { ENRICHED_REL } from "./enrich.mjs";
 
 const AGENT_DOCS = [
   "AGENTS.md",
@@ -106,7 +107,7 @@ export function readState(root, index = null, overrides = {}) {
     indexed,
     findings: filesIn(root, ".cortex/findings"),
     view: has(root, ".cortex/view/repo.html"),
-    enriched: has(root, ".cortex/index/enrichment.json"),
+    enriched: has(root, ENRICHED_REL),
     rootBrief: has(root, "AGENTS.md"),
     glossary: has(root, "CONTEXT.md"),
     adrs: filesIn(root, "docs/adr"),
@@ -158,7 +159,10 @@ function steps(s) {
   rows.push({
     id: "view",
     title: "See the repo as a graph",
-    cmd: "node index/cortex-view.mjs .",
+    // The slash command, not the node line. `${CLAUDE_PLUGIN_ROOT}` is set inside a skill and
+    // nowhere else, so a plugin user who types the raw command in their own terminal gets nothing —
+    // and the path into the plugin cache is version-pinned, so it breaks on the next update.
+    cmd: "/cortex-view",
     done: s.view,
     optional: true,
     why: s.view
@@ -216,7 +220,7 @@ function steps(s) {
     done: s.enriched,
     optional: true,
     why: s.enriched
-      ? ".cortex/index/enrichment.json is present"
+      ? ENRICHED_REL + " is present"
       : "costs tokens; worth it on a large unfamiliar repo",
   });
 

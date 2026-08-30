@@ -43,6 +43,8 @@ Turns a repository into a structural map, then into one ranked report. `lib/` ho
 - **`walk.mjs` asks git, not `.cortexignore`.** Those answer different questions:
   `.cortexignore` says what is not *knowledge in a vault*, and honouring it here dropped this
   repo's own `tools/` and `skills/` from its index. Do not "fix" this by reading it again.
+  [ADR 0003](../docs/adr/0003-git-decides-what-belongs-to-a-repo.md) holds the argument and what it
+  rules out — read it before proposing a second ignore source.
 - **`bin/` and `obj/` are skipped by name only until git contradicts it.** Those two live in
   `AMBIGUOUS_SKIP_DIRS`, not `CODE_SKIP_DIRS`, because the name means build output in one ecosystem
   and hand-written source in the next — `bin/cli.js`, `bin/rails`, an ops repo's shell tools. A
@@ -59,6 +61,17 @@ Turns a repository into a structural map, then into one ranked report. `lib/` ho
 - **Import resolution is regex-based**, so dynamic and computed imports are missed. That is a
   documented limit, not a bug — it is why the orphan finding says "worth checking", never "safe to
   delete".
+- **"Unreferenced" means more than "unimported", and lives in `lib/orphans.mjs`.** A file whose
+  path another file names literally — a CI workflow, a shell test, a README, an ADR — is referenced;
+  that is how repo tooling is normally wired. Cortex reported the false positive about itself:
+  `tools/cortex-version.mjs` and `tools/cortex-capability.mjs`, the two scripts it cannot release or
+  verify itself without, were listed as unreferenced because nothing `import`s them. The signal is
+  the most checkable one available — the literal repo-relative path appears in another indexed
+  file — and it is the same standard `citationDrift` holds itself to, run in reverse. **The
+  direction of error is chosen:** this can only ever *remove* entries. Missing a true orphan costs a
+  suggestion nobody had to act on; inventing one costs trust in every other line of the report.
+  `findings.mjs` and `view.mjs` both call it — there is no second copy, for the reason
+  `coverage.mjs` says.
 - **A path alias is read from the repo, never guessed.** `tsconfig.json` / `jsconfig.json` `paths`
   and `baseUrl` are declared, exactly like `go.mod`'s module path and `composer.json`'s PSR-4
   prefixes, and `build.mjs` follows the `extends` chain because splitting options into a base config

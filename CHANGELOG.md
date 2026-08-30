@@ -3,6 +3,431 @@
 All notable changes to Cortex. Format based on [Keep a Changelog](https://keepachangelog.com);
 this project now versions independently of any package manager (see `VERSION`).
 
+## [2.35.0] — 2026-08-30
+
+The rituals were meant to compose — define a thing once, point at it from everywhere else. Nobody
+had ever measured whether that held. Two of them turned out to be unreachable, and the ten rituals
+covering "where did we leave off" had been invoked zero times in 51 sessions.
+
+### Added — `cortex-skill-graph.mjs`, and the rule it makes checkable
+
+A ritual nothing points at is not broken. It runs when you type its name — so only a user who
+already knows it exists ever gets there, and the work it would have done gets done again, worse, by
+whoever went second. `/team-init` created a team-brain and never named the command a member runs to
+join it. Every ritual that scaffolded a repo needing manual credential setup re-explained the steps
+instead of handing off to `/wizard`, which writes the script.
+
+The tool reads the skill bodies rather than a maintained list of edges, because a maintained list is
+a second copy and second copies drift — which is the failure it exists to catch. Both link syntaxes
+count: an earlier hand count read only `/slash` and reported `/resolving-merge-conflicts` as reaching
+nothing, when it points at `[[domain-modeling]]` in its second step.
+
+Isolated in one direction is normal and often correct: a router is nearly all outbound, a shared
+discipline nearly all inbound. Isolated in **both** is the defect. `--check` fails on it, and
+`tools/test/skill-graph.test.sh` plants a stranded fixture to prove the guard can actually fail — a
+guard nobody has seen fail is indistinguishable from one that cannot.
+
+The escape hatch is declared, not hardcoded: `reached-by: <what triggers it>` in the frontmatter, for
+the two rituals genuinely reached by something other than a ritual — `/optimize-prompt` by the
+`UserPromptSubmit` hook, `/resolving-merge-conflicts` by an interrupted rebase. It has to name the
+trigger; a bare `true` is the check switched off wearing the check's clothes.
+
+### Added — `cortex-preflight.mjs`, asked once instead of restated everywhere
+
+Root, profile and index freshness are the three facts nearly every ritual needs before it may write,
+and each restated them in prose. Prose copies drift: `AGENTS.md` described the mode/audience seam as
+*two* questions long after `profile` made it three. One call now answers all three, plus the
+`git check-ignore` the privacy rule demands before archiving anything personal.
+
+The profile half is **not** re-derived — it comes from `core/profile.js`, which reads only
+`CORTEX_PROFILE`. A bash reimplementation would have been a fourth copy of the firewall rule.
+
+Staleness is mtime-based, so a fresh clone reads as stale. That error points at re-running a cheap
+deterministic index; the opposite error hands someone a confident map of code that has moved.
+
+### Added — `/resume`, and the ten rituals it exists to reach
+
+A month of session history shows the same ask across **6 projects and 12 separate days**: *continue
+the last session · what's left to be done · продължи работата*. Meanwhile `/handoff`,
+`/catch-me-up`, `/cortex-next`, `/cortex-review`, `/cortex-audit`, `/weekly-review`, `/daily`,
+`/capture`, `/grilling` and `/wizard` had **zero invocations in 51 sessions** — typed or
+auto-triggered. The rituals existed; nothing reached them.
+
+`/resume` is the front door. It reads the state off disk — branches, open PRs, `.cortex/memory/`,
+`cortex-next` — states committed / uncommitted / diverged / remaining, and only then routes. It
+never reconstructs what a previous session decided: a plausible invented decision is
+indistinguishable from a real one, which is the single failure that would make it worse than
+nothing.
+
+### Added — `/ship`
+
+Shipping fails two ways. A bad change landing is the loud one. A good change never landing — parked
+on a branch, stacked behind a PR that merged first — is quieter and happens more. One PR at a time,
+because a stack whose base merges first strands everything above it. When several are already open,
+merge order is ranked rather than arbitrary: anything another PR is based on, then anything touching
+shared files, then the rest. Deletes only `--merged` branches; "looks old" is exactly where
+abandoned-but-wanted work lives.
+
+### Added — `/plugin-sync` and `cortex-plugin-check.mjs`
+
+A plugin reaches a session through three copies — repo `VERSION`, marketplace clone, installed cache
+— and nothing announces a mismatch. Every command is present, every skill loads, and the model
+follows last week's instructions against this week's code, so a correct fix looks broken and the
+obvious conclusion is the wrong one. Updating the marketplace alone does **not** move the installed
+cache; that is the step people skip, which is why each stage is reported separately instead of as one
+version number.
+
+It found live drift on the machine it was written on: repo at 2.34.1, installed cache at 2.33.0.
+
+### Fixed — two skills named a script by a path that does not exist in a target repo
+
+`core/test/plugin.test.js` caught it: `node tools/cortex-version.mjs` and
+`node tools/cortex-skill-graph.mjs` are repo-relative, and a skill runs inside somebody else's
+checkout. Both go through `${CLAUDE_PLUGIN_ROOT}` now. The test was already there and already
+correct — this is the first change it stopped.
+
+### Changed — the rituals now reach each other
+
+`/team-init` ↔ `/team-add`, `/dream` ↔ `/handoff` (running one is not running the other, and
+`/handoff` alone on a day that taught you something loses the lesson), `/setup-plugins` →
+`/connect-brain`, `/onboard` → `/scan-projects`, `/install-project` → `/wizard`,
+`/catch-me-up` → the two rituals whose output it reads.
+
+`/skill-creator` now requires a new ritual to carry at least one edge, and stops recommending a
+hand-rolled `cp -r` for the slash-command mirror — that copies once and thereafter never refreshes a
+changed skill or removes a deleted one, which is how the mirror drifted to 22 of 30 skills.
+
+**42 rituals. No ritual isolated in both directions.**
+
+## [2.34.1] — 2026-08-24
+
+The re-audit that verified v2.34.0 found the graph itself was modelling the wrong repo. Cortex
+stopped being a personal vault at v2.0.0; `.cortexignore` never noticed.
+
+### Fixed — every orphan the viewer reported was a generated file
+
+All eight came from `.cortex/` — four `findings/` and four `memory/` notes. The Gaps tab is where a
+reader looks for a note nothing links to, and it was reporting build output. A real orphan appearing
+tomorrow would have landed ninth in a list of eight false ones, which is the same as not reporting
+it.
+
+`.cortex/index/`, `.cortex/findings/` and `.cortex/view/` are now excluded. `.cortex/memory/` is
+deliberately **not**: it is authored knowledge ([ADR 0002](docs/adr/0002-committed-repo-memory.md)),
+so a memory note nothing links to is a genuine orphan. The list went from eight entries to four, and
+all four are real.
+
+### Fixed — four files shared one graph id
+
+A note id is a slug of the **basename**, so the root `AGENTS.md` and the three package briefs in
+`core/`, `index/` and `mcp/` all claimed the id `agents` — six of 24 nodes were ambiguous once the
+`findings/`/`memory/` date collisions are counted. A `[[AGENTS]]` wikilink resolved to whichever the
+walker reached first, and the dead-link check can be satisfied by the wrong file.
+
+`core/`, `index/`, `mcp/` and `agents/` now sit in `.cortexignore` beside `tools/` and `skills/`,
+which were already there for the same reason: they are source, not vault knowledge. The collision
+goes with them.
+
+**The sharp edge is still in `tools/_cortex-lib.sh`** — `note_id()` slugs on basename, so any two
+same-named notes in different directories still collide. Fixing that properly means moving three
+pinned copies of the slug rule together (`_cortex-lib.sh`, `mcp/lib/slug.js`, and the copy embedded
+in the generated HTML, held in step by `mcp/test/slug-parity.test.js`). Recorded rather than done,
+because nothing in the graph collides today.
+
+Graph after: **16 notes · 27 links · 0 dead · 4 orphans, all real.**
+
+### Fixed — the `references/` row was a subset that did not say so
+
+`AGENTS.md` named four of the six frameworks; `context-engineering` and `nested-briefs` were absent
+though both are live nodes with inbound links. The same shape v2.34.0 just fixed in the README's
+ritual table, two rows further down the same file. Both added.
+
+## [2.34.0] — 2026-08-24
+
+The remaining `/cortex-audit` findings — the ones held back last release because they were judgment
+calls rather than mechanical fixes. Each is a document making a claim that stopped being true.
+
+### Fixed — the README's ritual table was a second, incomplete copy
+
+It listed 20 rituals and read as *the* list. Ten were missing from it entirely: `/cortex-brief`,
+`/cortex-impact`, `/cortex-profile`, `/domain-modeling`, `/grilling`, `/handoff`,
+`/improve-codebase-architecture`, `/resolving-merge-conflicts`, `/wizard`, `/writing-for-agents`.
+Nothing detected the gap, because a partial copy and a complete one look identical until someone
+counts — there is no error state, only a reader who never learns that `/cortex-impact` exists.
+
+Syncing the two tables would have bought a few months. Two maintained copies drift; that is what
+they do. README now carries a **declared subset of six** with its size and the total written in
+numerals, and points at `AGENTS.md` for the complete table. A subset that says it is a subset cannot
+fail the way an undeclared one does.
+
+`tools/test/ritual-table.test.sh` holds it: one row per `skills/*/SKILL.md` and one skill per row,
+every row naming a skill that exists, and the README's "6 of 39" checked against both. It also fails
+if the subset grows past ten rows — at that size it has stopped being a taste and become a second
+table again.
+
+### Fixed — the README described a repo that no longer exists
+
+Two claims in the tools section, both false since `core/` and `index/` shipped: the heading said
+*"all bash, zero deps"*, and a note said *"the only Node in the repo is the optional MCP brain"*.
+There are three Node scripts in `tools/` alone, plus `core/`, `index/` and two Claude Code hooks.
+
+The half that was still true is the half worth keeping, so it is now stated directly: nine scripts,
+six bash and three Node, none of which need `npm install` — the guarantee is
+[ADR 0004](docs/adr/0004-no-runtime-dependencies.md), and "all bash" was only ever shorthand for it.
+Four scripts missing from the table (`cortex-sync-skills.sh`, `cortex-vault-extract.sh`,
+`cortex-capability.mjs`, `cortex-version.mjs`) are listed.
+
+### Fixed — a committed file linked a gitignored one
+
+`connections.md` cited `[[home]]`. `home.md` is the personal vault's entry point and this repo
+gitignores it, so that link was dead in every fork and the single dead link in the graph the viewer
+draws. Removed, with the direction that does work — link *from* `home.md` to the committed file —
+written down beside it. The regression check lives in the ritual-table test.
+
+### Fixed — `CONTEXT.md` was an island
+
+The glossary every other document leans on had no wikilink in or out, so it was reachable in
+`cortex.html` only by someone who already knew it was there. It now links `[[codebase-design]]`,
+`[[vault-architecture]]` and `[[operating-principles]]`, and says what separates it from each.
+
+### Fixed — two ADRs nothing cited
+
+`0002-committed-repo-memory.md` and `0003-git-decides-what-belongs-to-a-repo.md` were the only two
+with no inbound link from any committed document. Both are now cited from the file that states
+their rule — 0002 beside the `core/scrub.js` requirement in `docs/changing-cortex.md`, 0003 beside
+`walk.mjs`'s "asks git, not `.cortexignore`" in `index/AGENTS.md`. An ADR nobody links is an
+argument nobody reaches when they go to overturn it.
+
+### Fixed — three templates' missing frontmatter was undocumented
+
+`templates/adr.md`, `templates/CONTEXT.md` and `templates/target-AGENTS.md` are the only files in
+`templates/` with no YAML frontmatter. That is correct — they are stamped into *another* repo, where
+they are source files rather than notes filed in this vault's graph — but it was inferable only from
+the absence. Each now says so in its header comment, so the next audit reads it as a decision.
+
+### Housekeeping
+
+`fixt.tmp.cjs`, a spent one-shot patch script from 2026-08-19 that throws on its first line, moved
+to `archives/spent-scripts-2026-08-24/` (gitignored, confirmed with `git check-ignore -v`).
+
+One audit finding was **not** acted on. The retired-`engine/` link at
+`docs/superpowers/plans/2026-06-11-personal-ai-os-fusion.md:466` sits inside a fenced
+```` ```markdown ```` block — it is a quoted draft README the plan proposed, not a live link.
+Rewriting it would falsify what the plan said in exchange for fixing nothing.
+
+## [2.33.1] — 2026-08-24
+
+### Fixed — half the ritual table in `AGENTS.md` was not a table
+
+Found by `/cortex-audit`. A bare sentence — *"Run `node tools/cortex-capability.mjs` for what each
+ritual needs"* — sat **inside** the ritual table, between the `/cortex-profile` and `/dream` rows.
+Markdown terminates a table at the first non-row line, so the twenty rituals below it — `/dream`,
+`/handoff`, `/install-project`, `/analyze-spec` and `/skill-creator` among them — rendered as raw
+pipe-delimited text rather than as a table.
+
+This is the single source of truth every agent working in this repo reads first, and half its ritual
+menu was malformed. The sentence now sits after the table ends; the table is one contiguous block of
+39 rows again.
+
+### Fixed — the README taught the drift mechanism the manual warns about
+
+`README.md` told readers to run `cp -r skills/* .claude/skills/` to get slash commands. `AGENTS.md`
+explains, two hundred lines away, that a plain `cp -r` "never removes anything or refreshes a changed
+skill" — which is exactly how the local mirror had drifted to **34 of 39 skills, 5 missing and 7
+stale**, with `/cortex-next` and `/cortex-view` among the missing. The README now points at
+`bash tools/cortex-sync-skills.sh` and says why, naming `--check` for reporting drift without writing.
+
+### Fixed — the privacy rule under-stated its own boundary
+
+`AGENTS.md`'s list of gitignored personal folders omitted `resources/`, though `.gitignore` ignores it
+and `README.md` lists it correctly. An agent trusting the manual alone could have treated
+`resources/` as shareable.
+
+## [2.33.0] — 2026-08-24
+
+### Fixed — a finished enrichment showed up as no enrichment at all
+
+Running `/cortex-enrich` to completion on this repo — 53 batches, 307 of 318 files, zero validation
+issues — produced a viewer that still printed *"no enrichment — run /cortex-enrich"* and a sequence
+that still listed the step as never run. Two mismatches in one seam, neither of which errored.
+
+**The filename.** `merge` writes `.cortex/index/enriched.json`. `cortex-view.mjs` and
+`index/lib/next.mjs` both looked for `enrichment.json`. Three readers, two spellings, and only
+`findings.mjs` had the right one.
+
+**The shape.** `mergeEnrichment` writes `files` as an object keyed by path; `buildView` read
+`summaries`, an array. So even with the filename fixed, every card stayed bare.
+
+Both survived for the same reason, and it is worth naming: **enrichment is optional by design**, so
+every reader treats absence as the normal case. An empty result is indistinguishable from a repo
+that never ran the pass — which makes a wiring bug in an optional feature invisible in exactly the
+way a wiring bug in a required one is not.
+
+`ENRICHED_REL` now names the file once in `index/lib/enrich.mjs` and all four sites read it from
+there — the same argument [ADR 0013](docs/adr/0013-the-version-has-one-home.md) makes for the
+version. `buildView` accepts the object form merge actually produces, and still accepts the array
+form so an existing enrichment is not orphaned.
+
+### Added — this repo's own enrichment
+
+307 files now carry a summary, a role and tags, written from reading each file rather than from its
+path. They show on the Map's file cards and feed `recall`.
+
+## [2.32.0] — 2026-08-24
+
+### Fixed — `cortex-enrich status` counted filenames, so 33 stale results read as complete
+
+Found by running `/cortex-enrich` on this repo. `status` reported **39/53 batches complete**. Six
+were. The other 33 were careful, complete answers written eight days earlier — to a *different plan*.
+
+`batch-<n>.json` records which batch it answered only by its number, and the numbering is a property
+of the plan. Re-index after the repo has moved and batch 26 is no longer the same seven files, so
+every result file after the first drift point answers a question that no longer exists. `status`
+decided completeness with `readdirSync` and a filename regex — it never opened one.
+
+`merge` validates and would have reported it, but **`status` is what an agent reads to decide what
+work is left**. An agent following the skill would have skipped all 39 as done and merged summaries
+describing the wrong files. That is worse than no enrichment: enrichment feeds `recall`, so a stale
+summary is not a wrong answer once, it is a wrong answer every time anyone searches — and it reads
+as authoritative.
+
+Batches are now sorted into **done, stale and pending** by reading each result and comparing its
+paths to the batch's own file list, exact set equality both ways. Stale is its own state, listed
+before pending and named batch by batch with what is wrong:
+
+```
+6/53 batches complete
+
+33 batch results answer a different plan — redo or delete:
+  batch 7 — core: 2 of 12 files unanswered, 2 paths this batch does not contain
+```
+
+Folding it into either neighbour is the bug in miniature: counted as done it is skipped, counted as
+pending it looks like fresh work when a wrong answer is already on disk waiting to be merged.
+
+`classifyBatches` lives in `index/lib/enrich.mjs` rather than the CLI — importing the CLI runs its
+top-level command dispatch and calls `process.exit`, which silently killed the test process after one
+test when the function was exported from there.
+
+## [2.31.0] — 2026-08-24
+
+### Changed — a node is a file, so it now says which file
+
+The Map drew every file as a coloured dot with its name floating above it. At any real repo size the
+names collided with each other, belonged to nothing in particular, and the only way to identify
+anything was to hover it one at a time.
+
+A node is now a **chip**: a rounded card with the area colour as a left bar and a wash across the
+card, the category glyph the dots used to carry alone, and the filename set in the mono face the
+rest of the page already uses for paths — a filename is code, not prose. Hit-testing follows the
+rectangle, because a radius test against a 200px-wide card leaves most of it unclickable.
+
+Three things had to change with it, each of which was its own bug:
+
+- **Overlap.** Radial repulsion keeps *centres* apart, which is not the same as keeping wide cards
+  apart. A separation pass on the actual rectangles now runs three times a frame — once is not
+  enough, because resolving A against B pushes A into C.
+- **The layout never settled.** It drifted forever, so every attempt to fit it to the window was
+  undone by the next frame. It now cools to a stop.
+- **The view did not fit.** The graph opened with a third of itself past the edge. It fits after the
+  simulation settles — but never below the zoom where the chips stop being readable, because a page
+  that fits perfectly and cannot be read has optimised the wrong thing, and never after the user has
+  touched the view, because moving someone's camera out from under them is worse than a bad first
+  frame.
+
+**Zoomed out, the dots come back.** Below that threshold the labels would be illegible anyway, and
+the loose organic shape of the whole repo is what that zoom level is good for. Chips to read, dots
+to see the shape.
+
+## [2.30.0] — 2026-08-24
+
+### Fixed — the Map drew a halo of disconnected files, and some of them were not disconnected
+
+Two separate causes, found by looking at the picture rather than at the code.
+
+**Shell libraries were invisible.** A script names its library through a variable far more often
+than by literal path — `LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/_cortex-lib.sh"` and then
+`. "$LIB"`. The specifier reaching the resolver was `$LIB`, which matched no file, so **28 of this
+repo's 30 shell files had no edge at all**. Resolution now substitutes same-file literal
+assignments (one hop, first assignment wins, nothing executed and nothing chased), and falls back to
+the tail after the last slash of a computed prefix — tried **only** against the sourcing script's
+own directory, so two unrelated `setup.sh` files can never become one edge.
+
+Validated against real repos rather than fixtures, and it found a form nobody here anticipated:
+**ohmyzsh 10 → 16 edges**, the six new ones all zsh's `source "${0:A:h}/file"` — *the directory of
+this file* — every one of them true, none lost. **nvm 0 → 0**, which sources through its own
+function: it suppresses nothing and invents nothing. This repo: 121 → 126 edges.
+
+**The rest were parked, not hidden.** A node with no edges has only repulsion acting on it, so the
+simulation flung it outward — 34 loose labels orbiting the structure, reading as *half this repo is
+disconnected*. They now sit in a captioned band below the graph: still drawn, still clickable, still
+searchable, no longer pretending to be part of the layout. The remaining ones are honest — shell
+tests sourced through a loop variable (`. "$f"`, which has no answer), and tests that read files
+instead of importing them.
+
+The legend says what the band means, and hedges it the way the orphan finding does: **no resolvable
+import edge is a question, not a verdict.** A dynamically loaded file looks exactly like an unused
+one.
+
+## [2.29.0] — 2026-08-24
+
+### Added — `/cortex-view`, because the documented command did not work for anyone who installed the plugin
+
+The viewer shipped with one address: `node "${CLAUDE_PLUGIN_ROOT}/index/cortex-view.mjs" .`. That
+variable is set **inside a skill and nowhere else**, so a user who installed Cortex as a plugin and
+typed the documented line into their own terminal got `node "/index/cortex-view.mjs" .` and a
+missing file. Verified, not assumed: in a plain shell here, `CLAUDE_PLUGIN_ROOT` is unset.
+
+Their only working alternative was a path into the plugin cache pinned to the installed version —
+which breaks on the next update. So the feature Cortex advertises as *"see the repo instead of
+reading about it"* was reachable only from a clone of Cortex itself.
+
+`skills/cortex-view/SKILL.md` gives it an address a person can remember. The skill carries the
+consent gate (`.cortex/` may not appear in someone's project on a run they did not ask for) and the
+four hedges the picture needs more than the prose did — an orphan is a question, "no test found" is
+a floor, markdown is not drawn, depth is a floor too.
+
+`/cortex-next`, `/cortex-install`, the README and the `AGENTS.md` ritual table now all name
+`/cortex-view` rather than the node line. The sequence step that told users to run something that
+could not work was the last one it printed.
+
+## [2.28.0] — 2026-08-24
+
+### Fixed — "unreferenced" meant "unimported", and Cortex reported it about itself
+
+Run against this repo, the orphan finding named `tools/cortex-version.mjs` and
+`tools/cortex-capability.mjs` — the script that releases Cortex and the script that proves its
+capability table. Both are invoked by ADRs, by `docs/changing-cortex.md`, by `AGENTS.md` and by a
+shell test. Neither is `import`ed by anything, so both were listed as unreferenced.
+
+That is how repo tooling is normally wired, and it is the failure mode the finding's own docstring
+warns about: *"a reader either believes it and deletes live code, or learns the section is noise and
+stops reading the ones that are true."*
+
+A file whose path another file names literally is referenced. The signal is the most checkable one
+available — the literal repo-relative path appearing in the text of some other indexed file, the
+same standard `citationDrift` holds itself to, run in reverse. **The direction of error is chosen:**
+this can only ever *remove* entries from the list. Missing a true orphan costs a suggestion nobody
+was obliged to act on; inventing one costs trust in every other line of the report.
+
+Validated against three real repos rather than fixtures: apex-engine 20 → 17, and **no change** on
+`token-dashbord` or `expressjs/express`, whose remaining orphans are Jest `__mocks__` and standalone
+`examples/` — genuinely unimported, correctly still listed. It suppresses where there is evidence
+and nowhere else.
+
+Orphan detection now lives in `index/lib/orphans.mjs`, shared by `findings.mjs` and the viewer. There
+were two copies; they would have drifted the moment either learned something, which is precisely what
+just happened.
+
+### Fixed — the secret-scan exemption told you to re-read files it never named
+
+The finding said *"worth re-reading occasionally: the marker is a claim by whoever added it, not a
+guarantee"* — against a bare count. That is not an instruction anyone can follow, and the entire
+reason an exemption is surfaced rather than applied silently is so a human can go and check it.
+
+It now names each file and how many secret-shaped strings it carries. Both of this repo's were
+checked while making the change and are honest: scanner test assertions (`hunter2`,
+`correcthorsebattery`) and a fixture repo built from sixteen zeroes.
+
 ## [2.27.1] — 2026-08-23
 
 ### Fixed — the answer was buried under 2,478 image tiles ([#367](https://github.com/marinvch/Cortex/issues/367))
@@ -1818,6 +2243,16 @@ bash — no Node, no Python, no engine. **Breaking:** the Node installer is reti
 - Demonstrated end-to-end on a real repo: brain installed, old engine migrated (10 verified
   memory facts harvested), nested briefs created for auth / webhooks / RAG.
 
+[2.35.0]: https://github.com/marinvch/Cortex/releases/tag/v2.35.0
+[2.34.1]: https://github.com/marinvch/Cortex/releases/tag/v2.34.1
+[2.34.0]: https://github.com/marinvch/Cortex/releases/tag/v2.34.0
+[2.33.1]: https://github.com/marinvch/Cortex/releases/tag/v2.33.1
+[2.33.0]: https://github.com/marinvch/Cortex/releases/tag/v2.33.0
+[2.32.0]: https://github.com/marinvch/Cortex/releases/tag/v2.32.0
+[2.31.0]: https://github.com/marinvch/Cortex/releases/tag/v2.31.0
+[2.30.0]: https://github.com/marinvch/Cortex/releases/tag/v2.30.0
+[2.29.0]: https://github.com/marinvch/Cortex/releases/tag/v2.29.0
+[2.28.0]: https://github.com/marinvch/Cortex/releases/tag/v2.28.0
 [2.27.1]: https://github.com/marinvch/Cortex/releases/tag/v2.27.1
 [2.27.0]: https://github.com/marinvch/Cortex/releases/tag/v2.27.0
 [2.26.0]: https://github.com/marinvch/Cortex/releases/tag/v2.26.0

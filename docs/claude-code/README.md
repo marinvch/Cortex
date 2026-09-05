@@ -17,15 +17,14 @@ done
 
 ## Team built from these docs
 
-`team/` holds the versioned copy of what is installed live in `~/.claude/agents/` and
-`~/.claude/skills/agent-team/`:
+The four agent definitions and the lead's playbook were written from these pages. They are
+**not kept here**: they name this machine's own paths and safety rules, and this repository
+is meant to stay shareable and free of anyone's absolute paths (`tools/test/no-private-names.test.sh`
+enforces exactly that, and caught them). They live in the private brain instead, under
+`projects/homelab/claude-agents/`, alongside the live copies in `~/.claude/agents/` and
+`~/.claude/skills/agent-team/`.
 
-- `architect.md` - Opus, read-only orchestrator: designs, splits into file-disjoint tasks,
-  assigns, reviews, synthesizes
-- `builder.md` - Sonnet implementer; one per disjoint file set, talks to other builders
-- `verifier.md` - Sonnet read-only checker; runs the suite, reports with real output
-- `researcher.md` - Sonnet read-only fact-finder; answers with `file:line` evidence
-- `agent-team-SKILL.md` - the lead's playbook: spawn order, what to put in prompts, limits
-
-Agent teams are enabled by `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1` in `~/.claude/settings.json`.
-The live copies win; if they diverge from `team/`, copy live → here, not the other way.
+The shape, for anyone reading only this repo: one Opus architect that designs, splits work into
+file-disjoint tasks and reviews without editing, plus Sonnet workers - a builder per file set, a
+read-only verifier that runs the checks, and a read-only researcher that answers with cited
+evidence. Agent teams are enabled by `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1`.

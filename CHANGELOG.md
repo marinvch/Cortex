@@ -3,6 +3,265 @@
 All notable changes to Cortex. Format based on [Keep a Changelog](https://keepachangelog.com);
 this project now versions independently of any package manager (see `VERSION`).
 
+## [2.37.0] — 2026-09-05
+
+An agent team with an owner per layer read this repo against its own documents. One failure class
+dominated the findings, and it is the reason this release is mostly `Fixed`: **a bug that fails open
+and silently.** Not a crash, not a stack trace — a confident, plausible, wrong answer that every
+test agreed with. Seven of the fixes below are that shape, and in three of them the wrong answer was
+`0`, which reads as good news.
+
+### Fixed — a flag written before the root sent `.cortex/` into the caller's own directory
+
+`cortex-enrich.mjs plan --include src /path/to/repo` took `--include` as the root, resolved nothing,
+fell through to `process.cwd()` and wrote `.cortex/` **into whatever directory the user happened to
+be standing in**. It never failed; it succeeded somewhere else.
+
+The first fix stepped over known valued flags, and was still wrong: `-include` (one dash) is not
+`--include`, so it sailed past the guard and became the root again. The rule is now that **any**
+leading `-` is a flag, `FLAGS` is a name → takes-a-value allowlist, and a flag not in it is a usage
+error rather than a silent root. The same parser now rejects an unknown subcommand instead of
+treating it as a path.
+
+### Fixed — eight CLIs answered confidently about a directory that was not there
+
+`index/lib/root.mjs` is new: one pure predicate, `rootProblem(root)`, returning a message or `null`.
+A CLI handed a path that does not resolve to a readable directory now exits **1** — a usage error,
+distinct from **2**, which means a precondition was not met — and says *"Nothing was changed."*
+
+Before it, a typo in the path produced an index of zero files, zero findings and zero coverage gaps,
+reported as a clean result. Eight CLIs adopted it (`index`, `findings`, `enrich`, `impact`, `next`,
+`review`, `skills`, `view`). `cortex-memory` deliberately did **not** — its `--root` names the memory
+store, and `append` creates that store by design, so the guard would break the one CLI whose job is
+to make the directory exist.
+
+This is not `core/paths.js`. That one asks whether a path stays inside the root; this one asks
+whether the root is a thing at all.
+
+### Fixed — no dependency in an XML or Elixir manifest could ever be found
+
+The largest find in the release. `declaresDependency` matched a dependency name only when the
+character before it was one of a hand-listed set covering JSON, TOML and YAML delimiters — and
+nothing else. Maven writes `<groupId>org.springframework.boot</groupId>`; Mix writes
+`{:phoenix, "~> 1.7"}`. The preceding character is `>` or `:`, so **every dependency in every
+`pom.xml`, `build.gradle`, `.csproj` and `mix.exs` was invisible**, and had been for as long as those
+manifests were listed. The boundary is now the negated set `[^A-Za-z0-9_.-]` — what a word boundary
+actually means, rather than a list of the delimiters someone remembered.
+
+Seven rows follow it, each validated against a cloned public repository rather than a fixture:
+`spring`, `aspnetcore`, `phoenix` (frameworks) and `csharp`, `elixir`, `swift`, `scala` (languages).
+Java, Python, PHP/Laravel and Express were already listed and, for the JVM half, already broken.
+
+A comment block now records what was **considered and declined** — C/C++, Kotlin, framework rows for
+Go/Rust/Scala/Swift, data-layer rows — because a row not added is a decision, and an unrecorded
+decision gets re-litigated by the next reader who notices the gap.
+
+### Fixed — "nothing changed" and "git could not answer" were the same sentence
+
+`cortex-review.mjs` passed a 64 MB `maxBuffer` to its git call. `cortex-impact.mjs`, doing the same
+job, did not — so a wide enough `--since` overflowed the default buffer, threw, was caught, and
+returned an empty list that printed as **"nothing changed"**. The two are now one module,
+`index/lib/changed.mjs`, returning `{ files, failures }`: a git command that could not answer is
+reported as a failure, never as an empty result.
+
+### Fixed — the report could not see a dormant exemption, and offered a split with nothing to split
+
+Two defects in `index/lib/findings.mjs` that were hiding each other. The dormant-exemption check sat
+*after* an early `continue` that fired whenever a pattern had no hits — so an exemption that had
+stopped matching anything, the exact thing the check exists to surface, could never be reported. And
+the brief offer was emitted unconditionally, including when it had no targets, so the report
+proposed splitting a file into nothing.
+
+Fixing the ordering alone would have made it worse: `findings.mjs` and its own test would both
+surface as false rows, because the marker match had to be narrowed to a ten-line header window
+first. Each bug was the other's cover.
+
+### Fixed — `status` condemned the batches that `merge` had already accepted
+
+`validateBatch` and `classifyBatches` each read the shape of an enrichment result their own way, and
+disagreed. `batchRows()` is now the single reader for both.
+
+The comment above it says only what is true: one reader, so the two can no longer disagree **about
+the shape of a result**. They can still disagree about its content, and that part is deliberate.
+
+### Changed — the MCP tool list is enforcement, not advertising
+
+`mcp/lib/tools.js` is new: one table where each tool declares `mode: repo | vault | any`, with
+`toolsFor(repoMode)` and `assertAvailable(name, repoMode)`. The list a client is shown and the check
+a call passes now come from the same place — previously the list was filtered by mode and the call
+was not, so a vault-only tool named directly by a client in repo mode still ran. `server.js` went
+from 120 lines to 97.
+
+### Fixed — three documents claimed more than the checks beneath them enforce
+
+`index/AGENTS.md`, `docs/changing-cortex.md` and `tools/AGENTS.md` each described a guarantee in
+stronger terms than the code provides. This is the drift axis of `/cortex-review` finding exactly
+what it was built for — and the same overclaiming turned up **inside the commit that fixed the first
+round of it**, in the sentences explaining a fix rather than in the fixes themselves.
+
+Related: a line number is now avoided as a citation form in agent-facing prose. `file.mjs:211` is
+the one citation a reader cannot verify without opening the file and counting, and it rots on the
+next edit — one of the miscitations found here was correct when written and was broken by a later
+commit touching a different concern.
+
+### Added — an owner per layer
+
+`.claude/agents/{core,index,mcp,docs}-owner.md`. Four teammate briefs, one per layer of
+`core/ ← index/ + mcp/`, each carrying its boundary, its tripwires and its test command. The
+architecture rule already had a test in `core/test/architecture.test.js`; it now also has a reader.
+
+They live in `.claude/agents/` rather than `agents/`, and the footer of each says why: `agents/` is
+what an installed plugin loads, so a teammate brief placed there would ship to every Cortex user as a
+subagent they never asked for. These are for working **on** this repo.
+
+### Added — tests at the level the tools are actually used from
+
+Five new shell suites — `cortex-enrich`, `cortex-findings`, `cortex-index`, `cortex-skills` and
+`dormant-exemptions` — plus unit tests for the three new modules. Two of the CLIs that write into a
+repo had no test at the level they write from, which is precisely why the `.cortex/`-in-the-wrong-
+directory bug survived a suite that was otherwise passing.
+
+**43 rituals. 521 shell assertions.**
+
+## [2.36.0] — 2026-08-30
+
+Three prompts arrived as candidate additions. One was already 90% covered by an existing ritual and
+became an extension of it instead; one asked for a criterion that measures the wrong thing; one was
+genuinely new. The result is a ritual that judges the skill collection by what it did for someone
+rather than by reading it.
+
+### Added — `cortex-skill-usage.mjs` and `/skill-audit`
+
+Every other audit in Cortex reads the skills. This reads the **session record**, because a skill's
+real defect is usually invisible in its own file: well written, correct, wired in, and never reached.
+The first run found **28 of 42 skills untouched across 51 sessions** — including `/handoff` and
+`/catch-me-up`, both of which read perfectly well.
+
+Two counts, kept separate on purpose, because the gap between them is the diagnosis:
+
+| typed | auto | Means |
+|---|---|---|
+| > 0 | 0 | the description does not match how the work actually arrives |
+| 0 | > 0 | it triggers on its own — the slash command is decoration |
+| 0 | 0 | nothing reaches it; `cortex-skill-graph.mjs` says whether that is wiring or a missing front door |
+
+**Privacy is the first thing the test asserts, before any counting.** The tool reads a directory
+holding everything the user has ever typed and extracts skill names and timestamps only — no prompt
+text, in any output mode. A marker string is planted in the fixture and asserted absent from both the
+report and the JSON. `CORTEX_SESSIONS_DIR` exists so no test ever reads a real transcript.
+
+`/skill-audit` carries the nuance that keeps the finding from doing damage: `/dream`, `/handoff` and
+`/team-init` are **deliberate acts**. Zero automatic invocations is correct for those, and optimising
+them into triggering themselves would be a defect rather than a fix. The ritual has to say which
+skills it placed in that category, so the judgment is visible instead of assumed.
+
+**Staleness is deliberately not a verdict.** It was the criterion originally asked for; nothing in
+this repo is older than 30 days, and mtime runs backwards as a signal — a skill that is correct does
+not get edited, so age measures stability as often as rot. It prompts a re-read of a skill's *claims*
+(a named file, flag or command that no longer exists), never a conclusion from the date.
+
+### Changed — `/optimize-context` gains a machine scope
+
+Rather than a third near-duplicate ritual for the same job. `~/.claude/CLAUDE.md`, `agents/` and
+`skills/` load in **every session on every project**, so a paragraph nobody needs there is paid for
+on every turn of every task — the most expensive and least examined context in the setup.
+
+It also inverts the main trim, which is why it needed writing down rather than assuming the repo
+rules carry over. A rule moved out of a repo file into a skill survives, because something routes
+back to it. A rule moved out of a global `CLAUDE.md` **stops applying in every session where that
+skill does not trigger** — and triggering is description matching, exactly the thing that cannot be
+guaranteed. So machine scope keeps the *invariant* and moves only the *method*, and safety or privacy
+rules do not move at all. The honest outcome is often a file shorter in method and no shorter
+overall; the ritual is told to report it that way instead of quoting a line count as if it were the
+goal.
+
+### Added — `agents/cortex-role-reviewer.md`
+
+A second subagent, dispatched by `/cortex-review` with one angle: `security`, `performance`,
+`accessibility`, `data-integrity`, `operability` or `dx`.
+
+The failure it is built against is the ungrounded expert persona. A "security expert" that has not
+read the repo returns the OWASP top ten — true everywhere, actionable nowhere, and authoritative
+enough to cost the reader a careful pass for nothing. So each reviewer grounds itself in
+`cortex-impact.mjs` first (who depends on the changed files, and which of them no test covers) and
+**must cite `path:line`**; a claim it cannot anchor is a topic, not a finding. The generic-advice trap
+is named per role in the brief, and the reviewer compares against the repo's own patterns rather than
+its defaults — a route guarded differently from the others is a finding, one guarded the same way is
+not, whatever the reviewer would have chosen.
+
+`/cortex-review` picks one or two roles by what the diff actually touches. Six reviewers produce a
+report nobody reads, and the one real finding drowns. "Nothing in my angle" is an explicitly correct
+result, and the return shape includes what was checked and cleared — a review listing only problems
+leaves the reader unable to tell "fine" from "never looked".
+
+**43 rituals. 351 shell assertions.**
+
+## [2.35.1] — 2026-08-30
+
+Cortex run against itself, and the findings report was wrong about Cortex.
+
+### Fixed — the coverage signal for subprocess-tested CLIs was blind to the usual way of naming one
+
+`mention` exists precisely for a CLI spawned as a subprocess: the test neither imports the module nor
+is named after it, so the other two signals cannot see it. It matched only a **bare** quoted basename
+— `"cortex-capability.mjs"` — while every shell test in this repo names the CLI by its path:
+
+```bash
+VER="$REPO_ROOT/tools/cortex-capability.mjs"
+```
+
+The slash defeated the match. Four CLIs covered by a 338-assertion suite were reported untested, and
+`tools/` was ranked as an area needing its own brief partly *because* of that miscount.
+
+Not cosmetic: the findings report is the install wizard's script
+([ADR 0006](docs/adr/0006-the-report-is-the-wizards-script.md)), so a false "untested" changes the
+interview a user is walked through, not just a document they read.
+
+A quoted string may now be a **path ending in** the basename. The boundary is `/` or the opening
+quote, never nothing — without it `helper-build.mjs` would borrow coverage from a test naming
+`build.mjs`. Reporting a covered file as uncovered costs a re-read; the reverse tells someone a risk
+is verified when it is not, so the boundary stays strict. `index/test/coverage.test.mjs` pins both
+directions, including that a genuinely untested module stays untested — a signal that never says
+"no" is not a signal.
+
+### Added — the two tools shipped in 2.35.0 without tests now have them
+
+`cortex-preflight.mjs` (12 assertions) and `cortex-plugin-check.mjs` (14). Both were real gaps, not
+artefacts of the miscount above: with the signal fixed, `cortex-capability`, `cortex-skill-graph` and
+`cortex-version` read as covered and these two correctly did not.
+
+The preflight tests assert the **gate**, not the report: a path that would be committed exits
+non-zero, because a caller that only reads stdout will not read a warning. Plus the property, not the
+symptom — the whole tree is fingerprinted before and after, so "it writes nothing" cannot pass by
+avoiding one artefact someone thought of.
+
+The plugin-check tests cover the trap the tool exists for: a marketplace clone that is current while
+the installed cache is stale must still **fail**, because the installed copy is what runs.
+
+### Fixed — a test that overrode `HOME` was reading the real machine on Windows
+
+Found by writing the above. `os.homedir()` answers `USERPROFILE` on Windows and `HOME` elsewhere, so
+a fixture setting only `HOME` passed against the developer's actual plugin registry — passing for the
+wrong reason, which is worse than failing. One `as_home()` helper now sets both and hands node a
+native path, since node resolves a bare `/tmp/...` against the current drive there.
+
+Exactly the class of bug `bash -n` and shellcheck cannot reach, which is why the shell half has
+behaviour tests at all.
+
+### Added — `tools/AGENTS.md`
+
+The last area without a leaf brief, at 75 recent commits and 20 test files. It holds what is specific
+to this directory: why a script is `.sh` or `.mjs` (decided by the reader — a user who may not have
+Node, versus structured state the product already models), the three rules deliberately duplicated
+across files that cannot share code and the parity tests that pin them, `resolve_in_root` for
+anything destructive, the home-directory rule above, and the five `--check` modes that guard failures
+with no error state.
+
+`core/test/architecture.test.js` does not walk `tools/`, so the layering test will not catch a
+mistake here. That is the reason these rules are written down rather than assumed.
+
+**Findings on this repo: 4 → 2, both Low and informational.**
+
 ## [2.35.0] — 2026-08-30
 
 The rituals were meant to compose — define a thing once, point at it from everywhere else. Nobody
@@ -2243,6 +2502,9 @@ bash — no Node, no Python, no engine. **Breaking:** the Node installer is reti
 - Demonstrated end-to-end on a real repo: brain installed, old engine migrated (10 verified
   memory facts harvested), nested briefs created for auth / webhooks / RAG.
 
+[2.37.0]: https://github.com/marinvch/Cortex/releases/tag/v2.37.0
+[2.36.0]: https://github.com/marinvch/Cortex/releases/tag/v2.36.0
+[2.35.1]: https://github.com/marinvch/Cortex/releases/tag/v2.35.1
 [2.35.0]: https://github.com/marinvch/Cortex/releases/tag/v2.35.0
 [2.34.1]: https://github.com/marinvch/Cortex/releases/tag/v2.34.1
 [2.34.0]: https://github.com/marinvch/Cortex/releases/tag/v2.34.0

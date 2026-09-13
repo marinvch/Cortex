@@ -4,6 +4,9 @@
 #
 # Every test builds a fake system in a temp dir: PATH shims for commands,
 # files for /proc and /sys. Nothing here touches the real machine.
+#
+# cortex:no-root-guard — teardown deletes only `$ROOT`, the mktemp -d that setup made
+# for that one test; no path comes from outside this file.
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 COLLECTOR="$HERE/homelab-health.sh"

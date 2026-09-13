@@ -3,6 +3,9 @@
 # health collection fails outright. This is the guarantee that protects the
 # only working automatic backup on this machine.
 # Run: bash tools/server/test-cron-isolation.sh
+#
+# cortex:no-root-guard — the one deletion here is `rm -rf "$ROOT"`, a mktemp -d this
+# script created itself and never lets escape; no caller-supplied path is ever resolved.
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 PASS=0; FAIL=0

@@ -43,6 +43,27 @@ were written about.
 symlink out of the root passes any prefix comparison and is still an escape.
 [ADR 0010](../docs/adr/0010-the-shell-half-gets-the-guard-too.md).
 
+`destructive-guard.test.sh` asserts that over **every** script here, not over the one the ADR was
+written about. `cortex-sync-skills.sh` did `rm -rf "${DST:?}/$name"` and never sourced the lib; the
+`:?` proves the variable is non-empty and resolves nothing, so with `.claude/skills` pointing out of
+the repo the loop deleted a directory outside the root and copied canonical into the hole. The test
+counts a **move** as destructive too — ADR 0010's original finding was a `mv`, and a scan watching
+only `rm` would have missed the case the rule was written about.
+
+A tool whose deletions cannot take a caller-supplied path opts out in its own header:
+
+```sh
+# cortex:no-root-guard — <why no path here needs resolving>
+```
+
+The reason is the point, and the test requires one. Four scripts carry it today and each argues a
+different case (the lib defines the guard; `cortex.sh` deletes its own `mktemp -d`; scan-projects
+deletes `$VAULT/projects/$slug.md` where `slugify()` cannot emit a `/`; vault-extract walks two
+fixed in-file lists). That last claim used to live in a plan document from 2026-08-18, where no
+reader of the script would ever find it. A marker on a file that has stopped deleting anything is a
+failure too — a blanket permission nobody re-reads, the same rule `dormant-exemptions.test.sh`
+applies to the secrets marker.
+
 ## Tests: behaviour, not syntax
 
 `bash tools/test/run.sh` (add `<filter>` for one file). **Add a case when you touch anything here.**
@@ -52,6 +73,18 @@ so no network.
 
 Four assertions in `_helpers.sh`, deliberately. A test framework that grows features is a dependency
 by another name; if a test wants a fifth helper, it is usually the test that wants simplifying.
+
+**A `*.test.sh` file is a fragment `run.sh` sources, not a script — and it refuses to run alone.**
+The runner exports `$WORK` and `$REPO_ROOT` and cds into a fresh temp dir. Standalone, both are
+empty: `cd "$WORK/proj"` becomes `cd ""`, which fails without stopping the script, so the `git
+init`, the `> README.md` and the `git add -A && git commit` after it run against the repository you
+are in. That is not a hypothetical — on 2026-09-05 `bash tools/test/cortex-view.test.sh`, typed in
+exactly the form the briefs above print, put two fixture commits on `master`, replaced `README.md`
+with `# readme` and rewrote the git identity, all while reporting nothing. So the gate is the first
+thing in `_helpers.sh`, every fragment sources it as its first line of code, and every `cd` carries
+`|| exit 1`. `fragment-guard.test.sh` runs every fragment the wrong way on purpose, in a throwaway
+git repo, and asserts the tree is untouched — plus that a fragment written tomorrow cannot skip the
+line, which under the runner would otherwise be invisible.
 
 **Every test touching the home directory must override the variable the platform actually reads.**
 `os.homedir()` answers `USERPROFILE` on Windows and `HOME` elsewhere, so a fixture that sets only

@@ -25,6 +25,16 @@ the repo by commit count, and — like every other part — **dependency-free**.
   and `assertAvailable()` derives the guard, so the two cannot disagree and a new tool cannot be
   added without saying where it runs. `mode.test.js` asserts the exact list for both modes **and**
   that a vault tool invoked in repo mode comes back refused with nothing written.
+- **A tool that returns someone else's text says so in its description.** `recall`,
+  `recall_memory`, `get_project_context`, `list_projects` and `catch_me_up` all hand the model text
+  written outside the conversation — a teammate's committed `.cortex/memory/`, a note in a shared
+  vault — and the result itself carries nothing marking it as data rather than instruction, which is
+  the standard prompt-injection path through a retrieval tool. The description is the one place the
+  model reliably reads, so `UNTRUSTED_NOTE` in `lib/tools.js` is stated **once** and interpolated,
+  and `returns: FOREIGN | OWN` is a field on the declaration next to `mode`. `assertWellFormed()`
+  runs at import and refuses a row that skips the question or claims `FOREIGN` without the sentence,
+  so the next tool cannot ship unmarked. Do not add it to `remember` or `capture`: they take input
+  and hand back a path, and a warning on every tool is a warning on none.
 - **`AI_OS_ROOT` unset is a hard exit**, not a default. Guessing a vault path would write someone's
   notes into the wrong place. `lib/resolve.js` upholds this — it throws `NoRootError` rather than
   falling back, and the three-mode spec's fallback chain was rejected on exactly these grounds
@@ -53,6 +63,14 @@ the repo by commit count, and — like every other part — **dependency-free**.
   server is **declared** with `CORTEX_AUDIENCE=server`, because it leaves no filesystem trace and
   declaring beats detecting. `core/profile.js` answers a third question (home · work · lab) and
   reads only `CORTEX_PROFILE` — nothing here may move it.
+- **Every path that publishes must consult `policy.outwardSync` — including the CLI.** `lab` exists
+  to be permissive locally *because* it is sealed outward, so the seal is the load-bearing half;
+  `core/profile.js` calls a `lab` that still pushes "the leak with extra steps". For a while that is
+  what `initTeamBrain` was: `capture()` honoured the policy and the team-brain push did not, and
+  `ai-os.js` imported `core/profile.js` nowhere, so a misspelt `CORTEX_PROFILE` was a hard exit in
+  the server and a silent default in the CLI. Both adapters now resolve the profile. A new publish
+  path that does not is the same bug again — write locally, decline the push, and tell the caller
+  which, the way `capture()` does.
 - **`mcp/` never imports from `index/`.**
 
 ## Gotchas

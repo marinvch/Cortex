@@ -1,6 +1,6 @@
 # One live place for the homelab — plan
 
-**Date:** 2026-09-22 · **Status:** in progress. Steps 0–2 executed (2026-09-22/23); Step 3 next.
+**Date:** 2026-09-22 · **Status:** in progress. Steps 0–3 executed (2026-09-22/23); Step 4 next.
 **Rule for every step:** finding → proposal → risk → explicit "yes" before it runs.
 
 ## Goal
@@ -185,6 +185,19 @@ test to `homelab/tools/test/`: with `HOMELAB_RUNTIME=$tmp`, a run writes only un
 fingerprint files from a previous run are read back (the property, not the symptom). All of
 `homelab/tools/test/run.sh` must pass.
 **Risk:** low — a default-preserving change, tested before any cron line points at it.
+
+✅ **Done 2026-09-23.** `RUNTIME="${HOMELAB_RUNTIME:-$BASE}"` in `healthcheck.sh`, `notify.sh`,
+`dream-cron.sh` and `netscan.sh`; `heartbeat.sh` (state is a git ref) and `publish-metric.sh` (no state)
+need nothing. Found on the way: Tier 2's allowlist had only `Read($BASE/**)`, which covered its logs and
+state by accident — it now also gets `Read($RUNTIME/**)`. `tools/test/runtime-split.test.sh`: red
+before (13 failed), 17/17 after; suite 25 files, 331 passed. Every persistent state file the code
+reads exists under the same name in `~/claude-monitor/state` (checked).
+
+**Consequences for Step 5:** every cron line for these four scripts must carry the **same**
+`HOMELAB_RUNTIME` — `healthcheck.sh` and `dream-cron.sh` share `state/claude.lock`, and a mismatch
+lets two Claude sessions run at once. After the healthcheck switch, `acks.conf` and `config.env` are
+read from `homelab/monitor/`: an edit to the old copies in `~/claude-monitor` would silently stop
+counting. Rename those old copies (`*.moved-to-repo`) in the same step.
 
 ### Step 4 — merge to the live branch
 

@@ -17,10 +17,10 @@ Since v1.1.0 there is also an **optional** Node MCP server in `mcp/` that turns 
 `recall`/`capture` tools for MCP-speaking agents. It is strictly additive: everything below works
 without installing it, and nothing in the vault depends on it.
 
-Two systems share one folder:
-- a **personal brain** — who you are, what you're working on, your notes and decisions; and
-- a **codebase-brain installer** — drop an `AGENTS.md` (+ agent shims + dev-cycle skills) into any
-  repo so every AI tool understands that project the same way.
+Use it alone on your own repos, or on a team: the context layer is committed with the code, so
+every developer's agent reads the same map and `.cortex/memory/` carries what one person learned to
+the rest. An optional **personal vault** — notes, decisions, a daily log — is served by the same
+rituals, and lives in its own private repo, never in this one.
 
 > One rule: capture first, organize later. Nothing lives only in your head.
 
@@ -35,14 +35,16 @@ Cortex is a **context manager for new and legacy codebases**. Install it once, r
 /plugin install cortex
 ```
 
-Then, inside the repo you want it to understand:
+Then, inside the repo you want it to serve — a working project or an empty one:
 
 ```
-/cortex-install
+/cortex
 ```
 
 It indexes the codebase, writes **one findings report** — issues, gaps, recommendations, ranked —
-and then **stops and asks**. Nothing in your repo is modified until you pick what to act on.
+works out which parts of the development loop the repo is missing (a verification block in
+`CLAUDE.md`, a verifier subagent, `REVIEW.md`, hooks, an `intent/` home, evals, control bands), and
+then **stops and asks once**. Nothing in your repo is modified until you pick what to act on.
 Indexing and reporting are read-only by construction: a different skill applies changes.
 
 ### The order, and how to stop guessing at it
@@ -71,13 +73,14 @@ have to come back here to look up. The full sequence, in order:
 | # | Command | Does | Skip it when |
 |---|---|---|---|
 | 0 | `/migrate-engine` | harvest a retired `.ai-os/` engine's memory first | there is no `.ai-os/` |
-| 1 | `/cortex-install` | index → ranked findings report → you choose → scaffold | never — this is the entry point |
+| 1 | `/cortex` | index → findings → the loop → one confirmation → everything below, in one pass | never — this is the entry point |
 | 2 | `/cortex-view` | the repo as one offline HTML page: map, files, areas, gaps | you would rather read the report |
 | 3 | `/optimize-context` | slim the `AGENTS.md`/`CLAUDE.md`/`.cursorrules` that were already here | the repo had none |
 | 4 | `/cortex-scaffold` | write the context layer you picked | — |
 | 5 | `/cortex-brief <dir>` | a scoped `AGENTS.md` leaf per area that earns one | no area holds real invariants |
 | 6 | `/cortex-skills` | skills proposed from what the index detected | — |
 | 7 | `/cortex-enrich` | semantic summaries on top of the index (costs tokens) | you already know the repo |
+| — | `/cortex-install` | the read half of step 1 alone: index, report, offer the context layer | you want the whole pass |
 | 8 | `/dream` | end-of-day digest into the repo's committed `.cortex/memory/` | — |
 
 **Step 3 goes before step 4, not after.** `/cortex-scaffold` is brownfield-safe and will not
@@ -173,8 +176,8 @@ bash tools/cortex-vault-extract.sh --to ~/cortex-brain --apply  # copy it out
 
 **1. Get the vault**
 ```bash
-git clone https://github.com/marinvch/ai-os.git
-cd ai-os
+git clone https://github.com/marinvch/Cortex.git
+cd Cortex
 cp templates/home.md home.md          # your personal map (gitignored)
 bash tools/cortex-sync-skills.sh      # expose the rituals as /slash commands
 ```
@@ -277,13 +280,13 @@ or refreshes a skill that changed. `--check` reports the drift without writing.
 | Ritual | When | What it does |
 |---|---|---|
 | `/cortex-next` | whenever you are lost | Reads this repo off disk and names the **one** command to run now |
-| `/cortex-install` | per repo | Index a codebase, report findings, scaffold only what you pick |
+| `/cortex` | per repo — start here | Index, report, and set up the whole development loop in one pass, after one confirmation |
 | `/cortex-view` | after install | Render the index as one offline HTML page — map, files, areas, gaps |
 | `/onboard` | once | Interview you; fill `context/`, seed `home.md`, `connections.md` |
 | `/capture` | anytime | One-line drop to the inbox |
 | `/daily` | each morning | Today's note + priorities + due items |
 
-**That is 6 of 43.** The complete table — every ritual, when to run it, and the notes on which
+**That is 6 of 44.** The complete table — every ritual, when to run it, and the notes on which
 pairs are *not* interchangeable — lives in [`AGENTS.md`](AGENTS.md#the-rituals) and is the single
 source of truth. This README used to carry a second table of 20 rows that read as the list. Ten
 skills were missing from it and nothing caught that, because a partial copy and a complete one look
@@ -309,28 +312,29 @@ not deep folders — folders fight `[[wikilinks]]`. How the brain thinks:
 
 ## Privacy
 
-Personal/business content (`context/`, `inbox/`, `daily/`, `notes/`, `projects/`, `areas/`,
-`resources/`, `decisions/`, and all of `archives/`) is **gitignored** — it never
-leaves your machine. The committed files (this README, `AGENTS.md`, `references/`, `templates/`)
-are data-free, so the vault stays shareable/forkable.
+This repository is **data-free**: it holds the product and nothing else, because it is cloned,
+forked and read by strangers. A vault (`context/`, `inbox/`, `daily/`, `notes/`, `projects/`,
+`areas/`, `resources/`, `decisions/`, `archives/`) lives in **its own private repo** — move one out
+with `tools/cortex-vault-extract.sh` — and the paths stay gitignored here as a backstop, not as the
+boundary. **Archiving is not sanitizing.** The product's own retired pieces live in `docs/history/`.
 
-Archived personal content must land in a gitignored path — all of `archives/` is, except its
-`README.md`. **Archiving is not sanitizing.** The product's own retired pieces are not personal
-content and live in `docs/history/`.
+On a team, what is shared is the target repo's context layer — `AGENTS.md`, `.cortex/memory/` —
+committed with that code. `core/scrub.js` refuses any memory write carrying a credential.
 
-### The employer firewall
+### The vault firewall
 
-**One vault instance holds exactly one world.** A personal vault stores personal projects and
-knowledge only — never employer or client names, day-job tickets, colleagues, or internal
-architecture. Even role-level detail counts ("front-end at a telecom provider"): the aggregate is
-the leak, and gitignore is not a security boundary.
+**One vault holds exactly one world** — `home`, `work` or `lab`, set with `CORTEX_PROFILE`. A `home`
+vault stores personal projects and knowledge only — never employer or client names, day-job
+tickets, colleagues, or internal architecture. Even role-level detail counts ("front-end at a
+telecom provider"): the aggregate is the leak. A `work` vault is the same rule from the other side.
 
-Work knowledge belongs in a **separate vault instance on the work machine** (the two never sync),
-or in the **work repo's own `AGENTS.md`** via `/install-project`, which stays inside that repo.
-Every ritual enforces this: `/capture` and `/daily` refuse the write, `/audit` and `/cortex-audit`
-treat a breach as a critical finding, `/scan-projects` skips repos under a work directory.
+Work knowledge a team shares belongs in the **work repo's own context layer**, which stays inside that
+repo. Every ritual enforces this: `/capture` and `/daily` refuse the write, `/audit` and
+`/cortex-audit` treat a breach as a critical finding, `/scan-projects` skips repos under a work
+directory.
 
-Full rule: [`AGENTS.md`](AGENTS.md#the-employer-firewall-hard-rule--overrides-convenience).
+Full rule: [`templates/vault-AGENTS.md`](templates/vault-AGENTS.md) — the manual a vault carries as
+its own `AGENTS.md`.
 
 ## No noise = no drift
 
@@ -340,7 +344,7 @@ clean and there's no per-script drift. `/audit` flags anything noisy that creeps
 
 ## Tools (`tools/`)
 
-Nine scripts: six bash, three Node. Every one of them runs on a stock machine — no `npm install`,
+Every script here runs on a stock machine — no `npm install`,
 no lockfile, no runtime dependency at all ([ADR 0004](docs/adr/0004-no-runtime-dependencies.md)).
 That is the promise; "all bash" was the old shorthand for it, and it stopped being true the moment
 `core/` and `index/` shipped.
@@ -355,7 +359,12 @@ That is the promise; "all bash" was the old shorthand for it, and it stopped bei
 | `cortex-vault-extract.sh` | Lift the personal-vault half out into its own repo |
 | `_cortex-lib.sh` | Shared `knowledge_files()` (reads `.cortexignore`) |
 | `cortex-capability.mjs` | What each ritual needs from the setup running it |
+| `cortex-frontmatter.mjs` | Is every ritual's frontmatter readable by a router; `--check` fails on the first bad line, strictly |
 | `cortex-version.mjs` | `--set X.Y.Z` — stamp the version at all seven sites, refuse without a changelog entry |
+| `cortex-preflight.mjs` | Root, profile and index freshness — what every ritual asks before it writes |
+| `cortex-plugin-check.mjs` | Which Cortex this session is actually running, and whether it is the one you edited |
+| `cortex-skill-graph.mjs` | Which ritual reaches which; `--check` fails on one stranded in both directions |
+| `cortex-skill-usage.mjs` | Which rituals your sessions have actually reached |
 
 Node also runs the codebase half (`core/`, `index/`), the optional MCP brain (`mcp/`), and two
 Claude Code hooks in `.claude/hooks/`. The original Node installer is retired at

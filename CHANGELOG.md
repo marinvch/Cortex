@@ -3,6 +3,94 @@
 All notable changes to Cortex. Format based on [Keep a Changelog](https://keepachangelog.com);
 this project now versions independently of any package manager (see `VERSION`).
 
+## [Unreleased]
+
+**One install: `/cortex`.** Working project or brand new, a repo now goes from nothing to served in
+one command and one confirmation. Before, "installed" meant a context layer and a menu of eleven
+more commands in no stated order; `/cortex-next` existed to paper over that. Now the install owns
+the *shape* a served repo ends up in — the artifact chain an AI-native team runs on, where an idea
+becomes `intent.md`, then `spec.md`, then `plan.md`, then a tested diff, then a reviewed PR, and a
+production breach writes the next `intent.md`.
+
+### Added
+
+- **`/cortex`** — the front door. Indexes, reports, reads what the loop is missing, merges that with
+  the findings worklist into one interview, plays everything back grouped by stage, and applies it in
+  one pass behind a single `[a]ll / [p]ick / [n]one`. Hands off to `/cortex-scaffold`,
+  `/cortex-brief`, `/cortex-skills` and `/setup-plugins` where they already own the writing.
+- **`index/lib/loop.mjs`** and **`index/cortex-loop.mjs`** — which of eight loop artifacts a repo has,
+  which it is missing, and which are blocked and on what. Deterministic, read-only, no clock.
+  Detects the repo's real build/test/lint commands from `package.json` scripts and Makefile targets,
+  and reports none rather than guess.
+- **`templates/loop/`** — the verification block for `CLAUDE.md`, a report-only verifier subagent,
+  `REVIEW.md`, build-time hooks with a protected-paths guard, the `intent/` home and its template,
+  an agent-eval workflow, and control bands.
+- `cortex-next` gains a **loop** step, and names `/cortex` as the entry point.
+- **`tools/cortex-frontmatter.mjs`** — a strict, dependency-free check of every `skills/*/SKILL.md`
+  frontmatter: flat `key: value`, `name` and `description` present and non-empty, no block-scalar
+  description (it parses to `|` and the skill is never suggested), no unquoted `": "` or `" #"`, no
+  value opening on `@`, a backtick or another YAML indicator. No warn mode. It is the one frontmatter
+  parser in `tools/` — `cortex-capability.mjs` imports it, and `core/test/plugin.test.js` runs it in
+  place of its own looser regex. `tools/test/skill-frontmatter.test.sh` pins each rule on a fixture.
+  (#406)
+- **`.cortex/local-paths`** — an install can exempt a folder that is local by design (a machine's
+  own cron and watchdog scripts) from the absolute-path privacy check without editing the test. One
+  literal repo-relative path per line; each applied exemption is printed on every run. A line naming
+  the whole repo, climbing out of it, using a glob or pathspec magic, or covering no tracked file
+  fails the suite. The file is caught by the `.cortex/` ignore rule, so upstream cannot ship one on a
+  plain `git add -A`; a clone commits its own with `git add -f`. Absent — as upstream — the check is
+  unchanged. (#419)
+
+### Changed
+
+- **"Finished" now means the chain is closed**, not that a context layer exists. A repo with
+  `AGENTS.md` and no `REVIEW.md` or `intent/` is reported mid-sequence. Blocked artifacts — evals
+  without CI, bands without a review gate — never hold completion open.
+- `/cortex-install` is documented as the read half of `/cortex`, and still works alone.
+- **The root `AGENTS.md` describes Cortex as a project**, used solo and by teams, not as a personal
+  vault. It opened as "Cortex Vault — Operating Manual" and declared "this instance is `home`", so
+  an agent working on the product was told to refuse the very work context teams install it for.
+  The vault's manual — privacy, the `home`/`work`/`lab` firewall, the folder map — moved to
+  `templates/vault-AGENTS.md`, and a vault carries a copy as its own `AGENTS.md`: `/onboard` and
+  `cortex-vault-extract.sh` write it when it is missing and never over an existing one.
+
+### Fixed
+
+- **Four ritual descriptions were not valid YAML.** `/cortex`, `/cortex-review`, `/install-project`
+  and `/optimize-context` each carried an unquoted `": "` in `description:`, which a strict YAML
+  parser rejects as a second mapping. Reworded, not quoted, so the one-line readers in `tools/` and
+  the shell tests still see the text they always did. Found by the new frontmatter check. (#406)
+- **The ADR template prescribed a title style no ADR uses** ("Use X for Y"). It now describes the
+  practice — a short claim that states the decision, not the topic — with three real examples.
+  Both copies: `docs/adr/TEMPLATE.md` and `templates/adr.md`, which is what `/cortex-scaffold` stamps
+  into a target repo. Existing ADRs keep their names; their inbound links are the asset. (#404)
+- **A declaration file is now an import target.** JS/TS resolution never tried `.d.ts` or
+  `/index.d.ts`, so a shared-types module written as declaration files could only be reached by a
+  specifier spelling the whole extension. On `shadcn-ui/taxonomy`, eleven `import … from "types"`
+  hit nothing and `types/index.d.ts` carried no inbound edge; now it carries eleven. `.d.ts` is tried
+  after every implementation extension, so `x.ts` still wins over `x.d.ts`. (#411)
+- **Rust: a file that is its own crate root now reaches the path-shortening loop.** Anything
+  directly in `tests/`, `benches/`, `examples/` or `src/bin/` sits under no `lib.rs`/`main.rs`, so
+  `use crate::hay::SHERLOCK` in ripgrep's `tests/regression.rs` tried `tests/hay/SHERLOCK.rs` and
+  stopped. Such a file is now rooted at its own directory — only when no crate root contains it.
+  Edges: ripgrep 119 → 122, tokio 1151 → 1154, none lost. (#412)
+- **`/catch-me-up` and `/setup-plugins` failed on their first command on a plugin install.** Both
+  told the agent to run `node <vault>/mcp/ai-os.js`, and a plugin install has no vault checkout —
+  and even pointed at the plugin, `catch-up` demanded `AI_OS_ROOT` and exited 1. Both now run
+  `node "${CLAUDE_PLUGIN_ROOT}/mcp/ai-os.js"`, and `catch-up` with no root reads the repo it is run
+  in — its committed `.cortex/memory/` since `--since` and its git log — naming the vault half it
+  skipped. With `AI_OS_ROOT` at a vault it adds that vault's notes and team-brain commits; at a
+  repo's `.cortex/` it reads that repo. It writes nothing, and a misspelt `CORTEX_PROFILE` still
+  fails at entry. `mcp/test/rituals-on-a-plugin-install.test.js` runs each command as its SKILL.md
+  prints it, from a copy laid out like the plugin cache.
+
+### Found by running it, not by writing it
+
+Validated on `got`, `fzf` and `flask`, then mutation-tested — nine guards, nine failing tests. The
+first real runs found four defects no fixture had: a missing index read as "greenfield, no code yet"
+over hundreds of files; `null` printed inside an evidence sentence; a blocked row naming the one
+prerequisite that was already met; and `flask`'s stack attributed to a nested example's manifest.
+
 ## [2.38.0] — 2026-09-13
 
 The previous two releases were found by *using* Cortex. This one was found by reading someone

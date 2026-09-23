@@ -14,8 +14,51 @@ Turns a repository into a structural map, then into one ranked report. `lib/` ho
   runs agree exactly.
 - **`index/` never imports from `mcp/`.** Shared code goes in `core/`. Enforced by
   `core/test/architecture.test.js`.
+- **Every CLI here opens through `lib/open.mjs`, and declares its flags rather than testing for
+  them.** The declaration *is* the allowlist: an unregistered or misspelled flag is refused with a
+  message naming it, never reinterpreted as a path. Do not write a ninth `parseArgs` — there were
+  seven, and each one was a different subset of the same bugs. `cortex-enrich` found that
+  `!a.startsWith("--")` reads `-v` as a repo ROOT and writes into a directory invented from a
+  mangled flag; it fixed its own copy and left the bug live in the rest. The undashed shape was
+  live everywhere until the front door: `cortex-index.mjs . --ouput x.json` matched no branch, so
+  the typo was dropped, `x.json` was ignored because the root was already set, and the index went
+  to the default path. A confident wrong destination with no error.
+- **Whether a command refuses, degrades or builds when the index is unreadable is `spec.index` —
+  declared by the caller, executed by the front door.** Four CLIs used to hand the user a raw
+  `SyntaxError`, one rebuilt in silence and one degraded to `null`: three answers to one question,
+  and none of them chosen. `readIndex` also checks `INDEX_VERSION`, which for one release was
+  written into every index and read by no consumer at all — so an index in an older format was read
+  confidently rather than refused.
 - **Enrichment is additive.** It attaches summaries to files and never edits `index.json`, adds
   files, or removes them.
+- **`enriched.json` has one reader — `readEnrichment` in `lib/enrich.mjs` — and it returns a state,
+  not a document.** `absent` · `unreadable` · `invalid` · `stale` · `ok`, and **`ok` is the only one
+  a caller may trust**. This is `spec.index`'s argument one layer up: `cortex-view` opened the file
+  inline and collapsed *never enriched*, *enriched and truncated* and *enriched against a tree that
+  has moved* into the same silent `null` — so on a 638-file repo it rendered **625 summaries about
+  the wrong commit and said nothing**, and told a user whose file was damaged to go re-run the model
+  pass. Absence stays free of charge: enrichment is optional by definition (`CONTEXT.md`), so
+  `absent` carries no note and nothing fails. Every other state carries one sentence naming the
+  file, the reason, and what to run — and **what to run is not the same for damage as for
+  staleness.** A damaged document points at `merge`, which rebuilds it from the batch results
+  already on disk for no model pass. A stale one must never point there: `mergeEnrichment` stamps
+  `indexCommit` and `coverage.indexed` from the index it is handed, so re-merging yesterday's
+  batches against today's index writes a document `isStale` calls **fresh**, laundering the exact
+  prose the viewer just declined — by following our own advice. Staleness costs a real enrichment
+  pass and the note says so. `enrich.test.mjs` asserts that per state, because the first draft of
+  this reader gave the stale advice and the whole suite stayed green — the note is the entire
+  deliverable of a state nothing else can observe, so it is the one thing that must be pinned.
+  **Staleness is answered at the read, through `stalenessReason`**, which is what `isStale` now asks
+  rather than a second copy of the same two comparisons.
+- **The viewer declines stale enrichment rather than marking it.** The policy is in
+  `cortex-view.mjs` with its argument: the page is self-contained and copies anywhere, so the reader
+  who acts on a summary is often not the person who saw the terminal; and staleness is a property of
+  the document while the damage is per-card, since a summary attaches wherever the path survived and
+  may describe a version of that file that did not. There is deliberately no flag to override it — a
+  flag here would be the decision not taken.
+- `findings.mjs` and `next.mjs` ask `has(ENRICHED_REL)` and that is correct — "was this step ever
+  run" is a question about a file existing, and `next.mjs` may only tick a step on the strength of
+  one. Do not route them through the content reader to make the caller count come out at one.
 - **Validate everything a model produced, but only drop what is actually wrong.** `enrich.mjs`
   assumes its input is wrong: a summary naming a file that is **not in the index** is dropped *and
   reported*, unknown roles cleared. A path that is real but arrives against a different batch
@@ -58,9 +101,38 @@ Turns a repository into a structural map, then into one ranked report. `lib/` ho
   can act on buries the one they can, and walking that tree to produce it costs more than the
   index. This half is why the `bin/` bug was expensive rather than merely wrong — the run printed
   a plausible number and nothing marked it incomplete.
+- **"Stale" has exactly one definition, and it is `indexFreshness` here.** mtime, tracked files
+  only, capped at five. `tools/cortex-preflight.mjs` — the definition every ritual is told to
+  consult — imports it rather than carrying its own; that is why `indexFreshness` accepts a
+  directory as well as a file. It briefly meant two things, which is worth remembering because
+  neither copy was wrong: preflight's was written when it was the only reachable definition, and the
+  CLIs grew one because they could not reach `tools/`. Two right answers to one question still
+  disagree the moment one of them changes. Do not add a second.
 - **Import resolution is regex-based**, so dynamic and computed imports are missed. That is a
   documented limit, not a bug — it is why the orphan finding says "worth checking", never "safe to
   delete".
+- **One slot per language, in `lib/resolvers.mjs`: `prepare(env) → ctx` and
+  `resolve(spec, from, ctx) → string[]`.** A language's own knowledge — that Go reads `go.mod`, that
+  `crate::` is relative to the crate a file belongs to, that a JS alias is consulted only after the
+  relative resolver fails — belongs in its adapter, not in `buildIndex`. `resolve` always returns an
+  array: Go alone resolves one specifier to many files, because it imports a package, and when that
+  asymmetry was the builder's problem it read as a six-deep ternary that had to know, per language,
+  what to precompute, in what order to pass it, and whether to wrap the answer. Adding a language
+  means adding a row to `ADAPTERS`.
+  **`prepare` is pure and reading is injected**, for the same reason `repo-text.mjs` injects it:
+  every derivation — crate roots, Java source roots, PSR-4 prefixes, the module path, the alias
+  tables — is then testable from a literal file list with no tree on disk, and *that* is where both
+  resolver bugs this repo has shipped actually lived.
+- **JS/TS tries `.d.ts` and `/index.d.ts` last**, after every implementation extension, so `x.ts`
+  beats `x.d.ts`. Without them `shadcn-ui/taxonomy`'s `types/index.d.ts` — imported eleven times as
+  `"types"` — had no inbound edge at all.
+- **Rust: a file no crate root contains is rooted at its own directory**, which is what a file in
+  `tests/`, `benches/`, `examples/` or `src/bin/` is — its own crate. Before, `crate::` paths from
+  those files never reached the shortening loop, so `use crate::hay::SHERLOCK` missed `tests/hay.rs`.
+  The fallback is reached **only** when `crateRoots.find` comes back empty; widening it for a file
+  under a real root would resolve `crate::` against the wrong crate, and a test holds a decoy file
+  for exactly that. Known limit: a nested helper (`tests/index/basic.rs` in ripgrep) roots at its own
+  directory rather than at the test crate's, so its `crate::util` finds nothing.
 - **"Unreferenced" means more than "unimported", and lives in `lib/orphans.mjs`.** A file whose
   path another file names literally — a CI workflow, a shell test, a README, an ADR — is referenced;
   that is how repo tooling is normally wired. Cortex reported the false positive about itself:
@@ -74,7 +146,7 @@ Turns a repository into a structural map, then into one ranked report. `lib/` ho
   `coverage.mjs` says.
 - **A path alias is read from the repo, never guessed.** `tsconfig.json` / `jsconfig.json` `paths`
   and `baseUrl` are declared, exactly like `go.mod`'s module path and `composer.json`'s PSR-4
-  prefixes, and `build.mjs` follows both links a config can carry: `extends` upward, because splitting
+  prefixes, and the JS adapter follows both links a config can carry: `extends` upward, because splitting
   options into a base config is the normal layout, and `references` sideways, because a solution-style
   repo puts every option somewhere the name `tsconfig.json` never reaches. A reference names a file
   or a directory; the table it yields is keyed at **that config's own directory**, since its `paths`
@@ -121,6 +193,20 @@ Turns a repository into a structural map, then into one ranked report. `lib/` ho
   about the repository, and a model re-deriving it each session hands the user a different answer
   every time. A step nothing on disk can settle is `optional`, which never becomes "next" and never
   blocks — never a silent tick.
+- **A cadence step answers two questions, and `done` is only the first.** `done` means *started* —
+  a file exists — and that is right for `enrich`, which is run once on an unfamiliar repo. It is
+  half an answer for `memory`, which is a **cadence**: a digest is meant to land at the end of a
+  working day, so a store last written weeks ago and one written this morning are not the same
+  state. They printed the same green tick and the same sentence — `4 digests in .cortex/memory/
+  (committed)` — which is the enrichment defect one layer down, three conditions arriving as one
+  value. The evidence therefore names the newest digest, and `readState` carries `memoryLatest` so
+  a caller reads the fact instead of re-deriving it from the listing.
+- **The currency is a date, never an age — `next.mjs` has no clock.** "27 days stale" cannot be
+  computed here: a duration needs `now`, and the same tree would answer differently tomorrow, which
+  is the determinism rule at the top of this file. `latestDigest` returns the date the filename
+  carries and stops. A caller that legitimately owns a clock may subtract; this module states the
+  fact, exactly as `readEnrichment` returns a state and lets `cortex-view` own the decline policy.
+  If you are about to add `daysSince` here, you are moving a policy into a reader.
 - **The viewer draws only what can have an edge.** `view.mjs` marks a node `inMap` for `code` and
   `script` alone. Docs and config stay in the Files tab: on this repo 171 of them are isolated
   nodes that pushed the 98 connected ones off screen. If you widen it, the legend swatch and the
@@ -137,13 +223,45 @@ Turns a repository into a structural map, then into one ranked report. `lib/` ho
 - A single file over the line budget is allowed through as its own batch; only *accumulation* is
   bounded.
 
+### The loop reader — `lib/loop.mjs`
+
+`/cortex`'s script, the way `findings.mjs` is `/cortex-install`'s. It answers "which artifacts of the
+SDLC loop does this repo have" from files on disk, with no model and no clock, and `next.mjs`
+borrows its three numbers rather than keeping a second list.
+
+- **An unbuilt index is an unanswered question, never an answer.** `greenfield` requires an index
+  that reports zero files; a missing index makes it `false`. The first run said "no code yet" over
+  this repository's several hundred files because `stats.files ?? 0` read absence as zero.
+- **Commands are detected, never assumed.** `detectCommands` reads `package.json` scripts and real
+  Makefile targets — not `.PHONY`, not assignments, not an empty script string — and Make wins where
+  both exist. A Python or Go repo with neither returns nulls on purpose: the ritual asks. Adding a
+  source means adding a detector that can be wrong in only one direction, toward "not found".
+- **Every `why` goes through `evidence()`, and every blocked row's `needs` through `unmet()`.** Both
+  rules were written after a real run: `null` printed inside a sentence, and a row claimed to need
+  the CI system that its own evidence said was present. `unmet` returns only prerequisites that
+  fail *now* — a static list is true of the row and false of the repo.
+- **Presence is a file fact, not a grade.** A hollow `REVIEW.md` is `present` and is never offered
+  for rewrite; an empty `intent/` is `missing`. Blocked rows never hold `complete` open — a repo
+  with no CI is finished without an eval suite.
+- **Rank is control flow and ranks are unique.** Re-ranking a row changes the interview's order.
+- Validated on `got` (npm), `fzf` (Make, Go) and `flask` (Python, nested example manifests), and
+  mutation-tested: nine guards broken one at a time, nine test failures. Do both again when a row
+  or a detector changes — fixtures here share the author's blind spots.
+
 ## Tests
 
 ```bash
 node --test index/test/*.test.mjs
 ```
 
-`lib/` is well covered. So is `cortex-memory.mjs`, whose whole surface is one write and one
+`lib/` is well covered, and since `lib/open.mjs` exists that now includes **argument handling**:
+`open.test.mjs` drives the unknown flag, the `-v`-shaped root, the corrupt index and the version
+mismatch from literals, with a fake io so a refusal is an observation rather than a dead test
+runner. It used to be reachable only by spawning a real process from a shell fragment, which is why
+seven copies of it went unexercised.
+
+`cortex-memory.mjs` is the one CLI here that does not come through the front door — it takes a
+subcommand and a `--root` that means `.cortex`, not a repo. Its whole surface is one write and one
 refusal — `index/test/cli.test.mjs` asserts the exit code and that the refusal never echoes the
 secret, and the judgement it forwards to lives in `core/scrub.js`. It is the only CLI here that
 needs nothing more.

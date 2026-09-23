@@ -133,8 +133,12 @@ export function extractImports(text, lang) {
   }
 }
 
-const JS_EXT = ["", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts"];
-const JS_INDEX = ["/index.ts", "/index.tsx", "/index.js", "/index.jsx", "/index.mjs"];
+// `.d.ts` comes LAST in both lists: a repo holding x.ts and x.d.ts means x.ts. Without it a shared
+// types module written as declaration files — taxonomy's types/index.d.ts, imported as "types" — was
+// reachable only by a specifier spelling the whole extension, which nobody writes, and read as an
+// orphan.
+const JS_EXT = ["", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts", ".d.ts"];
+const JS_INDEX = ["/index.ts", "/index.tsx", "/index.js", "/index.jsx", "/index.mjs", "/index.d.ts"];
 
 function normalize(parts) {
   const out = [];
@@ -149,6 +153,17 @@ function normalize(parts) {
 function joinRel(fromPath, spec) {
   const base = fromPath.split("/").slice(0, -1);
   return normalize([...base, ...spec.split("/")]).join("/");
+}
+
+/**
+ * Join a root-relative DIRECTORY with a relative specifier, staying root-relative. "" is the root.
+ *
+ * The tsconfig side needs this twice — once to follow an `extends`/`references` link to a sibling
+ * or parent config, and once to place a `paths` target under the config's own directory — and the
+ * two had grown separate copies of the same three lines, in two files.
+ */
+export function normalizeRel(dir, spec) {
+  return normalize([...String(dir).split("/"), ...String(spec).split("/")]).join("/");
 }
 
 /**
@@ -218,7 +233,7 @@ const byKeySpecificity = (a, b) => b.key.replace("*", "").length - a.key.replace
  */
 export function tsAliasTable(json, configDir = "") {
   const co = json?.compilerOptions ?? {};
-  const under = (p) => normalize([...configDir.split("/"), ...String(p).split("/")]).join("/");
+  const under = (p) => normalizeRel(configDir, p);
   const baseUrl = co.baseUrl ? under(co.baseUrl) : configDir;
   const entries = [];
   for (const [key, targets] of Object.entries(co.paths ?? {})) {
@@ -226,7 +241,7 @@ export function tsAliasTable(json, configDir = "") {
       const s = String(t);
       // A target starting with "./" or "../" is relative to the config; anything else hangs off
       // baseUrl. Both end up root-relative here, so the matcher never has to know which it was.
-      return s.startsWith(".") ? under(s) : normalize([...baseUrl.split("/"), ...s.split("/")]).join("/");
+      return s.startsWith(".") ? under(s) : normalizeRel(baseUrl, s);
     });
     entries.push({ key, targets: list, star: key.includes("*") });
   }
@@ -305,7 +320,7 @@ export function resolveTsAlias(spec, fileSet, table) {
   // `baseUrl` with no matching alias: TypeScript still resolves a bare specifier from it. Tried
   // last, so a real package is only shadowed when a file of that name genuinely exists in the repo.
   if (table.baseUrl !== undefined && !spec.startsWith(".")) {
-    const base = normalize([...table.baseUrl.split("/"), ...spec.split("/")]).join("/");
+    const base = normalizeRel(table.baseUrl, spec);
     return tryJsPath(base, fileSet);
   }
   return null;
@@ -534,11 +549,17 @@ export function resolveRustImport(spec, fromPath, fileSet, crateRoots = []) {
   const asMod = tryPath(modDir ? `${modDir}/${segs.join("/")}` : segs.join("/"));
   if (asMod) return asMod;
 
-  // `use crate::…` — from the root of the crate this file belongs to.
-  const root = crateRoots.find((r) => fromPath.startsWith(r + "/"));
-  if (root === undefined) return null;
+  // `use crate::…` — from the root of the crate this file belongs to. A file NO crate root contains
+  // is its own crate root — tests/, benches/, examples/, src/bin/ — and is rooted at its own
+  // directory. Only then: widening this for a file under a real root would resolve `crate::` to the
+  // wrong crate. Without it the shortening loop never ran for those files, so ripgrep's
+  // `use crate::hay::SHERLOCK` in tests/regression.rs tried tests/hay/SHERLOCK.rs and nothing else.
+  const root =
+    crateRoots.find((r) => fromPath.startsWith(r + "/")) ??
+    fromPath.slice(0, Math.max(0, fromPath.lastIndexOf("/")));
   for (let n = segs.length; n > 0; n--) {
-    const hit = tryPath(`${root}/${segs.slice(0, n).join("/")}`);
+    const rel = segs.slice(0, n).join("/");
+    const hit = tryPath(root ? `${root}/${rel}` : rel);
     if (hit) return hit;
   }
   return null;

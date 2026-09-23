@@ -1,89 +1,36 @@
-# Cortex Vault — Operating Manual
+# Cortex — Agent Brief
 
-The single source of truth for any AI agent working in this vault. Claude reads `CLAUDE.md`,
-Gemini reads `GEMINI.md` — both are shims importing this file. Other tools read it natively.
+The single source of truth for any AI agent working in **this repository**. Claude reads
+`CLAUDE.md`, Gemini reads `GEMINI.md` — both are shims importing this file. Other tools read it
+natively.
 
 ## What this is
 
-A **personal + business second brain**: a plain-markdown knowledge vault, Obsidian-style but
-app-optional. No build step, no engine — just files you own, readable by any editor and by AI.
-One folder holds two systems: a **knowledge layer** (capture → notes → maps) and an **operating
-layer** (who you are, what you can reach, the rituals that keep it alive). The Node MCP brain in
-`mcp/` adds live recall/capture and is **optional** — the vault works fully without it.
+**Cortex is a project: a context manager for new and legacy codebases**, shipped as a Claude plugin
+and as a clone-and-run repo. People point it at *their* codebases — personal repos, and team repos
+at work where several developers share one committed context layer (`AGENTS.md`, scoped briefs,
+`CONTEXT.md`, `docs/adr/`, `.cortex/memory/`). The rituals below are its interface; `core/`,
+`index/` and `mcp/` are its implementation.
 
-## The one rule (privacy)
+Treat this repository the way its users treat theirs — as source code with contributors, tests, CI
+and releases. It is not anybody's second brain.
 
-Personal and business-sensitive content lives in **gitignored** folders: `context/`, `inbox/`,
-`daily/`, `notes/`, `projects/`, `areas/`, `resources/`, `decisions/`, and all of
-`archives/`.
-Committed files (`README`, this manual, `references/`, `templates/`) stay **data-free** so the vault
-stays shareable/forkable. Never write personal facts into a committed file.
+## The one rule (data-free)
 
-Archived personal content must land in a gitignored path. All of `archives/` is ignored except its
-`README.md`, so anything moved there keeps the privacy it had. **Archiving is not sanitizing** —
-confirm with `git check-ignore -v <path>`.
+**This repository holds the product and nothing else.** No user's content lives here — committed
+or untracked — because the product is cloned, forked and read by strangers, and gitignore is not a
+security boundary. That covers personal notes, employer or client names, work tickets, colleague
+names, and any team's internal architecture. Examples in docs and fixtures stay generic.
 
-The product's own history is not personal content and lives in [`docs/history/`](docs/history/).
-It used to sit in `archives/` alongside your vault's, which is why that folder's ignore rules
-needed six lines and two negations to say which half was shareable.
+A **vault** — the optional personal second brain the capture rituals serve — lives in its own
+private repository and is reached through `AI_OS_ROOT`. Its operating manual, including the
+firewall that keeps a `home` vault and a `work` vault apart, is
+[`templates/vault-AGENTS.md`](templates/vault-AGENTS.md); a vault carries a copy as its own
+`AGENTS.md`. When a ritual says "the firewall", that file holds the rule and
+[ADR 0015](docs/adr/0015-a-profile-is-the-world-an-install-serves.md) the reasoning.
 
-## The employer firewall (hard rule — overrides convenience)
-
-**One vault instance holds exactly one world**, and the **profile** says which — `home`, `work` or
-`lab`, declared with `CORTEX_PROFILE` and defaulting to `home`. The rule below is what `home` means;
-`work` is the same rule read from the other side, and `lab` refuses nothing and therefore publishes
-nothing. `core/profile.js` owns it, `/cortex-profile` reports and sets it, and
-[ADR 0015](docs/adr/0015-a-profile-is-the-world-an-install-serves.md) records why it is declared
-rather than detected. The server's startup line prints it, so a mismatch is visible rather than
-inferred.
-
-This instance is `home` — the **personal machine**: personal projects, principles, and knowledge
-only.
-
-**Never write into this vault:** employer or client names · day-job projects, tickets, features, or
-bugs · work deadlines, sprints, or standups · colleague names · internal architecture, URLs,
-credentials, or code. This holds even for seemingly harmless role-level detail ("front-end at a
-telecom provider") — the aggregate is the leak, and gitignore is not a security boundary.
-
-**Where work knowledge belongs instead:** a separate vault instance on the work machine (the two
-never sync), or the work repo's own `AGENTS.md` via `/install-project`, which stays in that repo.
-
-**Enforcement — every ritual obeys this:**
-- `/onboard` — on a personal install, never ask for employer, client, or day-job detail.
-- `/capture`, `/daily` — day-job material: **refuse the write**, say where it belongs. Never
-  "sanitize and file anyway."
-- `/audit`, `/cortex-audit` — employer content is a **critical finding**, not a
-  style nit. Archive to a gitignored path and report it.
-- `/scan-projects` — personal repos only; never a repo under a work directory.
-
-Applied 2026-08-03: prior day-job content was stripped into
-`archives/work-content-removed-2026-08-03/` (gitignored, never committed).
-
-## How the vault is organized
-
-`home.md` is the entry point — a Map of Content linking out to everything that matters.
-
-| Path | Holds | Note |
-|---|---|---|
-| `inbox/` | raw capture | everything lands here first; empty it weekly |
-| `daily/` | one note per day | `YYYY-MM-DD.md`; log + journal |
-| `notes/` | the knowledge graph | permanent, atomic, wikilinked |
-| `projects/` | outcome + deadline | PARA |
-| `areas/` | ongoing responsibility, no end date | PARA |
-| `resources/` | topic reference material | PARA |
-| `context/` | who the user is | about-me, priorities, how-i-work, values, current-focus |
-| `connections.md` | every tool/data source the vault can reach | |
-| `decisions/log.md` | append-only "what I decided and why" | |
-| `references/` | the frameworks | [[operating-principles]], [[vault-architecture]], [[codebase-design]], [[context-engineering]], [[nested-briefs]], voice |
-| `templates/` | starters | copy to begin a new note |
-| `archives/` | old stuff from your vault | **move, never delete**; gitignored in full |
-
-## How this brain thinks
-
-Follow [[operating-principles]]: **Notice → Decide → Build.** Capture relentlessly so knowledge
-leaves the user's head. Before automating, eliminate the waste first, then default to the lowest
-autonomy that works. Build the boring, deterministic version and validate each step. The four
-layers you maintain are in [[vault-architecture]]: Capture, Knowledge, Context, Cadence.
+The product's own history lives in [`docs/history/`](docs/history/); `archives/` is kept only
+for a vault and is ignored in full here.
 
 ## Prompt Optimization Protocol
 
@@ -108,6 +55,7 @@ and needs no mirror at all.
 
 | Ritual | When | Does |
 |---|---|---|
+| `/cortex` | **per repo — start here** | the single install: index, report, and stamp the whole SDLC loop in one pass, after one confirmation |
 | `/onboard` | once | interview the user; fill `context/`, `home.md`, `connections.md` |
 | `/capture` | anytime | one-line drop to `inbox/` or today's daily note |
 | `/daily` | each day | open today's note; surface priorities + due items |
@@ -120,7 +68,7 @@ and needs no mirror at all.
 | `/resume` | starting on work already in flight | committed · uncommitted · diverged, then what is left — before touching anything |
 | `/ship` | work is finished | judge it against the repo's docs, one PR at a time, merge in an order that strands nothing |
 | `/plugin-sync` | a skill edit had no effect | make the Cortex this session runs the one you edited |
-| `/cortex-install` | per repo | index a codebase, report findings, scaffold only what the user picks |
+| `/cortex-install` | when you want the read half alone | index a codebase and report findings, scaffolding only what the user picks. `/cortex` runs this and keeps going |
 | `/cortex-view` | after install | render the index as one offline HTML page — map, files, areas, gaps |
 | `/cortex-scaffold` | on request | write the context layer — root `AGENTS.md`, shims, `CONTEXT.md`, `docs/adr/` |
 | `/cortex-enrich` | on request | add summaries/roles/tags on top of the index. Costs tokens; optional |
@@ -158,11 +106,19 @@ and whether anything is stranded. A ritual nothing points at is not broken, it i
 by a user who already knows it exists, which is the same failure as it not being there.
 
 **Picking the right ritual:**
-- **When you do not know which one, that is `/cortex-next`.** It reads the target repo's state off
-  disk and names the single next command. The table above is a menu and a menu is not an answer —
-  the ordering used to live nowhere, so a user who ran `/cortex-install` was handed eleven commands
-  sorted by nothing. `node index/cortex-view.mjs .` shows the same sequence as a **Next steps** tab
-  beside the repo's import graph.
+- **On a repo that has never seen Cortex, that is `/cortex`** — working project or brand new, the
+  same command. It indexes, reports, and stamps the whole artifact chain in one pass behind one
+  confirmation, handing off to `/cortex-scaffold`, `/cortex-brief` and `/cortex-skills` where those
+  already own the writing. The table above is a menu and a menu is not an answer; the front door
+  is. `index/lib/loop.mjs` decides what a repo is missing and `index/cortex-loop.mjs` prints it.
+- **When you are mid-sequence and lost, that is `/cortex-next`.** It reads state off disk and names
+  the single next command, which is the right question once `/cortex` has run and something was
+  deferred. `node index/cortex-view.mjs .` shows the same sequence as a **Next steps** tab beside
+  the repo's import graph.
+- **`/cortex` and `/cortex-install` are the whole pass and its read half.** Install indexes,
+  reports and offers; `/cortex` does that and then closes the artifact chain — `REVIEW.md`, the
+  verification block, the verifier subagent, `intent/`, the hooks, the evals, the bands. Reach for
+  install alone when you want to *look* at a repo without being walked to a served one.
 - `/diagnosing-bugs` and `/cortex-review` both read the context layer and are not interchangeable:
   review judges a **change** you already made, diagnosis hunts a **symptom** you cannot explain. The
   overlap is Phase 0, where diagnosis borrows the review evidence to rank its hypotheses.
@@ -172,11 +128,11 @@ by a user who already knows it exists, which is the same failure as it not being
   Harvest first, delete second — otherwise knowledge is lost across the breaking change.
 - `/analyze-spec` is the heavyweight path; `/plan-feature` (written by `/install-project`) stays the
   lightweight one for routine tickets.
-- `/scan-projects` and `/install-project` never let company code into this vault — that's the
-  firewall above, not a style preference.
+- `/scan-projects` and `/install-project` never let company code into a `home` vault — that's the
+  vault firewall in [`templates/vault-AGENTS.md`](templates/vault-AGENTS.md), not a style preference.
 - `/cortex-brief` nests one filename (`AGENTS.md`), never a sprawl of per-topic files. Split only
   where a real invariant or gotcha lives.
-- `/optimize-context` targets **other repos**; `/cortex-audit` targets this vault. It never deletes
+- `/optimize-context` targets **other repos**; `/cortex-audit` targets a vault. It never deletes
   prose on its own authority. `/writing-for-agents` is its other half — the discipline for **writing**
   an agent-facing document, reached before authoring a brief or a skill, not after an audit calls it
   bloated.
@@ -191,10 +147,10 @@ by a user who already knows it exists, which is the same failure as it not being
   reader of the codebase needs, `/catch-me-up` writes nothing and reads. Running `/handoff` alone on
   a day that taught you something loses the lesson.
 - `/domain-modeling` writes a `CONTEXT.md` **in the target repo** — that repo's glossary of terms.
-  It is *not* this vault's `context/` (who you are), and its ADRs are *not* `decisions/log.md`
+  It is *not* a vault's `context/` (who you are), and its ADRs are *not* `decisions/log.md`
   (your personal decisions). Same word, two different things; never merge them.
 - `/wizard` output handles credentials, so it lands in the target repo's `scripts/` or the
-  scratchpad — **never in this vault**, and never committed with values baked in.
+  scratchpad — **never in a vault or in this repo**, and never committed with values baked in.
 
 **Changing Cortex itself** — the contributor invariants (version stamping, the capability floor,
 the consent gate, the shell path guard, the two tests that matter) live in
@@ -248,8 +204,6 @@ Two subagents live in **`agents/`** — `cortex-auditor` (dispatched by `/cortex
 `cortex-role-reviewer` (dispatched by `/cortex-review`, once per angle: security, performance,
 accessibility, data-integrity, operability, dx). A role reviewer grounds itself in the target repo's
 index and must cite `path:line`; an ungrounded expert persona returns advice that is true everywhere
-and actionable nowhere, which costs a careful read and returns nothing.
-
-The `cortex-auditor` subagent lives in **`agents/`** at the repo root — where an installed plugin
-loads subagents from — and is invoked by `/cortex-audit`. `.claude/agents/` would work in this
-checkout and ship to nobody.
+and actionable nowhere, which costs a careful read and returns nothing. Both live in `agents/`
+because that is where an installed plugin loads subagents from; `.claude/agents/` would work in
+this checkout and ship to nobody.

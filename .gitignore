@@ -44,16 +44,19 @@ docs/prompts/*
 # Local /slash-command copies of the rituals; canonical skills live in skills/
 .claude/skills/
 
-# ── Legacy engine (retired, kept on disk; ignore its build output if run) ─
 node_modules/
-engine/node_modules/
-engine/coverage/
 
 # Generated views (contain personal note titles) — regenerate locally, never commit
 cortex.html
+# The retired generators in docs/history/retired-views/ still run and still write these at the
+# root. An audit called the three lines dead and removed them; they were not.
 brain.html
 navigator.html
 cortex-graph.html
+
+# A private team-brain clone (references/living-cortex.md). It must never be committed beside
+# public code — the doc said this was already ignored, and it was not.
+team/
 
 # Backups (auto-created; noise — never commit)
 *.bak
@@ -71,6 +74,9 @@ mcp/node_modules/
 .ua/
 
 # Cortex working artifacts in this repo (index/findings are generated; target repos commit .cortex/memory/)
+# This also covers .cortex/local-paths, on purpose: it is how an install exempts a local-only folder
+# from the absolute-path check (tools/test/no-private-names.test.sh), and upstream must never ship
+# one. A clone that wants its CI to see its declaration commits it with `git add -f`.
 .cortex/
 
 # A local, never-committed denylist of your own private project names, read by

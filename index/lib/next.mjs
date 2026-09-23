@@ -10,8 +10,26 @@
 
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { defaultIndexPath } from "./format.mjs";
 import { ENRICHED_REL } from "./enrich.mjs";
 import { AGENT_DOC_NAMES } from "./context-docs.mjs";
+import { loopPlan } from "./loop.mjs";
+
+// Three numbers about the artifact chain, borrowed rather than recomputed. `loop.mjs` owns which
+// artifacts a repo is missing and why; this file owns the order of the sequence. Two modules each
+// keeping their own list is how the same run prints two answers, so the sequence asks.
+//
+// `loopServed: null` is a third state and not a zero: it means the plan could not be read at all,
+// which the row renders as a description of the step rather than as a score of 0. A repo told it
+// has 0 of 0 loop artifacts has been given a number that looks like a measurement.
+function loopFacts(root, index) {
+  try {
+    const plan = loopPlan(root, index);
+    return { loopServed: plan.served, loopTotal: plan.total, loopComplete: plan.complete };
+  } catch {
+    return { loopServed: null, loopTotal: null, loopComplete: false };
+  }
+}
 
 // The list moved to context-docs.mjs. This file knew six names and findings.mjs knew two, and both
 // answers reached one user from one command — `cortex-findings` prints `nextLine()` as its footer.
@@ -31,6 +49,29 @@ function filesIn(root, rel, ext = ".md") {
   } catch {
     return [];
   }
+}
+
+// The newest digest in .cortex/memory/, as the date its filename carries, or null for a memory
+// nobody has started. One file per day is the store's whole shape (ADR 0002), so the name IS the
+// date and reading it costs no clock.
+//
+// A maximum rather than the last element. Note honestly what that buys: `filesIn` sorts and ISO
+// dates sort lexically, so today `at(-1)` returns the same value for every input that can reach
+// here — the two are indistinguishable from outside this module and no test can tell them apart.
+// The maximum is kept because it survives `filesIn` ever returning unsorted, not because anything
+// currently proves it. The filter is the half that does carry weight: a stray README.md sorts above
+// every real digest, and without it the evidence would name a file that is not a digest.
+//
+// It does NOT return an age. A duration needs `now`, and this module is deterministic by the same
+// rule as the index: same tree, same answer, tomorrow included. The sequence states the date and
+// the reader supplies today — the division `readEnrichment` already draws, where the reader owns
+// the fact and the caller owns the policy.
+function latestDigest(files) {
+  const dates = files
+    .map((f) => /^(\d{4}-\d{2}-\d{2})\.md$/.exec(f))
+    .filter(Boolean)
+    .map((m) => m[1]);
+  return dates.length ? dates.reduce((a, b) => (b > a ? b : a)) : null;
 }
 
 // Scoped briefs are <dir>/AGENTS.md anywhere but the root. Prefer the index over the filesystem so
@@ -95,8 +136,9 @@ function priorAgentDocs(root) {
  * step someone else is supposed to run.
  */
 export function readState(root, index = null, overrides = {}) {
-  const indexPath = join(root, ".cortex", "index", "index.json");
+  const indexPath = defaultIndexPath(root);
   const indexed = existsSync(indexPath);
+  const memory = filesIn(root, ".cortex/memory");
   return {
     root,
     legacyEngine: LEGACY_ENGINES.filter((d) => has(root, d)),
@@ -109,8 +151,10 @@ export function readState(root, index = null, overrides = {}) {
     adrs: filesIn(root, "docs/adr"),
     briefs: scopedBriefs(root, index),
     skills: repoSkills(root),
-    memory: filesIn(root, ".cortex/memory"),
+    memory,
+    memoryLatest: latestDigest(memory),
     priorDocs: priorAgentDocs(root),
+    ...loopFacts(root, index),
     ...overrides,
   };
 }
@@ -132,10 +176,16 @@ function steps(s) {
     });
   }
 
+  // Both name `/cortex`, not `/cortex-install`. The sequence below is what a user gets when they
+  // walk it a command at a time, and the whole point of the front door is that they do not have
+  // to: one run of `/cortex` satisfies index, findings, scaffold, brief and skills in one pass.
+  // Naming the sub-step here would send a user who asked "what now" back to the menu this file
+  // exists to replace. `/cortex-install` is still callable and still correct; it is just no longer
+  // the answer to "where do I start".
   rows.push({
     id: "index",
     title: "Index the codebase",
-    cmd: "/cortex-install",
+    cmd: "/cortex",
     done: s.indexed,
     why: s.indexed
       ? ".cortex/index/index.json is present"
@@ -145,7 +195,7 @@ function steps(s) {
   rows.push({
     id: "findings",
     title: "Read the ranked findings report",
-    cmd: "/cortex-install",
+    cmd: "/cortex",
     done: s.findings.length > 0,
     why: s.findings.length
       ? ".cortex/findings/" + s.findings[s.findings.length - 1]
@@ -209,6 +259,22 @@ function steps(s) {
       : "proposed from what the index actually detected, not from a template",
   });
 
+  // The loop, as one row rather than eight. `loop.mjs` owns which artifacts a repo is missing and
+  // why; duplicating those rows here would give the user two lists that disagree the first time one
+  // of them changed. This row says only whether the chain is closed, and hands off for the detail.
+  rows.push({
+    id: "loop",
+    title: "Close the artifact chain — intent → spec → plan → diff → PR → breach",
+    cmd: "/cortex",
+    done: s.loopComplete,
+    why:
+      s.loopServed === null
+        ? "the SDLC loop artifacts: REVIEW.md, the verification block, the verifier, intent/, hooks"
+        : s.loopComplete
+          ? `all ${s.loopTotal} loop artifacts that apply here are in place`
+          : `${s.loopServed} of ${s.loopTotal} in place — run \`cortex-loop.mjs .\` for which and why`,
+  });
+
   rows.push({
     id: "enrich",
     title: "Add semantic summaries on top of the index",
@@ -226,8 +292,12 @@ function steps(s) {
     cmd: "/dream",
     done: s.memory.length > 0,
     optional: true,
+    // `done` stays a file fact — "was this ever started" is settled by a file existing, which is
+    // this module's rule. Currency is the other question and it belongs in the evidence: a memory
+    // last written weeks ago and one written this morning printed the same sentence, so the one
+    // number a reader needed was the one number missing.
     why: s.memory.length
-      ? plural(s.memory.length, "digest") + " in .cortex/memory/ (committed)"
+      ? plural(s.memory.length, "digest") + " in .cortex/memory/ (committed), newest " + s.memoryLatest
       : "end-of-day digest the whole team reads tomorrow",
   });
 

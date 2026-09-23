@@ -101,13 +101,14 @@ about itself, so nothing surfaces until a reader is misled.
 |---|---|
 | `cortex-version.mjs --check` | the seven version sites disagree. Never hand-edit one; `--set` writes them all |
 | `cortex-capability.mjs` | a ritual declares no capability floor |
+| `cortex-frontmatter.mjs --check` | a ritual's frontmatter is not flat `key: value`, lacks `name`/`description`, or holds a value YAML would misread — a block-scalar description parses to `\|` and the skill is never suggested. Strict, with no warn mode. The one frontmatter parser here; `cortex-capability.mjs` imports it |
 | `cortex-skill-graph.mjs --check` | a ritual has no edges at all, in either direction, and declares no `reached-by:` |
 | `cortex-skill-usage.mjs --unused` | (reports, does not fail) which skills the session record shows nobody ever reached |
 | `cortex-plugin-check.mjs --check` | the running plugin is behind the repo, so a correct fix looks broken |
 | `cortex-sync-skills.sh --check` | the gitignored `.claude/skills/` mirror has drifted from `skills/` |
 
 **The graph check cannot see a front door.** It fails only on `out.length === 0 && in.length === 0`
-(`cortex-skill-graph.mjs:106`), so a ritual keeps passing however thoroughly its *inbound* edges are
+(`cortex-skill-graph.mjs:110`), so a ritual keeps passing however thoroughly its *inbound* edges are
 stripped — one outbound edge is enough. Keep that `&&`: a router like `/cortex-next` is nearly all
 outbound and a shared discipline like `/writing-for-agents` nearly all inbound, so failing on a low
 inbound count would force exactly the decorative "see also" edges that make a graph look healthier

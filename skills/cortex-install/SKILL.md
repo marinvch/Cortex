@@ -1,12 +1,17 @@
 ---
 name: cortex-install
-description: Install Cortex into a codebase — index it, report what it finds, and let the user choose what to act on. Use when someone says "install cortex here", "set up cortex on this repo", "give this codebase a context layer", when opening an unfamiliar repo that needs understanding before work starts, or when a repo has no AGENTS.md and an agent is about to re-derive its architecture from scratch. Works on greenfield and legacy repos. Asks before writing anything, and never touches source code.
+description: The read-only half of /cortex — index a codebase, report what it finds, and offer the context layer alone, without setting up the rest of the loop. Use when someone wants to look before committing to anything — "just index this", "report on this repo", "what shape is this codebase in", "show me the findings" — or when opening an unfamiliar repo that needs understanding before work starts. To set a repo up, that is /cortex. Asks before writing anything, and never touches source code.
 capability: mechanical
 ---
 
 # /cortex-install — give a codebase a context layer
 
-The entry point. Runs in a **target repo**, never in the Cortex repo itself.
+The read half of `/cortex`. Runs in a **target repo**, never in the Cortex repo itself.
+
+**If the user wants the repo set up, not just looked at, run `/cortex` instead.** It does everything
+below and then keeps going: it stamps the SDLC loop — `REVIEW.md`, the verification block, the
+verifier subagent, `intent/`, hooks, evals, control bands — behind the same single confirmation.
+This skill stays for the narrower job of indexing, reporting and offering the context layer alone.
 
 > **The rule that governs this whole skill:** steps 1–5 read, report and *ask*. They do not modify
 > one line of the repository. Writing happens in step 6, only for the items the user confirmed. If

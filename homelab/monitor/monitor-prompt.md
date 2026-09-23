@@ -7,7 +7,8 @@
 
 Raspberry Pi 4, 8 GB RAM, Debian 12, **пасивно охлаждане** (без вентилатор).
 ОС, Docker root, swap и логовете са на **SD карта**. Данните са на **mdadm RAID1**
-от 2 USB HDD-та на `/mnt/RAID_Storage`. Мрежата е **само WiFi**, няма Ethernet.
+от 2 USB HDD-та на `/mnt/RAID_Storage`. Мрежата е **кабелна** (eth0, 192.168.1.10);
+WiFi (wlan0) вече не съществува на тази машина.
 ~25 Docker контейнера: jellyfin, sonarr, radarr, bazarr, prowlarr, jellyseerr,
 qbittorrent, immich (server/ML/postgres/redis), nextcloud (apache/mariadb/redis),
 homeassistant, mosquitto, adguardhome, vaultwarden, uptime-kuma, homarr, watchtower.

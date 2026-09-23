@@ -1,6 +1,6 @@
 # One live place for the homelab — plan
 
-**Date:** 2026-09-22 · **Status:** in progress. Steps 0–3 executed (2026-09-22/23); Step 4 next.
+**Date:** 2026-09-22 · **Status:** in progress. Steps 0–4 executed (2026-09-22/23); Step 5 in progress (job 1 switched).
 **Rule for every step:** finding → proposal → risk → explicit "yes" before it runs.
 
 ## Goal
@@ -206,6 +206,13 @@ to `offsite`. Run the Cortex checks from the `cortex-sync` skill plus `homelab/t
 the `refs/backup/brain` grep.
 **Risk:** low — still nothing executes from `homelab/`.
 
+✅ **Done 2026-09-23 05:22** — PR #3, merge `77f6f92`; `~/ai-os` fast-forwarded, `team/` intact,
+`refs/backup/brain` at line 166, homelab suite 25 files · 331 passed. **Found:** the Cortex check
+*"no tracked file hardcodes an absolute path"* fails on `homelab/` (43 lines, all inside it; it had
+already failed on the plan file alone after PR #2, hidden by cancelling CI). Local exclusion
+`':!homelab'` in `tools/test/no-private-names.test.sh` plus upstream issue marinvch/Cortex#419 for a
+supported mechanism; Cortex shell suite 575 passed · 0 failed. Drop the exclusion when #419 ships.
+
 ### Step 5 — switch cron, one job at a time
 
 Per job: run the new path by hand as the cron user with the same env → compare its log and output with
@@ -222,6 +229,16 @@ journal → only then the next job. The old file stays in place as the fallback.
 | 6 | dream-cron (casaos) | `HOMELAB_RUNTIME=… …/homelab/monitor/dream-cron.sh` | switch in the evening, check the next 06:20 run |
 | 7 | **heartbeat** (casaos) | `…/homelab/monitor/heartbeat.sh` | `git ls-remote offsite refs/heartbeat/pi4` advances; next dead-man run stays green |
 | 8 | homelab-drift (root) | rewritten: compares live crontabs to `homelab/cron/*.crontab` and reports uncommitted changes under `homelab/` — the copy comparison is obsolete | next 05:17 run |
+
+**Progress:** job 1 (qbit-watchdog) switched 2026-09-23 05:26 after a manual run matched the cron
+runs (`action=none`, same log format, rc 0).
+
+**Found at job 1 — switching the cron line is not the whole move:** scripts name their *sibling code*
+by absolute path into `~`, e.g. `qbit-watchdog.sh:16 DECIDE=/home/casaos/qbit-watchdog-decide.py`.
+After the switch the shell half runs from the repo, the Python half still from `~/` (identical today,
+so behaviour is unchanged — but an edit to the repo copy of the `.py` would not take effect). Before
+Step 7 retires the loose files: grep every switched script for `/home/casaos/[^.]*\.(py|sh)` and
+point sibling code at `$(dirname "$0")`, keeping state/log/secret paths absolute.
 
 After the last switch, `homelab/cron/*.crontab` is updated to match reality and becomes the source
 of truth.

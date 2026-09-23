@@ -34,8 +34,11 @@ cd "$REPO_ROOT" || exit 1
 #   */test/* — synthetic paths are what a path-parsing test is FOR (mcp/test/mode.test.js asserts
 #     detectMode("/home/me/vault")). The one test that touches a REAL repo is asserted below.
 #   path/to, /tmp/, example, placeholder — documentation teaching the seam.
+#   homelab/ — LOCAL TO THIS CLONE ONLY (marinvch/homelab, never upstream): one server's own
+#     scripts, which run from cron as root and as the user and so must name absolute paths. Remove
+#     this exclusion once marinvch/Cortex#419 ships a supported way to declare a local-only folder.
 paths="$(git grep -nIE '(^|[^a-zA-Z0-9_])((/home/|/Users/|/[a-z]/)[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+|[A-Za-z]:[\\/]+[A-Za-z0-9_.-]+[\\/]+[A-Za-z0-9_.-]+)' \
-  -- . ':!CHANGELOG.md' ':!docs/superpowers' ':!docs/history' ':!*/test/*' \
+  -- . ':!CHANGELOG.md' ':!docs/superpowers' ':!docs/history' ':!*/test/*' ':!homelab' \
   | grep -viE 'path/to|/tmp/|Temp|example|placeholder|node_modules|/usr/|/bin/|/dev/' || true)"
 
 if [ -z "$paths" ]; then

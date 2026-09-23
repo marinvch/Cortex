@@ -31,3 +31,7 @@ monitor/logs/
 # Генерира се при всяко пускане на тестовете; тракнат .pyc прави всеки diff шумен.
 __pycache__/
 *.pyc
+
+# Cortex — generated, safe to delete. .cortex/memory/ is committed on purpose.
+.cortex/findings/
+.cortex/view/

@@ -1,9 +1,16 @@
 # homelab — оперативният код на Pi 4 / CasaOS сървъра
 
-Това репо е **източникът на истината** за скриптовете, cron таблиците и системната
-конфигурация на една конкретна машина. Живите копия стоят на местата си
-(`/home/casaos/*.sh`, `~/claude-monitor/`, `/etc/...`); репото ги пази, версионира и
-изнася офсайт. Разминаването между двете се лови всяка сутрин — виж „Проверка за дрейф".
+Тази папка е **източникът на истината** за скриптовете, cron таблиците и системната
+конфигурация на една конкретна машина. Тя е `homelab/` в Pi-клонинга на Cortex
+(`~/ai-os`, GitHub `marinvch/homelab`, клон `feat/homelab-digest`) — внесена на
+2026-09-23 заедно с историята на стария `~/homelab`, който вече **не е** източник.
+Upstream Cortex никога не пипа `homelab/`, затова ъпгрейдите се сливат чисто.
+
+**Преходно състояние:** докато cron не е превключен (стъпка 5 в
+[`plans/2026-09-22-single-live-place.md`](plans/2026-09-22-single-live-place.md)), кодът
+още се изпълнява от старите места (`/home/casaos/*.sh`, `~/claude-monitor/`,
+`~/.cortex/`). Промяна тук **не стига** до машината, докато не се копира там — или докато
+cron редът не сочи насам. Разминаването се лови всяка сутрин — виж „Проверка за дрейф".
 
 ## Правила, които важат преди всяка команда
 
@@ -16,6 +23,9 @@
    Находка → предложение → риск → изчакай „да".
 5. **Не пипай изолацията в `cortex-cron.sh`** — той завършва с commit+push, който е
    единственият автоматичен бекъп на знанието.
+6. **Никога `git clean`, `git reset --hard` или `git stash -u` в `~/ai-os`.** `team/` там е
+   неследено вложено репо — живият мозък — и тези команди го унищожават безвъзвратно.
+   Промени се правят в worktree или на клон и се сливат нормално.
 
 ## Езикът на репото
 
@@ -28,9 +38,10 @@ downloads термина изглеждат синоними, а искат пр
 
 | папка | какво | живото копие |
 |---|---|---|
-| `scripts/` | watchdog-и и помощни скриптове (разположени по машината) → `scripts/AGENTS.md` | `/home/casaos/*.sh`, `*.py` |
+| `scripts/` | watchdog-и и помощни скриптове (разположени по машината) → `scripts/AGENTS.md` | `/home/casaos/*.sh`, `*.py`; `mqtt-host-stats.sh` → `~/.cortex/` (ключовете му остават там) |
 | `tools/` | инструменти на самото репо (не се разполагат) | — |
-| `monitor/` | двустепенният health check | `~/claude-monitor/` |
+| `monitor/` | двустепенният health check, `notify.sh`, `publish-metric.sh`, `lib-disk-trend.sh` | `~/claude-monitor/` |
+| `plans/` | плановете за промени по тази папка | — |
 | `cron/` | таблиците на `casaos` и `root` | `crontab -l`, `sudo crontab -l` |
 | `system/` | modprobe, udev, systemd drop-ins, cmdline, fstab | `/etc/...`, `/boot/firmware/` |
 
@@ -67,10 +78,15 @@ BAZARR_API_KEY=…    SONARR_API_KEY=…    RADARR_API_KEY=…
 5,15,…,55  container-watchdog.sh  (root)
 7,22,37,52 healthcheck.sh
 9,24,39,54 heartbeat.sh
-3:30       restic backup
-6:00       cortex ritual (daily)  ← дрейф проверката се вози тук
+3:30       backup.sh              (root; restic е счупен от 2026-07-31)
+5:17       homelab-drift.sh       (root; от 2026-09-12 — 15 се засича с container-watchdog)
+6:00       cortex ritual (daily)
 6:10 пон.  cortex ritual (weekly) ← индекс + findings се возят тук
+6:20       dream-cron.sh
 ```
+
+Между 05:55 и 06:35 не се работи в `~/ai-os` — ритуалът не бива да завари наполовина
+променено дърво.
 
 **Нови cron редове не се добавят.** Всяка нова периодична работа се закача към
 съществуващ слот.
@@ -78,7 +94,7 @@ BAZARR_API_KEY=…    SONARR_API_KEY=…    RADARR_API_KEY=…
 ## Тестове
 
 ```bash
-bash tools/test/run.sh
+bash homelab/tools/test/run.sh      # от корена на ~/ai-os
 ```
 
 Всичко живее в `tools/test/` и **нищо не докосва живата машина** — без Docker, без мрежа,

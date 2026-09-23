@@ -159,7 +159,7 @@ log "РЕАЛНО на диска: $N_NEW нови, $N_CHG обновени"
 if [ "$N_NEW" -eq 0 ] && [ "$N_CHG" -eq 0 ] && echo "$OUT" | grep -qiE 'DREAM: *[1-9]|създадени|записах'; then
   log "ВНИМАНИЕ: отговорът твърди, че е писал, но НИТО ЕДИН файл не се е променил."
   log "          Почти сигурно правило за права. Виж бележката при ALLOW."
-  "$BASE/notify.sh" ISSUE_FOUND "dream: мълчалив провал — нищо не се записа в паметта" 2>/dev/null || true
+  "$BASE/notify.sh" ISSUE_FOUND "dream: мълчалив провал — нищо не се записа в паметта" dream 2>/dev/null || true
 fi
 
 log "готово"

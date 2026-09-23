@@ -9,7 +9,12 @@ set -u
 BASE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$BASE/config.env"
 
-LOGDIR="$BASE/logs"
+# Код и конфигурация живеят в BASE; състоянието и логовете — в RUNTIME. По
+# подразбиране са едно място (поведението отпреди 2026-09-23). Когато кодът се
+# вика от репото, cron подава HOMELAB_RUNTIME=~/claude-monitor, иначе скриптът
+# тихо губи отпечатъците и debounce броячите си — виж tools/test/runtime-split.test.sh.
+RUNTIME="${HOMELAB_RUNTIME:-$BASE}"
+LOGDIR="$RUNTIME/logs"
 mkdir -p "$LOGDIR"
 LOG="$LOGDIR/notify-$(date +%F).log"
 log(){ echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> "$LOG"; }
@@ -80,9 +85,9 @@ FP_HASH="$(printf '%s' "$FINGERPRINT" | md5sum | cut -d' ' -f1)"
 # изведе пътя извън state/.
 CALLER_SAFE="$(printf '%s' "$CALLER" | tr -c 'A-Za-z0-9._-' '_')"
 if [ -n "$CALLER_SAFE" ]; then
-  FP_FILE="${NOTIFY_STATE_DIR:-$BASE/state}/notify-last-$CALLER_SAFE.fp"
+  FP_FILE="${NOTIFY_STATE_DIR:-$RUNTIME/state}/notify-last-$CALLER_SAFE.fp"
 else
-  FP_FILE="${NOTIFY_STATE_DIR:-$BASE/state}/notify-last.fp"
+  FP_FILE="${NOTIFY_STATE_DIR:-$RUNTIME/state}/notify-last.fp"
 fi
 REPEAT_H="${NOTIFY_REPEAT_HOURS:-0}"
 

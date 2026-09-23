@@ -12,7 +12,12 @@ BASE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck disable=SC1091
 . "$BASE/config.env"
 
-LOGDIR="$BASE/logs"; STATEDIR="$BASE/state"
+# Код и конфигурация живеят в BASE; състоянието и логовете — в RUNTIME. По
+# подразбиране са едно място (поведението отпреди 2026-09-23). Когато кодът се
+# вика от репото, cron подава HOMELAB_RUNTIME=~/claude-monitor, иначе скриптът
+# тихо губи отпечатъците и debounce броячите си — виж tools/test/runtime-split.test.sh.
+RUNTIME="${HOMELAB_RUNTIME:-$BASE}"
+LOGDIR="$RUNTIME/logs"; STATEDIR="$RUNTIME/state"
 LOG="$LOGDIR/netscan-$(date +%F).log"
 
 ts(){ date '+%Y-%m-%d %H:%M:%S'; }

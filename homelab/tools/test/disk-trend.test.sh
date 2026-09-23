@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# test-disk-trend.sh — tests for the disk trend projection.
-# Run: bash ~/claude-monitor/test-disk-trend.sh
+# disk-trend.test.sh — tests for the disk trend projection (monitor/lib-disk-trend.sh).
+# Run: bash homelab/tools/test/disk-trend.test.sh, or all tests via run.sh.
 #
 # cortex:no-root-guard — every deletion here is "$ROOT", a mktemp -d this script
 # created itself; no path comes from outside this file.
@@ -9,7 +9,7 @@
 # cron. Arithmetic that decides whether to wake a human is worth testing on its
 # own, with dates supplied rather than read from the clock.
 
-HERE="$(cd "$(dirname "$0")" && pwd)"
+HERE="$(cd "$(dirname "$0")/../../monitor" && pwd)"
 . "$HERE/lib-disk-trend.sh"
 
 ROOT="$(mktemp -d)"
@@ -88,5 +88,5 @@ printf 'not-a-date\tzz\n2026-08-30\t75\n2026-09-13\t84\n' > "$W"
 is "survives a malformed line" "$(disk_trend_days_left "$W" 84 90 7)" "9"
 
 echo
-echo "disk-trend: $PASS passed, $FAIL failed"
+echo "passed: $PASS  failed: $FAIL"   # the format run.sh counts
 [ "$FAIL" -eq 0 ]

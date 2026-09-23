@@ -1,6 +1,6 @@
 # One live place for the homelab — plan
 
-**Date:** 2026-09-22 · **Status:** proposed. Only Step 0 has been executed.
+**Date:** 2026-09-22 · **Status:** in progress. Steps 0–3 executed (2026-09-22/23); Step 4 next.
 **Rule for every step:** finding → proposal → risk → explicit "yes" before it runs.
 
 ## Goal
@@ -116,19 +116,25 @@ upstream manual, and a routing-table row sends work under `homelab/` to the brie
 `~/homelab` `main` (`fef9faf`, 28 commits on no remote) → `offsite/ops-backup-2026-09-22`. Verified:
 the remote ref equals the local SHA.
 
-### Step 1 — full backups (nothing changes)
+### Step 1 — full backups (nothing changes) ✅ done 2026-09-23 05:07
 
 ```bash
-D=$(date +%Y%m%d)
-git -C ~/ai-os bundle create ~/ai-os-backup-$D.bundle --all && git bundle verify ~/ai-os-backup-$D.bundle
+umask 077; D=$(date +%Y%m%d)            # the monitor tarball carries .cortex creds + rclone.conf
+git -C ~/ai-os bundle create ~/ai-os-backup-$D.bundle --all
+git -C ~/ai-os bundle verify ~/ai-os-backup-$D.bundle      # verify must run inside a repo
 tar czf ~/ai-os-team-backup-$D.tar.gz -C ~/ai-os team/
-tar czf ~/claude-monitor-backup-$D.tar.gz -C ~ claude-monitor .cortex \
-    container-watchdog.sh raid-watchdog.sh qbit-watchdog.sh *.py
+sudo tar czf ~/claude-monitor-backup-$D.tar.gz -C ~ claude-monitor .cortex \
+    container-watchdog.sh raid-watchdog.sh qbit-watchdog.sh *.py   # sudo: 4 root-owned 600 files in state/
+sudo chown casaos:casaos ~/claude-monitor-backup-$D.tar.gz
 git -C ~/homelab bundle create ~/homelab-backup-$D.bundle --all
+git -C ~/homelab bundle verify ~/homelab-backup-$D.bundle
+cp ~/homelab/.gitignore ~/homelab-gitignore-uncommitted-$D.txt  # a bundle carries commits only
 crontab -l > ~/crontab-casaos-$D.txt; sudo crontab -l > ~/crontab-root-$D.txt
 ```
 
-Includes `~/homelab/.gitignore`, which has an uncommitted edit.
+Result: 7 files `~/*-20260923.*`, all mode 600; both bundles verify `okay`. The originally proposed
+commands had two defects, fixed above: `git bundle verify` outside a repo fails, and a plain `tar`
+skipped `state/{rclone.conf,seerr-compose,flaresolverr-compose}*.bak*` (root, 600) with only a warning.
 **Risk:** none. **Rollback:** n/a.
 
 ### Step 2 — bring the scripts into `homelab/`, with their history
@@ -144,6 +150,24 @@ gets a diff reviewed before choosing; `notify.sh` needs the closest look (both s
 
 Add `homelab/AGENTS.md` (merge of `~/homelab/AGENTS.md` + `CONTEXT.md`) and a routing row in the root.
 **Risk:** none at runtime — nothing executes from `homelab/` yet. **Rollback:** delete the branch.
+
+✅ **Done 2026-09-23** on branch `homelab/import-2026-09-23`:
+- `git subtree add` refuses an existing prefix (`homelab/plans/` was already here), so the import is
+  the same merge done by hand: `merge -s ours --allow-unrelated-histories` + `read-tree --prefix=homelab/`.
+  The `git-subtree-*` trailers are in the commit, so `git subtree pull/split` still work. Tree hashes
+  of `monitor/`, `scripts/`, `tools/` equal `fef9faf`'s.
+- Differing files: only 6, all in `monitor/`. Everything in `scripts/`, `cmdline.txt` and `fstab` was
+  byte-identical to live. Live won for `acks.conf`, `dream-cron.sh`, `monitor-prompt.md`,
+  `notify.sh` (a strict superset — the repo side had nothing live lacked), `healthcheck.sh` (every
+  repo-only line is an older version of a fixed defect). `config.env` is the one real merge: live +
+  the repo's `NET_*` block + `CLAUDE_BIN="${CLAUDE_BIN:-…}"` (same default, needed by the netscan tests).
+- Added from live only: `lib-disk-trend.sh`, `publish-metric.sh`; `mqtt-host-stats.sh` →
+  `scripts/` (decision 4, creds stay in `~/.cortex`). The live `test-disk-trend.sh` became
+  `tools/test/disk-trend.test.sh` so `run.sh` counts it.
+- The existing `homelab/AGENTS.md` + `CONTEXT.md` were kept as they are (brief + glossary, the
+  Cortex pattern) instead of merged; the brief was updated for its new home. Root `AGENTS.md` got
+  one routing row.
+- Tests: `homelab/tools/test/run.sh` → 24 files, 314 passed, 0 failed (was 23/300 before; +14 disk-trend).
 
 ### Step 3 — split code from runtime (the change that makes moving safe)
 
@@ -161,6 +185,19 @@ test to `homelab/tools/test/`: with `HOMELAB_RUNTIME=$tmp`, a run writes only un
 fingerprint files from a previous run are read back (the property, not the symptom). All of
 `homelab/tools/test/run.sh` must pass.
 **Risk:** low — a default-preserving change, tested before any cron line points at it.
+
+✅ **Done 2026-09-23.** `RUNTIME="${HOMELAB_RUNTIME:-$BASE}"` in `healthcheck.sh`, `notify.sh`,
+`dream-cron.sh` and `netscan.sh`; `heartbeat.sh` (state is a git ref) and `publish-metric.sh` (no state)
+need nothing. Found on the way: Tier 2's allowlist had only `Read($BASE/**)`, which covered its logs and
+state by accident — it now also gets `Read($RUNTIME/**)`. `tools/test/runtime-split.test.sh`: red
+before (13 failed), 17/17 after; suite 25 files, 331 passed. Every persistent state file the code
+reads exists under the same name in `~/claude-monitor/state` (checked).
+
+**Consequences for Step 5:** every cron line for these four scripts must carry the **same**
+`HOMELAB_RUNTIME` — `healthcheck.sh` and `dream-cron.sh` share `state/claude.lock`, and a mismatch
+lets two Claude sessions run at once. After the healthcheck switch, `acks.conf` and `config.env` are
+read from `homelab/monitor/`: an edit to the old copies in `~/claude-monitor` would silently stop
+counting. Rename those old copies (`*.moved-to-repo`) in the same step.
 
 ### Step 4 — merge to the live branch
 
@@ -227,7 +264,7 @@ skills, and the user crontab (`cortex-cron.sh` ×2 plus Step 5's lines). Leave a
 1. Step 6: keep the branch name `feat/homelab-digest`, or rename it to `main`?
 2. Step 8: rename the folder at all?
 3. Netscan (Task 7): deploy it after the move, or leave it as code only?
-4. `mqtt-host-stats.sh` into `homelab/scripts/` (proposed), or leave it next to its creds?
+4. ~~`mqtt-host-stats.sh` into `homelab/scripts/`?~~ **Yes** (2026-09-23), creds stay in `~/.cortex/`.
 
 ## Done when
 

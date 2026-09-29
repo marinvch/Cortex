@@ -15,6 +15,7 @@ import {
   mergeAliasTables,
   resolveTsAlias,
 } from "../lib/imports.mjs";
+import { CODE_LANGUAGES } from "../lib/langs.mjs";
 
 test("extracts every JS/TS import form", () => {
   const src = `
@@ -171,14 +172,41 @@ test("goModulePath reads the module line, and tolerates its absence", () => {
 
 test("no language is claimed as resolved when it is not", () => {
   // The set is what lets every consumer say "I did not look" instead of "nothing depends on this".
-  // It is EMPTY now — JS/TS, Python, Go and Rust all resolve — and that is the point of asserting it
-  // rather than deleting it: a language listed here that actually resolves suppresses a real graph,
+  // JS/TS, Python, Go and Rust all resolve, and that is the point of asserting it rather than
+  // trusting it: a language listed here that actually resolves suppresses a real graph,
   // and one missing from here that does not resolve reports blindness as absence. Both are silent.
   for (const lang of ["javascript", "typescript", "python", "go", "rust"]) {
     assert.ok(!UNRESOLVED_LANGUAGES.has(lang), `${lang} has a resolver, so it must not be listed blind`);
   }
   // The mechanism still works for whatever comes next.
   assert.ok(UNRESOLVED_LANGUAGES instanceof Set);
+});
+
+test("a language with no import extractor is listed blind (#465)", () => {
+  // Kotlin has no case in extractImports, so no .kt file ever has an edge. Unlisted, every one of
+  // them read as unreferenced — 22 of 24 code files on spring-petclinic-kotlin.
+  assert.deepEqual(extractImports("import com.example.owner.Owner\n", "kotlin"), []);
+  assert.ok(UNRESOLVED_LANGUAGES.has("kotlin"));
+});
+
+test("every code language either has an import extractor or is listed blind", () => {
+  // Kotlin was not the only one: C#, Swift, Scala, Elixir, C and C++ were also counted as code with
+  // no extractor, so every file in them would have read as unreferenced. One import line each; a
+  // language added to CODE_LANGUAGES without a line here fails, so the next gap cannot slip in.
+  const sample = {
+    javascript: 'import a from "./a";\n', typescript: 'import a from "./a";\n',
+    vue: 'import a from "./a";\n', svelte: 'import a from "./a";\n',
+    python: "import os\n", go: 'import "fmt"\n', rust: "use crate::a;\n",
+    java: "import com.example.A;\n", php: "use App\\Models\\User;\n", ruby: 'require_relative "a"\n',
+    kotlin: "import com.example.A\n", csharp: "using System.Text;\n", swift: "import Foundation\n",
+    scala: "import scala.util.Try\n", elixir: "alias MyApp.Repo\n", c: '#include "a.h"\n',
+    cpp: '#include "a.hpp"\n',
+  };
+  for (const lang of CODE_LANGUAGES) {
+    assert.ok(lang in sample, `${lang} is code but has no sample import here — add one`);
+    const seen = extractImports(sample[lang], lang).length > 0;
+    assert.ok(seen || UNRESOLVED_LANGUAGES.has(lang), `${lang} has no import extractor and is not listed blind`);
+  }
 });
 
 test("mod resolves as a sibling from a crate root, and as a child from anywhere else", () => {
@@ -323,6 +351,75 @@ test("java: source roots are matched longest-first across modules", () => {
   ]);
   assert.equal(resolveJavaImport("com.x.Thing", files, ["b/src/test/java", "a/src/main/java"]), "b/src/test/java/com/x/Thing.java");
   assert.equal(resolveJavaImport("com.x.Thing", files, ["a/src/main/java"]), "a/src/main/java/com/x/Thing.java");
+});
+
+// Same-package references carry no import line, so they are read off the code itself and handed to
+// the resolver as `./Name` — "beside this file", the same marker Ruby's require_relative uses. Every
+// name is only a candidate: the resolver keeps it when `<dir>/Name.java` exists.
+const samePackage = (src) => extractImports(src, "java").filter((s) => s.startsWith("./")).map((s) => s.slice(2));
+
+test("java: every way code names a class beside it becomes a same-package candidate", () => {
+  const src = `
+    package com.x.orders;
+
+    @Audited
+    public class OrderService extends BaseService implements Priced {
+      private final OrderRepository repo = new OrderRepository();
+      private final List<OrderLine> lines = Mapper.toLines(repo);
+      @Override public Money total(Discount d) { return Rounding.HALF_UP.apply(d); }
+      Supplier<Invoice> make = Invoice::new;
+    }
+  `;
+  const got = samePackage(src);
+  for (const want of ["Audited", "BaseService", "Priced", "OrderRepository", "List", "OrderLine", "Mapper", "Money", "Discount", "Rounding", "Supplier", "Invoice"]) {
+    assert.ok(got.includes(want), `expected ${want} in ${JSON.stringify(got)}`);
+  }
+});
+
+test("java: comments and string literals never name a class", () => {
+  // A javadoc that says "see OrderRepository" is not a dependency, and neither is a log line. Each
+  // literal form Java has is here: line and block comments, strings with escaped quotes, char
+  // literals, and the """ text block, whose body may hold a bare " without ending it.
+  const src = [
+    "package com.x;",
+    "// Ghost1 in a line comment",
+    "/* Ghost2 in a block",
+    "   comment, Ghost3 */",
+    "/** @see Ghost4 */",
+    'class Real { String s = "Ghost5 \\" Ghost6"; char c = \'"\'; String t = """',
+    '   Ghost7 " still inside',
+    '   """; Used u; }',
+  ].join("\r\n");
+  const got = samePackage(src);
+  for (let n = 1; n <= 7; n++) assert.ok(!got.includes(`Ghost${n}`), `Ghost${n} leaked out of a literal: ${JSON.stringify(got)}`);
+  assert.ok(got.includes("Used"), "code after every literal is still read");
+  assert.ok(got.includes("String"));
+});
+
+test("java: an imported name, a qualified name, or a type the file declares is not a same-package candidate", () => {
+  const src = `
+    package com.x;
+    import com.other.Imported;
+    import static com.other.Constants.LIMIT;
+    import com.wild.*;
+    class Outer {
+      Imported a; com.elsewhere.Qualified b; Outer.Inner c; LIMIT d; Wildcarded e;
+      static class Inner {} enum Kind {} record Pair() {} interface Port {} @interface Tag {}
+      Kind k; Pair p; Port q;
+    }
+  `;
+  const got = samePackage(src);
+  for (const not of ["Imported", "LIMIT", "Qualified", "Outer", "Inner", "Kind", "Pair", "Port", "Tag"]) {
+    assert.ok(!got.includes(not), `${not} should not be a candidate: ${JSON.stringify(got)}`);
+  }
+  // A single-type import shadows a same-package class; a wildcard import does not — Java resolves
+  // the package's own class first — so a name that may come from `com.wild.*` stays a candidate.
+  assert.ok(got.includes("Wildcarded"));
+  assert.deepEqual(extractImports(src, "java").filter((s) => !s.startsWith("./")), ["com.other.Imported", "com.other.Constants.LIMIT"]);
+});
+
+test("java: each candidate is listed once, in the order the code first names it", () => {
+  assert.deepEqual(samePackage("class A { B b = new B(); C c; B d; }"), ["B", "C"]);
 });
 
 test("php: PSR-4 maps a namespace prefix to a directory", () => {

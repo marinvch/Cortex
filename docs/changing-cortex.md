@@ -37,6 +37,14 @@ before overturning one; the line here is the trigger, not the case.
   create `.cortex/` does not state the consent gate. Five entry points could perform that first write
   and one carried each promise, which is how a repo ended up with untracked artifacts created by a
   ritual that never asked. [ADR 0016](adr/0016-a-guarantee-belongs-to-the-act-not-to-the-skill.md).
+- **A template that says something is refused ships the thing that refuses it.** #457 removed a
+  test-file lock that prose promised and no template provided. The Tester's fence is now the model.
+  `templates/team/tester.md` may say edits outside test files are refused only because its
+  frontmatter declares the `PreToolUse` hook and `templates/team/test-paths.sh` exists, and
+  `index/test/team-templates.test.mjs` fails if either goes. An allow-list hook fails closed: every
+  input it cannot read exits 2, the opposite of the deny-list `protected-paths.sh`.
+  `tools/test/test-paths.test.sh` pins that. What the fence cannot cover (an untrusted folder,
+  `claude -p`, Bash) is written in `templates/team/README.md`.
 - **Assert the property, not the symptom you thought of.** The read-only test for `--out` checked
   for a stray `.cortex/` directory, so when a change started editing the target's `.gitignore`
   instead, CI stayed green while the promise was broken. It fingerprints the whole tree now. A test
@@ -63,12 +71,19 @@ before overturning one; the line here is the trigger, not the case.
   read one `SITES` list. The `## [x.y.z]` changelog entry is the one thing the tool will not write.
   [ADR 0013](adr/0013-the-version-has-one-home.md), and
   [ADR 0014](adr/0014-the-package-split-stays-rejected.md) before proposing a package split.
-- **Every ritual declares a `capability:` floor — `mechanical` · `judgment` · `strong`.**
-  `node tools/cortex-capability.mjs` prints the table from the frontmatter, so it cannot drift. The
-  failure it prevents is not a crash: a weak model runs `/cortex-enrich`, writes plausible-but-wrong
-  summaries, and those feed `recall` — a bad answer *every* time anyone searches. A ritual missing
-  the key fails `core/test/plugin.test.js`, and every `strong` one must carry a
-  `## When the floor is not met` section — a declared floor with no way under it is a wall.
+- **Every ritual declares a `capability:` floor — `mechanical` · `judgment` · `strong` — under
+  its frontmatter's `metadata:` map.** `node tools/cortex-capability.mjs` prints the table from the
+  frontmatter, so it cannot drift. The failure it prevents is not a crash: a weak model runs
+  `/cortex-enrich`, writes plausible-but-wrong summaries, and those feed `recall` — a bad answer
+  *every* time anyone searches. A ritual missing the key fails `core/test/plugin.test.js`, and every
+  `strong` one must carry a `## When the floor is not met` section — a declared floor with no way
+  under it is a wall. `effort:` is read off the floor, not chosen again: `low` for `mechanical`,
+  `high` for `strong`, absent for `judgment`; the same test pins it.
+- **Cortex follows the Claude Code rules it reports on.** `metadata:` is the one nested map
+  `tools/cortex-frontmatter.mjs` admits, holding only Cortex's own keys, because Claude Code ignores
+  an unrecognised top-level key without a word. `tools/test/cortex-follows-its-own-rules.test.sh`
+  runs the `claude-setup/` findings over this repo and fails on any: fix the repo, never the
+  checker, since loosening a check loosens it for every user.
 - **`mode`, `audience` and `profile` are three questions, never two.** `mcp/lib/mode.js` answers
   repo-vs-vault, `mcp/lib/resolve.js` answers solo/team/server, `core/profile.js` answers
   home/work/lab. A work laptop can run a repo brain on a team. `core/profile.js` reads **only**
@@ -87,7 +102,9 @@ before overturning one; the line here is the trigger, not the case.
   every number it prints is a floor. Regex import resolution makes dynamic imports invisible, so the
   field is `atLeast`, never `total`. The actionable half is the *unverified* list, not the count.
   Coverage lives in `index/lib/coverage.mjs`, shared with `findings.mjs`; do not write a second copy
-  of that heuristic. [ADR 0004](adr/0004-no-runtime-dependencies.md) rules out a parser.
+  of that heuristic. [ADR 0004](adr/0004-no-runtime-dependencies.md) rules out a parser. Its
+  `--against` mode reads one hop in *both* directions between two change sets (#408), and holds the
+  same floor — `index/lib/overlap.mjs`.
 - **`/cortex-review` is the only thing that reads the context layer back.** Everything else in
   Cortex writes documents — `AGENTS.md`, `CONTEXT.md`, ADRs — or audits them for bloat. This one
   judges a *change* against them, on two axes: does it break a documented rule, and did it just
@@ -101,7 +118,13 @@ before overturning one; the line here is the trigger, not the case.
   Everything else points Cortex at fixtures shaped by whoever wrote the test. This one runs
   index → findings → `--offers` against a repo shaped like real product code, and asserts the target
   is left without a `.cortex/` — the consent promise made executable. Point it at a real project
-  with `CORTEX_E2E_REPO=<path>`; that pass is read-only.
+  with `CORTEX_E2E_REPO=<path>`; that pass is read-only. Point it at a directory of a team's repos
+  with `CORTEX_E2E_WORKSPACE=<dir>` and it runs the roadmap's acceptance scenarios S1–S4, and S5 for
+  the agent team, on clones of them, one `PASS` / `FAIL` / `XFAIL (<step>)` line each — also
+  read-only, checked by fingerprint.
+  Those repos are installed by a headless `claude -p "/cortex"`, which needs `--permission-mode auto`:
+  Claude Code never auto-approves a write under `.claude/`, no allow rule changes that, and S1 fails
+  naming the paths it refused. `skills/cortex/SKILL.md` § Running unattended cites the docs.
 - **The shell half has behaviour tests — `bash tools/test/run.sh`.** `bash -n` and shellcheck never
   *run* a script, which is how four real bugs shipped in `tools/server/`. Tests build real git repos
   in temp dirs (a bare repo on disk is a complete remote, so no network), and every test touching
@@ -122,8 +145,14 @@ before overturning one; the line here is the trigger, not the case.
   still runs when you type its name, so only a user who already knows it exists ever gets there.
   `/wizard` and `/team-add` each sat that way — `/team-init` created a team-brain and never named the
   command a member runs to join it. A ritual genuinely triggered from outside (a hook, a git state)
-  declares `reached-by: <what triggers it>` in its frontmatter; the hatch has to name the trigger,
+  declares `reached-by: <what triggers it>` under its frontmatter's `metadata:`; the hatch has to name the trigger,
   because a bare `true` is the check switched off wearing the check's clothes.
+- **Edit the body of a skill listed in `evals/skills.mjs` and you must re-measure it.** CI runs
+  `node evals/run.mjs --check`, which fails once the body no longer matches `evals/baselines/`. To
+  re-measure, run `node evals/run.mjs <skill> --record`. It refuses a soft drop of more than 0.1
+  or a hard drop of more than 0.2 unless you pass `--accept-drop "<why>"`. Frontmatter edits are
+  exempt.
+  [ADR 0018](adr/0018-skill-quality-is-measured-by-evals-not-telemetry.md).
 - **Before a ritual writes, it asks `tools/cortex-preflight.mjs` rather than re-deriving the answer.**
   Root, profile and index freshness are the three facts every ritual needs first, and each prose copy
   of them is a copy that drifts — the mode/audience bullet in `AGENTS.md` still said *two questions*

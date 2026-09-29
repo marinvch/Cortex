@@ -1,7 +1,9 @@
 ---
 name: cortex-next
 description: Answer "I installed Cortex — now what?" for the repo you are standing in. Shows where this repo is in the sequence, marks each step done from a file on disk, and names the one command to run next. Use when someone lists the Cortex commands and asks which one applies, when a repo's state is unclear, or on the triggers "what do I run next", "where am I", "what's the order", "how do I use this here". Deterministic; writes nothing.
-capability: mechanical
+effort: low
+metadata:
+  capability: mechanical
 ---
 
 # /cortex-next — where this repo is, and the one command to run now
@@ -52,6 +54,7 @@ each time they ask.
 | Write the context layer | `AGENTS.md` **and** `CONTEXT.md` | `/cortex-scaffold` |
 | Scoped briefs | any `<dir>/AGENTS.md` | `/cortex-brief <dir>` |
 | Skills for this stack | any `.claude/skills/*/SKILL.md` | `/cortex-skills` |
+| Refresh drifted skills | *appears only while a skill names a path that is gone, says "no tests" beside a test suite, or runs a script nobody declares — needs an index* | `/cortex-skills` |
 | Close the artifact chain | every loop artifact that applies here exists — `index/cortex-loop.mjs` says which | `/cortex` |
 | Semantic summaries | `.cortex/index/enrichment.json` | `/cortex-enrich` |
 | Shared memory | anything in `.cortex/memory/` | `/dream` |

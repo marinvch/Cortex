@@ -1,0 +1,11 @@
+{
+  "skill": "resume",
+  "bodySha256": "c41d2d478709bf47d85ae68b8dc7d08590657b200e01b5462d7ec2d1ae908be5",
+  "split": "test",
+  "n": 14,
+  "hard": 1,
+  "soft": 1,
+  "model": "claude-sonnet-5",
+  "effort": "medium",
+  "recordedAt": "2026-09-28T05:51:26.571Z"
+}

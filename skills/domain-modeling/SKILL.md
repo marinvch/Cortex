@@ -1,7 +1,8 @@
 ---
 name: domain-modeling
 description: Build and sharpen a repo's domain model — challenge fuzzy terms, stress-test them against scenarios, and write the glossary and decisions down as they crystallise. Use when discussing a codebase's terminology, writing or editing its CONTEXT.md, or recording an ADR. Triggers — "what should we call this", "these two words mean the same thing", "record this decision", "write an ADR". Runs inside a target repo, not the vault.
-capability: judgment
+metadata:
+  capability: judgment
 ---
 
 # /domain-modeling — name things once, argue about them never again
@@ -29,7 +30,7 @@ employer or client vocabulary back into this vault — that's the firewall, not 
 ```
 CONTEXT.md            <- the glossary (root; most repos need only this one)
 CONTEXT-MAP.md        <- only if the repo has several bounded contexts
-docs/adr/0001-*.md    <- decisions worth remembering
+docs/adr/0001-*.md    <- decisions worth remembering (adr/ when docs/ is a published site)
 ```
 
 **Create files lazily** — only when there's something to write. No `CONTEXT.md` until the first

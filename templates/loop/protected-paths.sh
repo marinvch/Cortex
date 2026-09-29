@@ -29,12 +29,20 @@ if [ -z "$path" ]; then
   exit 0
 fi
 
+# One separator. The patterns are POSIX globs (`*/dist/*`), and on Windows Claude Code hands the hook
+# `C:\repo\dist\x.js` — which no `*/x/*` pattern matches, so every protected edit went through on
+# that platform while the hook reported nothing. Normalised here once, so one pattern set covers both.
+path=${path//\\//}
+
 # {{PROTECTED_LIST}}
 protected=(
 {{PROTECTED_PATTERNS}}
 )
 
-for pattern in "${protected[@]}"; do
+# An empty list is the common case (no generated paths detected). Under `set -u`, bash before 4.4 —
+# macOS still ships 3.2 — reads "${protected[@]}" of an empty array as unset and dies on every edit;
+# the `+` form expands to nothing instead.
+for pattern in ${protected[@]+"${protected[@]}"}; do
   case "$path" in
     $pattern)
       echo "Refusing to edit $path — it is generated or frozen." >&2

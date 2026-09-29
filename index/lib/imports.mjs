@@ -67,6 +67,69 @@ function expandShellSpec(spec, assigns) {
 // resolution shortens the path until it lands on one — same problem Rust `use` has.
 const JAVA_PATTERNS = [/^\s*import\s+(?:static\s+)?([\w.]+)\s*;/gm];
 
+// A class in the same package is used with no import at all, so the import lines alone miss every
+// edge between a service and the repository, mapper and DTOs sitting beside it — 0 of 58 such
+// references on a three-service Spring workspace. Those names are read off the code instead.
+//
+// Tight by construction, because a name that merely *appears* is not a dependency. Comments and
+// literals are blanked first; a name after a `.` is a qualified reference into another package or
+// a member, never a sibling; a name the file imports or declares itself is not the sibling of the
+// same name. What survives is only a candidate — the resolver keeps it when `<dir>/Name.java`
+// exists, which is what stops `String` or `List` becoming an edge.
+const JAVA_STATEMENT = /\b(?:package|import)\s+(?:static\s+)?[\w.]+(?:\.\*)?\s*;/g;
+const JAVA_DECLARED = /\b(?:class|interface|enum|record)\s+([A-Z][\w$]*)/g;
+const JAVA_TYPE_NAME = /(?<![\w$.])([A-Z][\w$]*)/g;
+
+/**
+ * Java source with every comment, string, char and text-block literal replaced by a space.
+ * Exported for `isEntrySource` in `lib/langs.mjs`, which reads Kotlin through it too: the comment
+ * and literal forms it blanks are the same in both languages, and an entry point named only in a
+ * comment is not one.
+ */
+export function javaCode(text) {
+  let out = "";
+  let i = 0;
+  const n = text.length;
+  while (i < n) {
+    const c = text[i];
+    const d = text[i + 1];
+    if (c === "/" && d === "/") {
+      while (i < n && text[i] !== "\n") i++;
+      out += " ";
+    } else if (c === "/" && d === "*") {
+      const end = text.indexOf("*/", i + 2);
+      i = end < 0 ? n : end + 2;
+      out += " ";
+    } else if (text.startsWith('"""', i)) {
+      // A text block may hold a bare `"`; only an unescaped `"""` ends it.
+      let j = i + 3;
+      while (j < n && !text.startsWith('"""', j)) j += text[j] === "\\" ? 2 : 1;
+      i = Math.min(n, j + 3);
+      out += " ";
+    } else if (c === '"' || c === "'") {
+      let j = i + 1;
+      while (j < n && text[j] !== c && text[j] !== "\n") j += text[j] === "\\" ? 2 : 1;
+      i = j + 1;
+      out += " ";
+    } else {
+      out += c;
+      i++;
+    }
+  }
+  return out;
+}
+
+// Capitalised names used bare in the code, minus the ones the file imports or declares, in the
+// order the code first names them. `imports` are the specifiers the import lines already yielded.
+function javaSamePackageNames(text, imports) {
+  const code = javaCode(text).replace(JAVA_STATEMENT, " ");
+  const excluded = new Set(imports.map((s) => s.slice(s.lastIndexOf(".") + 1)));
+  for (const m of code.matchAll(JAVA_DECLARED)) excluded.add(m[1]);
+  const names = new Set();
+  for (const m of code.matchAll(JAVA_TYPE_NAME)) if (!excluded.has(m[1])) names.add(m[1]);
+  return [...names];
+}
+
 // `use Slim\Routing\Route;` — grouped and aliased forms both start this way, and the alias after
 // `as` is a local name rather than a path, so it is deliberately not captured.
 const PHP_PATTERNS = [/^\s*use\s+(?:function\s+|const\s+)?\\?([A-Za-z_][\w\\]*)/gm];
@@ -85,6 +148,47 @@ function collect(text, patterns) {
     let m;
     while ((m = re.exec(text)) !== null) if (m[1]) out.push(m[1]);
   }
+  return out;
+}
+
+// Re-exports only: `export * from`, `export * as ns from`, `export { a, b as c } from` and their
+// `type` forms. Deliberately tighter than JS_PATTERNS' export line, whose `[^'"]*?` may run from an
+// `export const` across lines into a later import's `from` — harmless when all that is wanted is
+// the specifier, wrong when the question is WHICH statement brought it in. Coverage follows these
+// edges out of a tested barrel (lib/coverage.mjs), so a plain import misread as a re-export would
+// invent coverage, the direction that tells someone a risk is verified when it is not. `[^}]*`
+// cannot cross the brace that closes an `export { … }` with no `from`.
+const JS_REEXPORT_STAR = /\bexport\s+(?:type\s+)?\*\s*(?:as\s+([\w$]+)\s*)?from\s*['"]([^'"]+)['"]/g;
+const JS_REEXPORT_NAMED = /\bexport\s+(?:type\s+)?\{([^}]*)\}\s*from\s*['"]([^'"]+)['"]/g;
+
+// The names a named re-export gives the barrel: `a, b as c, type D` → a, c, D. `default` re-exported
+// under its own name is imported under ANY name (`import Button from './Button'`), so it cannot be
+// looked for and makes the whole statement a wildcard.
+function reexportedNames(list) {
+  const names = [];
+  for (const raw of list.split(",")) {
+    const part = raw.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, "").trim().replace(/^type\s+/, "");
+    if (!part) continue;
+    const m = /^([\w$]+)(?:\s+as\s+([\w$]+))?$/.exec(part);
+    if (!m) return null; // a shape this cannot read is treated as "everything", like `export *`
+    const name = m[2] ?? m[1];
+    if (name === "default") return null;
+    names.push(name);
+  }
+  return names.length ? names : null;
+}
+
+/**
+ * The specifiers a file RE-EXPORTS, each with the names it gives them — `null` for "every name",
+ * which is what `export *` and a re-exported `default` mean. JS/TS only; else empty.
+ */
+export function extractReexports(text, lang) {
+  if (!["javascript", "typescript", "vue", "svelte"].includes(lang)) return [];
+  const out = [];
+  JS_REEXPORT_STAR.lastIndex = 0;
+  for (const m of text.matchAll(JS_REEXPORT_STAR)) out.push({ spec: m[2], names: m[1] ? [m[1]] : null });
+  JS_REEXPORT_NAMED.lastIndex = 0;
+  for (const m of text.matchAll(JS_REEXPORT_NAMED)) out.push({ spec: m[2], names: reexportedNames(m[1]) });
   return out;
 }
 
@@ -113,8 +217,12 @@ export function extractImports(text, lang) {
     }
     case "rust":
       return collect(text, RUST_PATTERNS);
-    case "java":
-      return collect(text, JAVA_PATTERNS);
+    case "java": {
+      // Same-package names are tagged `./Name` — "beside this file", as Ruby's require_relative is —
+      // so the resolver can tell them from a dotted import without a second channel.
+      const imports = collect(text, JAVA_PATTERNS);
+      return [...imports, ...javaSamePackageNames(text, imports).map((name) => `./${name}`)];
+    }
     case "php":
       return collect(text, PHP_PATTERNS);
     case "ruby": {
@@ -327,6 +435,125 @@ export function resolveTsAlias(spec, fileSet, table) {
 }
 
 /**
+ * The package globs a JS monorepo declares: `pnpm-workspace.yaml`'s `packages:` list and
+ * `package.json`'s `workspaces` (an array, or yarn's `{ packages }`). Literal text in, patterns out,
+ * `!`-negations included. Either argument may be null. Line endings are stripped here, not trusted:
+ * a Windows checkout hands over `packages/*\r`, a glob that matches nothing.
+ */
+export function workspaceGlobs(pnpmYaml, rootPackageJson) {
+  const out = [];
+  const push = (item) => {
+    const v = String(item).trim().replace(/^["']|["']$/g, "").trim();
+    if (v) out.push(v);
+  };
+  if (pnpmYaml) {
+    let inPackages = false;
+    for (const raw of String(pnpmYaml).split("\n")) {
+      const line = raw.replace(/\r$/, "").replace(/\s+#.*$/, "");
+      if (!line.trim() || line.trim().startsWith("#")) continue;
+      const head = line.match(/^packages\s*:\s*(.*)$/);
+      if (head) {
+        const flow = head[1].match(/^\[(.*)\]$/);
+        if (flow) flow[1].split(",").forEach(push);
+        inPackages = !flow;
+        continue;
+      }
+      if (/^\S/.test(line)) inPackages = false;
+      const item = inPackages && line.match(/^\s*-\s*(.+)$/);
+      if (item) push(item[1]);
+    }
+  }
+  if (rootPackageJson) {
+    try {
+      const ws = JSON.parse(rootPackageJson).workspaces;
+      const list = Array.isArray(ws) ? ws : ws?.packages;
+      if (Array.isArray(list)) for (const g of list) if (typeof g === "string") push(g);
+    } catch {
+      // A root manifest that does not parse declares no workspace; it costs nothing else.
+    }
+  }
+  return out;
+}
+
+/** A workspace glob as a regex over root-relative directories: `*` is one segment, `**` any depth. */
+export function workspaceGlobRegex(glob) {
+  const clean = glob.replace(/^\.\//, "").replace(/\/+$/, "");
+  let re = "";
+  for (let i = 0; i < clean.length; i++) {
+    if (clean.startsWith("**/", i)) {
+      re += "(?:.*/)?";
+      i += 2;
+    } else if (clean.startsWith("**", i)) {
+      re += ".*";
+      i += 1;
+    } else if (clean[i] === "*") re += "[^/]*";
+    else re += clean[i].replace(/[.+?^${}()|[\]\\]/g, "\\$&");
+  }
+  return new RegExp(`^${re}$`);
+}
+
+// The order a bundler reads export conditions in, for picking among an `exports` entry's leaves.
+// Every leaf is only a candidate — the first one that is a file in the repo wins — so this decides
+// ties between files that all exist, not whether an edge is drawn.
+const EXPORT_CONDITIONS = ["import", "module", "default", "types", "require", "node", "browser"];
+
+function exportLeaves(value) {
+  if (typeof value === "string") return [value];
+  if (Array.isArray(value)) return value.flatMap(exportLeaves);
+  if (!value || typeof value !== "object") return [];
+  const keys = Object.keys(value);
+  const ordered = [...EXPORT_CONDITIONS.filter((k) => keys.includes(k)), ...keys.filter((k) => !EXPORT_CONDITIONS.includes(k))];
+  return ordered.flatMap((k) => exportLeaves(value[k]));
+}
+
+// Candidate targets an `exports` field gives for one subpath (`.` or `./x`), exact key first, then
+// the longest matching `*` pattern.
+function exportTargets(exp, key) {
+  if (exp === null || exp === undefined) return [];
+  const keys = typeof exp === "object" && !Array.isArray(exp) ? Object.keys(exp) : [];
+  // A string, an array, or an object of conditions only is sugar for `{ ".": … }`.
+  if (!keys.some((k) => k.startsWith("."))) return key === "." ? exportLeaves(exp) : [];
+  if (Object.prototype.hasOwnProperty.call(exp, key)) return exportLeaves(exp[key]);
+  const out = [];
+  for (const k of keys.filter((x) => x.includes("*")).sort((a, b) => b.length - a.length || a.localeCompare(b))) {
+    const [pre, post] = [k.slice(0, k.indexOf("*")), k.slice(k.indexOf("*") + 1)];
+    if (key.length >= pre.length + post.length && key.startsWith(pre) && key.endsWith(post)) {
+      const star = key.slice(pre.length, key.length - post.length);
+      out.push(...exportLeaves(exp[k]).map((t) => t.split("*").join(star)));
+    }
+  }
+  return out;
+}
+
+/**
+ * Resolve a bare specifier naming a workspace package — `@acme/ui` or `@acme/ui/forms/Field` — to a
+ * file in the repo, or null. `packages` maps each declared package's `name` to `{ dir, manifest }`.
+ *
+ * The package root tries `exports`, `module`, `main`, `types`, then `src/index.*`, then `index.*`;
+ * a subpath tries `exports`, then the path under the package, then under its `src/`. Each is
+ * probed like a relative import, and the first that is a file in the index wins — so an entry
+ * pointing at an uncommitted `dist/` falls through to the source it is built from.
+ */
+export function resolveWorkspaceImport(spec, fileSet, packages) {
+  if (!spec || !packages?.size || spec.startsWith(".") || spec.startsWith("/")) return null;
+  const segs = spec.split("/");
+  const width = spec.startsWith("@") ? 2 : 1;
+  const pkg = packages.get(segs.slice(0, width).join("/"));
+  if (!pkg) return null;
+  const sub = segs.slice(width).join("/");
+  const m = pkg.manifest;
+  const candidates = sub
+    ? [...exportTargets(m.exports, `./${sub}`), sub, `src/${sub}`]
+    : [...exportTargets(m.exports, "."), m.module, m.main, m.types, m.typings, "src/index", "index"];
+  for (const rel of candidates) {
+    if (typeof rel !== "string" || !rel) continue;
+    const hit = tryJsPath(normalizeRel(pkg.dir, rel), fileSet);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+/**
  * Resolve a specifier to a path inside the repo, or null when it is external (a package) or
  * unresolvable. `fileSet` is a Set of every root-relative path in the index.
  */
@@ -405,10 +632,14 @@ export function resolveImport(spec, fromPath, fileSet, lang) {
  * `/cortex-impact` said nothing imported the crate's central type. Both were technically hedged
  * and both were useless — the report has to say it is blind rather than say it looked.
  */
-// Empty today: JS/TS, Python, Go and Rust all resolve. The set stays because the DISTINCTION is
-// the point — the next language whose imports are extracted but not resolved must land here, or
-// its reports will say "nothing depends on this" when they mean "I did not look".
-export const UNRESOLVED_LANGUAGES = new Set([]);
+// JS/TS, Python, Go, Rust, Java, PHP and Ruby all resolve. The next language whose imports are not
+// resolved must land here, or its reports will say "nothing depends on this" when they mean "I did
+// not look". Kotlin is the first: `extractImports` has no case for it, so every `.kt` file had no
+// edge at all, and on spring-petclinic-kotlin 22 of its 24 code files were called unreferenced
+// (#465). C#, Swift, Scala, Elixir, C and C++ had the same gap and are listed with it. Each stays
+// here until it has an extractor and a resolver — the report then says it is blind, and
+// imports.test.mjs fails if a code language has neither.
+export const UNRESOLVED_LANGUAGES = new Set(["kotlin", "csharp", "swift", "scala", "elixir", "c", "cpp"]);
 
 /** The module path declared by a go.mod, or null. `module github.com/x/y` → `github.com/x/y`. */
 export function goModulePath(goModText) {
@@ -493,6 +724,29 @@ export function resolveJavaImport(spec, fileSet, sourceRoots = []) {
     }
   }
   return null;
+}
+
+/**
+ * Java: a class named with no import, resolved within the file's own package — the `./Name` the
+ * extractor tags. First beside the file; then, because `src/test/java/com/x/FooTest.java` and
+ * `src/main/java/com/x/Foo.java` are ONE package, under the other source root of the same module.
+ * Never across modules: two modules may hold a package of the same name, and which one a class
+ * sees is a build-file question this does not model.
+ */
+export function resolveJavaSamePackage(name, fromPath, fileSet, sourceRoots = []) {
+  if (!/^[A-Z][\w$]*$/.test(name)) return null;
+  const cut = fromPath.lastIndexOf("/");
+  const dir = cut < 0 ? "" : fromPath.slice(0, cut);
+  const beside = dir ? `${dir}/${name}.java` : `${name}.java`;
+  if (beside !== fromPath && fileSet.has(beside)) return beside;
+
+  const root = sourceRoots.find((r) => r === dir || (r && dir.startsWith(`${r}/`)));
+  const twin = root?.match(/^(.*?)src\/(main|test)\/java$/);
+  if (!twin) return null;
+  const other = `${twin[1]}src/${twin[2] === "main" ? "test" : "main"}/java`;
+  const pkg = dir.slice(root.length);
+  const cand = `${other}${pkg}/${name}.java`;
+  return fileSet.has(cand) ? cand : null;
 }
 
 /**

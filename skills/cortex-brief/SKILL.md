@@ -1,7 +1,8 @@
 ---
 name: cortex-brief
 description: Write a scoped AGENTS.md brief for a part of a repo that earns one, and wire it into a root routing table, so an agent loads narrow context for the area it is touching instead of the whole monolith. Use when a directory is critical, high-churn or holds invariants an agent could violate. Triggers — "this area needs its own context", "give this part its own brain", "split AGENTS.md", "give billing its own brief", "this area is critical". Proposes candidates from the index, or takes a directory you name; the user confirms each one.
-capability: judgment
+metadata:
+  capability: judgment
 ---
 
 # /cortex-brief — many small briefs, not one large file
@@ -89,6 +90,12 @@ the routing table is prose an agent follows.
 Then **move, don't duplicate**: a fact that now lives in a leaf comes *out* of the root, leaving the
 routing row as its pointer. Root holds the global, leaves hold the local, and no fact lives in two
 places — that is where drift starts. The root gets shorter as leaves appear.
+
+**Format what you wrote.** Write LF line endings. Run the repo's declared formatter
+(`state.formatters` in `cortex-loop.mjs . --json`) on exactly the files you wrote: each leaf and
+the root you edited. Never run it on `.`. Then run the repo's own lint/format check. A leaf that
+fails the repo's `prettier --check` breaks that repo's CI on the PR that adds it. If the check
+still fails on a file you wrote, report it with the output in step 4.
 
 ## 4. Report
 

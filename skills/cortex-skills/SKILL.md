@@ -1,7 +1,8 @@
 ---
 name: cortex-skills
 description: Propose and write skills that fit THIS codebase — a webhook skill because the repo takes Stripe, a migration skill because it owns a Prisma schema, a first-test skill because it has none. Use after /cortex-scaffold, or when the user says "add skills for this project", "what skills should this repo have", "the skills here are generic". Proposes from the index; the user picks each one.
-capability: judgment
+metadata:
+  capability: judgment
 ---
 
 # /cortex-skills — skills shaped by this repo, not by a default list
@@ -64,6 +65,7 @@ commands and real paths.
 ---
 name: <id>
 description: <what it does, and the triggers that should reach it — see /writing-for-agents>
+paths: <the proposal's paths line, copied verbatim — omit the line when the proposal has none>
 ---
 
 # /<id> — <title>
@@ -79,6 +81,13 @@ description: <what it does, and the triggers that should reach it — see /writi
 ## Verify
 - <the command that proves it worked>
 ```
+
+**`paths:` comes from the proposal, never from you.** The tool prints the line under each proposal
+that earned one — `paths: prisma/**, **/*.prisma` for a Prisma schema — built from what the index
+detected, and quoted when a glob would otherwise break the YAML. Claude Code then loads the skill
+only when those files are in play. Copy it exactly. When the proposal has no `paths:` line, write
+none: an empty value is a skill that never loads, and a guessed glob is one that never loads on the
+file that matters. Agents that ignore `paths` read the skill as they always did.
 
 Keep it **short**. A skill body is loaded whole when it fires; a 200-line skill is a brief in
 disguise. If it grows past about 60 lines, the depth belongs in a scoped `AGENTS.md` leaf via
@@ -103,11 +112,38 @@ wrong place.
 
 And check every command you quoted actually exists. Run it, or grep the manifest for it.
 
+Then **format what you wrote.** Write LF line endings. Run the repo's declared formatter
+(`state.formatters` in `cortex-loop.mjs . --json`) on exactly the files you wrote, never on `.`.
+Then run the repo's own lint/format check. A Prettier repo checks `.claude/skills/**/*.md` like
+any other Markdown. If the check still fails on a file you wrote, report it with the output.
+
 ## 5. Report
 
 List the skills written as paths, and say they are committed with the repo so the whole team gets
 them. Then offer the natural next step: `/cortex-brief` for any area whose skill turned out to need
 more depth than a skill body should hold.
+
+## Refreshing a skill that drifted
+
+Step 1's output ends with the skills already here that the repo now contradicts, one line per
+finding — `line 8: says the repo has no tests, and the index counts 9 test files`. `--offers`
+carries the same list as `drift`. Each finding is provable from disk; prose the check cannot prove
+(a lint baseline that has since gone) is yours to spot while the file is open.
+
+1. **Ask whether it was edited since it was written.** `git log --format='%h %an %s' --
+   .claude/skills/<id>/SKILL.md` shows every commit that touched it, and `git status --short` shows
+   uncommitted edits. More than the commit that added it, or any uncommitted change, means a person
+   worked on it: **ask about that skill by name before you touch it**, even after `[a]ll` in
+   `/cortex`. Their edit may be the only correct part.
+2. **Fix the flagged lines, in the body, from the code.** Open what the line described and write
+   what is there now — the moved path (a `hint` names a same-named file; open it before trusting
+   it), the real test count and command, a script the manifest declares. Frontmatter stays exactly
+   as it is; so does every line nobody flagged and you did not verify wrong.
+3. **Retire a skill whose premise is gone.** A setup skill for a harness that now exists has
+   nothing left to say. Propose deleting it — the tool's own proposal usually names its successor —
+   and delete only on a yes.
+4. **Re-run `cortex-skills.mjs .`** — a refreshed skill no longer appears under the drift heading.
+   If it still does, the line is still wrong.
 
 ## Gotchas
 
@@ -121,4 +157,5 @@ more depth than a skill body should hold.
   from the installed plugin and work in any repo. What this writes is different: skills that only
   make sense *here*, committed with the code. Do not copy plugin rituals into a project.
 - **Re-run after a stack change.** Adding Stripe to a repo means the webhook skill is now worth
-  proposing, and nothing notices on its own.
+  proposing, and nothing notices on its own. The same run is what notices a written skill going
+  stale — see [Refreshing a skill that drifted](#refreshing-a-skill-that-drifted).

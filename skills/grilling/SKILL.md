@@ -1,7 +1,9 @@
 ---
 name: grilling
 description: Interview the user relentlessly about a plan, decision or idea until every branch of the design tree is resolved. Use when thinking needs stress-testing before it becomes work, or when another ritual reaches a decision it must not guess at. Triggers — "grill me", "stress-test this", "poke holes in this", "what am I missing", "interview me about this".
-capability: strong
+effort: high
+metadata:
+  capability: strong
 ---
 
 # /grilling — resolve the design tree before you build
@@ -52,7 +54,7 @@ method, not a stage in any one workflow:
 Two Cortex rules apply while grilling, because a grilling session is where they get broken:
 
 - If a decision crystallises a **term**, add it to the target repo's `CONTEXT.md` as you go.
-  If it settles a **trade-off with a rejected alternative**, offer an ADR under `docs/adr/`.
+  If it settles a **trade-off with a rejected alternative**, offer an ADR in the repo's ADR directory (`docs/adr/`, or `adr/`).
 - The employer firewall holds. Grilling a personal project must not pull day-job systems,
   colleagues or client names into the conversation record.
 

@@ -1,7 +1,8 @@
 ---
 name: dream
 description: End-of-day consolidation for a codebase. Reads what actually changed, writes a dated digest into the repo's committed .cortex/memory/, so tomorrow's agents and the rest of the team start with today's context instead of re-deriving it. Use at the end of a working session, or when the user says "dream", "wrap up the day", "consolidate", "what did we learn today".
-capability: judgment
+metadata:
+  capability: judgment
 ---
 
 # /dream — end the day without losing it
@@ -69,7 +70,7 @@ The same applies to personal and employer-sensitive content. Repo memory is abou
 ## 4. Close
 
 Say what was written and where. If today produced a decision that is hard to reverse, surprising
-without context, or a genuine trade-off, offer to record an ADR under `docs/adr/` as well —
+without context, or a genuine trade-off, offer to record an ADR in the repo's ADR directory (`docs/adr/`, or `adr/`) as well —
 memory is chronological, an ADR is findable.
 
 ## Gotchas

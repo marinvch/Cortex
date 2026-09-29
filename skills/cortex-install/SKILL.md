@@ -1,7 +1,9 @@
 ---
 name: cortex-install
 description: The read-only half of /cortex — index a codebase, report what it finds, and offer the context layer alone, without setting up the rest of the loop. Use when someone wants to look before committing to anything — "just index this", "report on this repo", "what shape is this codebase in", "show me the findings" — or when opening an unfamiliar repo that needs understanding before work starts. To set a repo up, that is /cortex. Asks before writing anything, and never touches source code.
-capability: mechanical
+effort: low
+metadata:
+  capability: mechanical
 ---
 
 # /cortex-install — give a codebase a context layer
@@ -9,8 +11,9 @@ capability: mechanical
 The read half of `/cortex`. Runs in a **target repo**, never in the Cortex repo itself.
 
 **If the user wants the repo set up, not just looked at, run `/cortex` instead.** It does everything
-below and then keeps going: it stamps the SDLC loop — `REVIEW.md`, the verification block, the
-verifier subagent, `intent/`, hooks, evals, control bands — behind the same single confirmation.
+below and then keeps going: it stamps the SDLC loop — `REVIEW.md`, the PR review workflow, the
+verification block, the verifier subagent, `intent/`, hooks, evals, control bands — behind the same
+single confirmation.
 This skill stays for the narrower job of indexing, reporting and offering the context layer alone.
 
 > **The rule that governs this whole skill:** steps 1–5 read, report and *ask*. They do not modify
@@ -36,7 +39,8 @@ This skill is **model-invocable** — you may start it yourself when a repo plai
 makes the gate below the thing protecting the repository, not the invocation rules.
 
 **If `.cortex/` does not exist, ask before writing anything** — including the index. Say what you
-propose to do, that it writes only to `.cortex/` and never to source, and wait for a yes. Generated
+propose to do, and what it writes: files under `.cortex/`, plus three ignore lines appended to
+`.gitignore` the first time. It never writes to source. Then wait for a yes. Generated
 and gitignored is not the same as invisible: these are files appearing in someone's project, on a
 run they did not ask for.
 
@@ -158,7 +162,8 @@ order** — severity order, the same sequence they answered in.
   the invariants you actually observed. Keep it under ~120 lines; detail belongs in leaves.
 - `CLAUDE.md` and `GEMINI.md` as one-line shims importing it.
 - `CONTEXT.md` from the glossary template, seeded with the domain terms that appear in the code.
-- `docs/adr/` with the ADR template. Create records lazily, not preemptively.
+- The ADR template in `docs/adr/`, or in `adr/` when `docs/` is a published site. Scaffold makes
+  that call. Create records lazily, not preemptively.
 
 Never clobber a curated file. If `AGENTS.md` exists and has real content, write
 `AGENTS.generated.md` beside it and tell the user to diff.

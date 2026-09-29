@@ -29,21 +29,11 @@ firewall that keeps a `home` vault and a `work` vault apart, is
 `AGENTS.md`. When a ritual says "the firewall", that file holds the rule and
 [ADR 0015](docs/adr/0015-a-profile-is-the-world-an-install-serves.md) the reasoning.
 
-The product's own history lives in [`docs/history/`](docs/history/); `archives/` is kept only
-for a vault and is ignored in full here.
+The product's history is its git log and `CHANGELOG.md`; `archives/` is kept only for a vault and
+is ignored in full here.
 
-## Prompt Optimization Protocol
-
-Score each incoming prompt: under 10 words `+2`; no action verb `+1`; no component reference (path,
-`` `backticked` `` token, `file.ext`, `#123`, URL) `+1`; no domain keyword `+1`.
-
-**Score 4 or higher → run `/optimize-prompt` first.** Below 4, act on the prompt as written and say
-nothing about scoring. Skip scoring entirely for steers (`yes`, `go ahead`), status checks (`is it
-done`), slash commands, anything naming an exact file path, and anything very long.
-
-Claude Code enforces this via a `UserPromptSubmit` hook; other agents apply it by judgment. The
-exact word lists and bypass rules live in `skills/optimize-prompt/SKILL.md`. Set
-`CORTEX_NO_OPTIMIZE=1` to disable it.
+**Vague prompts go through `/optimize-prompt` first.** A `UserPromptSubmit` hook scores them in
+Claude Code; other agents apply the rules in `skills/optimize-prompt/SKILL.md` by judgment.
 
 ## The rituals
 
@@ -67,14 +57,15 @@ and needs no mirror at all.
 | `/cortex-next` | any time you are lost | where this repo is in the sequence, and the one command to run now |
 | `/resume` | starting on work already in flight | committed · uncommitted · diverged, then what is left — before touching anything |
 | `/ship` | work is finished | judge it against the repo's docs, one PR at a time, merge in an order that strands nothing |
+| `/site-sync` | after a Cortex release | bring Cortex's public site back in line with the source — refresh its facts, redraft changed pages, PR after approval |
 | `/plugin-sync` | a skill edit had no effect | make the Cortex this session runs the one you edited |
 | `/cortex-install` | when you want the read half alone | index a codebase and report findings, scaffolding only what the user picks. `/cortex` runs this and keeps going |
-| `/cortex-view` | after install | render the index as one offline HTML page — map, files, areas, gaps |
+| `/cortex-view` | after install | render the index as one offline HTML page — overview, map, structure, files, areas, gaps |
 | `/cortex-scaffold` | on request | write the context layer — root `AGENTS.md`, shims, `CONTEXT.md`, `docs/adr/` |
 | `/cortex-enrich` | on request | add summaries/roles/tags on top of the index. Costs tokens; optional |
 | `/cortex-brief` | per critical area | write scoped `AGENTS.md` leaves + wire the root routing table |
 | `/cortex-skills` | after scaffold | propose + write skills that fit the detected stack |
-| `/cortex-impact` | before a change | who depends on these files, and which of it no test covers |
+| `/cortex-impact` | before a change | who depends on these files, and which of it no test covers; `--against` — where it collides with another session's change set; `--size` — one agent or a team, recommended |
 | `/cortex-review` | before committing | judge a change against the repo's own docs, and spot the ones it made wrong |
 | `/diagnosing-bugs` | on a hard bug | build a red-capable loop first, ranked against the repo’s own invariants |
 | `/cortex-profile` | per machine | show or set which world this install serves — home · work · lab |
@@ -98,7 +89,7 @@ and needs no mirror at all.
 | `/improve-codebase-architecture` | on request | find deepening opportunities in a repo, report them as HTML, work one |
 | `/skill-audit` | when the collection has grown | which skills are never reached, redundant, or a prompt would do better |
 | `/skill-creator` | on request | write a new `skills/<name>/SKILL.md` and wire it in |
-| `/optimize-prompt` | automatic | the prompt gate (see the protocol above) |
+| `/optimize-prompt` | automatic | the prompt gate — scores a vague prompt and sharpens it before work starts |
 
 Run `node tools/cortex-capability.mjs` for what each ritual needs from the setup running it, and
 `node tools/cortex-skill-graph.mjs` for how they reach each other — which ritual hands off to which,
@@ -116,9 +107,9 @@ by a user who already knows it exists, which is the same failure as it not being
   deferred. `node index/cortex-view.mjs .` shows the same sequence as a **Next steps** tab beside
   the repo's import graph.
 - **`/cortex` and `/cortex-install` are the whole pass and its read half.** Install indexes,
-  reports and offers; `/cortex` does that and then closes the artifact chain — `REVIEW.md`, the
-  verification block, the verifier subagent, `intent/`, the hooks, the evals, the bands. Reach for
-  install alone when you want to *look* at a repo without being walked to a served one.
+  reports and offers; `/cortex` does that and then closes the artifact chain — `REVIEW.md`, the PR
+  review workflow, the verification block, the verifier, the agent team, `intent/`, the hooks, the evals, the bands.
+  Reach for install alone to *look* at a repo without being walked to a served one.
 - `/diagnosing-bugs` and `/cortex-review` both read the context layer and are not interchangeable:
   review judges a **change** you already made, diagnosis hunts a **symptom** you cannot explain. The
   overlap is Phase 0, where diagnosis borrows the review evidence to rank its hypotheses.
@@ -181,6 +172,7 @@ through, what a ritual must declare. Read it once before your first change here.
 | `mcp/` — the live brain, the `ai-os` CLI | [`mcp/AGENTS.md`](mcp/AGENTS.md) |
 | `tools/` — the scripts a person runs, and the repo's self-checks | [`tools/AGENTS.md`](tools/AGENTS.md) |
 | `homelab/` — this Pi's server code: watchdogs, cron tables, system snapshots (local, not upstream) | [`homelab/AGENTS.md`](homelab/AGENTS.md) |
+| `evals/` — scored tasks for skills, and training them with SkillOpt | [`evals/README.md`](evals/README.md) |
 | `skills/`, `templates/`, `references/` | this file is enough |
 
 Domain terms are defined once in [`CONTEXT.md`](CONTEXT.md); decisions and their rejected
@@ -193,9 +185,8 @@ convenience imports across leaves are how two packages get welded into one.
 - **Leaf-internal invariants live in the leaf, not here.** `mcp/AGENTS.md` owns the Vault door, the
   two server modes and the mode/audience seam; `index/AGENTS.md` owns determinism, regex import
   resolution, the three coverage signals, and why the walker asks git rather than `.cortexignore`.
-  This file used to restate all five, and the copies drifted — the mode/audience bullet here still
-  said *two questions* long after `profile` made it three. Read the leaf before changing behaviour
-  it governs, and write the detail there.
+  Copies of them here drifted once already; read the leaf before changing behaviour it governs, and
+  write the detail there.
 - [[codebase-design]] is vocabulary, not a ritual — the words for *how code is shaped* (module,
   interface, depth, seam, adapter). [[operating-principles]] decides what to build; that decides
   what it looks like. `/analyze-spec` and `/cortex-brief` should both speak it.
@@ -203,7 +194,6 @@ convenience imports across leaves are how two packages get welded into one.
 Two subagents live in **`agents/`** — `cortex-auditor` (dispatched by `/cortex-audit`) and
 `cortex-role-reviewer` (dispatched by `/cortex-review`, once per angle: security, performance,
 accessibility, data-integrity, operability, dx). A role reviewer grounds itself in the target repo's
-index and must cite `path:line`; an ungrounded expert persona returns advice that is true everywhere
-and actionable nowhere, which costs a careful read and returns nothing. Both live in `agents/`
-because that is where an installed plugin loads subagents from; `.claude/agents/` would work in
-this checkout and ship to nobody.
+index and must cite `path:line` — an ungrounded persona gives advice true everywhere and actionable
+nowhere. Both live in `agents/` because an installed plugin loads subagents from there;
+`.claude/agents/` would work in this checkout and ship to nobody.

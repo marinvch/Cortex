@@ -21,21 +21,30 @@ the reason the rules below have to be written down: the layering test will not c
 Importing from `core/` is fine and expected. Importing from `index/` or `mcp/` is a smell — it means
 a tool is reaching into a leaf, and the shared piece probably belongs in `core/`.
 
+**Two tools run from inside a target repo, not this one.** `cortex-preflight.mjs` and
+`cortex-placeholders.mjs` are called by rituals as `${CLAUDE_PLUGIN_ROOT}/tools/...` with the target
+as cwd. Anything they read from Cortex (templates) or print as a command resolves from
+`import.meta.url`, never from cwd. Preflight used to print `node index/cortex-index.mjs .`, a path
+that does not exist in the repo it was printed to.
+
 ## The copies that are deliberate, and the tests that pin them
 
-Three rules exist in more than one place **on purpose**, because the files needing them cannot share
-code — `cortex-init.sh` is a zero-dependency installer copied into other repos, and
-`tools/server/cortex-cron.sh` lands on a server beside only `server-setup.sh`.
+Four rules exist in more than one place **on purpose**, because the files needing them cannot share
+code. `cortex-init.sh` is a zero-dependency installer copied into other repos and parses no JSON.
+`tools/server/cortex-cron.sh` lands on a server beside only `server-setup.sh`. The viewer's slug runs
+in a browser. Each hook template is stamped alone into a repo that has no library to source.
 
 | Rule | Copies | Pinned by |
 |---|---|---|
-| the slug | `_cortex-lib.sh`, `mcp/lib/slug.js`, the generated HTML | `mcp/test/slug-parity.test.js` |
+| the slug | `mcp/lib/slug.js` (canonical), `_cortex-lib.sh`, `cortex-init.sh`, the browser-side `slug()` in `cortex.sh` | `mcp/test/slug-parity.test.js` |
 | the clock | `_cortex-lib.sh`, `cortex-init.sh`, `cortex-cron.sh` | `tools/test/date-parity.test.sh` |
+| the Core plugin tier | `CORE_PLUGINS` in `cortex-init.sh`, `plugins/cortex-core-plugins.json` | `mcp/test/manifest-parity.test.js` |
+| the hook-input reader | `templates/loop/protected-paths.sh`, `templates/loop/format-changed.sh`, `templates/team/test-paths.sh` | `tools/test/test-paths.test.sh` |
 
 **Never "improve" one copy alone.** The parity test is what makes the duplication safe; without it
 these drift into two behaviours nobody can tell apart. A *new* shared helper goes in
-`_cortex-lib.sh` and is sourced — a fourth copy is not a pattern, it is the failure the parity tests
-were written about.
+`_cortex-lib.sh` and is sourced. A copy with no parity test is not a pattern, it is the failure the
+parity tests were written about.
 
 ## A destructive tool routes its target through `resolve_in_root`
 
@@ -74,6 +83,13 @@ so no network.
 Four assertions in `_helpers.sh`, deliberately. A test framework that grows features is a dependency
 by another name; if a test wants a fifth helper, it is usually the test that wants simplifying.
 
+**Every fragment runs under `pipefail`, set by `run.sh` where the fragment cannot see it — so
+nothing pipes into `grep -q`.** `grep -q` exits at its first match; a writer still flushing takes
+SIGPIPE, and the pipeline reports 141 for a match that is there. It depends on the scheduler, which
+is how `destructive-guard.test.sh` failed once on CI for a file nobody touched (#433). Write
+`grep -q PAT <<<"$(producer)"`. `pipefail-grep.test.sh` holds every fragment and every tool that
+sets `pipefail` to it.
+
 **A `*.test.sh` file is a fragment `run.sh` sources, not a script — and it refuses to run alone.**
 The runner exports `$WORK` and `$REPO_ROOT` and cds into a fresh temp dir. Standalone, both are
 empty: `cd "$WORK/proj"` becomes `cd ""`, which fails without stopping the script, so the `git
@@ -101,8 +117,9 @@ about itself, so nothing surfaces until a reader is misled.
 |---|---|
 | `cortex-version.mjs --check` | the seven version sites disagree. Never hand-edit one; `--set` writes them all |
 | `cortex-capability.mjs` | a ritual declares no capability floor |
-| `cortex-frontmatter.mjs --check` | a ritual's frontmatter is not flat `key: value`, lacks `name`/`description`, or holds a value YAML would misread — a block-scalar description parses to `\|` and the skill is never suggested. Strict, with no warn mode. The one frontmatter parser here; `cortex-capability.mjs` imports it |
-| `cortex-skill-graph.mjs --check` | a ritual has no edges at all, in either direction, and declares no `reached-by:` |
+| `cortex-frontmatter.mjs --check` | a ritual's frontmatter is not flat `key: value` — the one exception is a `metadata:` map holding only `capability` and `reached-by` — lacks `name`/`description`, or holds a value YAML would misread — a block-scalar description parses to `\|` and the skill is never suggested. Strict, with no warn mode. The one frontmatter parser here; `cortex-capability.mjs` and `cortex-skill-graph.mjs` import it |
+| `cortex-skill-graph.mjs --check` | a ritual has no edges at all, in either direction, and declares no `metadata:` `reached-by:` |
+| `test/cortex-follows-its-own-rules.test.sh` | the `claude-setup/` findings Cortex reports on other repos find anything in this one. Fix the repo, not the checker |
 | `cortex-skill-usage.mjs --unused` | (reports, does not fail) which skills the session record shows nobody ever reached |
 | `cortex-plugin-check.mjs --check` | the running plugin is behind the repo, so a correct fix looks broken |
 | `cortex-sync-skills.sh --check` | the gitignored `.claude/skills/` mirror has drifted from `skills/` |

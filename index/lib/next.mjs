@@ -10,14 +10,25 @@
 
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { defaultIndexPath } from "./format.mjs";
 import { ENRICHED_REL } from "./enrich.mjs";
 import { AGENT_DOC_NAMES } from "./context-docs.mjs";
-import { loopPlan } from "./loop.mjs";
+import { LOOP_STAMPS, loopPlan } from "./loop.mjs";
+import { adrLocation } from "./adr.mjs";
+import { listRepoSkills, skillDrift } from "./skill-drift.mjs";
+import {
+  adoptionCandidates, olderPlugin, readStamps, runningCortex, stampStatus, stampsIgnoreRule, STAMPS_REL,
+} from "./stamps.mjs";
+import { sectionReport } from "./sections.mjs";
 
-// Three numbers about the artifact chain, borrowed rather than recomputed. `loop.mjs` owns which
-// artifacts a repo is missing and why; this file owns the order of the sequence. Two modules each
-// keeping their own list is how the same run prints two answers, so the sequence asks.
+// The templates this Cortex ships — what a stamped file is compared against. Next to this file in a
+// clone and in an installed plugin alike.
+const TEMPLATES_DIR = fileURLToPath(new URL("../../templates/", import.meta.url));
+
+// Facts about the artifact chain, borrowed rather than recomputed. `loop.mjs` owns which artifacts
+// a repo is missing and why; this file owns the order of the sequence. Two modules each keeping
+// their own list is how the same run prints two answers, so the sequence asks.
 //
 // `loopServed: null` is a third state and not a zero: it means the plan could not be read at all,
 // which the row renders as a description of the step rather than as a score of 0. A repo told it
@@ -25,11 +36,40 @@ import { loopPlan } from "./loop.mjs";
 function loopFacts(root, index) {
   try {
     const plan = loopPlan(root, index);
-    return { loopServed: plan.served, loopTotal: plan.total, loopComplete: plan.complete };
+    return {
+      loopServed: plan.served,
+      loopTotal: plan.total,
+      loopComplete: plan.complete,
+      loopMissing: plan.missing.map((m) => m.id),
+    };
   } catch {
-    return { loopServed: null, loopTotal: null, loopComplete: false };
+    return { loopServed: null, loopTotal: null, loopComplete: false, loopMissing: null };
   }
 }
+
+// The two loop rows one pass of `/cortex` cannot close, because each waits on something only time
+// produces. Both are blocked until that pass writes their prerequisite (CLAUDE.md, REVIEW.md), so
+// they surface as missing only AFTER it — and the loop row used to answer that with "Next → /cortex"
+// again, forever, on a repo whose owner had rightly deferred bands for want of a metric. Each gets
+// its own row naming its own command, and says what it is waiting for.
+//
+// evals is not optional: a suite gating the agent's own configuration is worth having as soon as one
+// real task exists. bands is: a library with no production metric may never have one, and a
+// sequence that stays open until it does trains the reader to ignore it.
+const SECOND_ROUND = {
+  evals: {
+    title: "Seed the agent evals from real past tasks",
+    cmd: "/cortex evals",
+    optional: false,
+    why: "evals/ has no cases yet — each is a real task the team already did, so this waits for task history; invented cases prove nothing",
+  },
+  bands: {
+    title: "Put a control band on one production metric",
+    cmd: "/cortex bands",
+    optional: true,
+    why: "needs one metric with a stable history to band — a repo with no production metric has nothing to put here, and that is a finished state",
+  },
+};
 
 // The list moved to context-docs.mjs. This file knew six names and findings.mjs knew two, and both
 // answers reached one user from one command — `cortex-findings` prints `nextLine()` as its footer.
@@ -101,14 +141,56 @@ function scopedBriefs(root, index) {
   return out.sort();
 }
 
+// skill-drift.mjs lists them too, and one listing keeps "which skills exist" and "which of them
+// drifted" from disagreeing about a directory that holds no SKILL.md.
 function repoSkills(root) {
-  const dir = join(root, ".claude", "skills");
-  if (!existsSync(dir)) return [];
+  return listRepoSkills(root).map((s) => s.name);
+}
+
+// The skills whose text the repo on disk now contradicts — a path gone, "no tests" beside a test
+// suite, a script nobody declares (#462). Only with an index: without one nothing is provable, and
+// `null` keeps "not checked" apart from "checked, clean". A failure here must never cost the rest of
+// the sequence, so it degrades to not checked.
+function driftedSkills(root, index) {
+  if (!index) return null;
   try {
-    return readdirSync(dir, { withFileTypes: true })
-      .filter((e) => e.isDirectory() && existsSync(join(dir, e.name, "SKILL.md")))
-      .map((e) => e.name)
-      .sort();
+    return skillDrift(root, index)?.drifted ?? null;
+  } catch {
+    return null;
+  }
+}
+
+// The stamp record, read the way `cortex-stamps.mjs . --json` reads it (spec S4). `stamps` is the
+// per-file status, or null with no record; `stampsAdopt` is what an older /cortex left and nothing
+// recorded; `stampsIgnored` is the rule that keeps the record out of git; `stampsOlderPlugin` is set
+// when the record was written by a newer Cortex than this one (spec S5). Only asked when there is
+// something to ask about, so a repo with neither a record nor a loop file pays one stat per location
+// and reads exactly as it did before the record existed. A damaged record is carried as an error,
+// never degraded to "no record": that would offer adoption over a record the team still has.
+function stampFacts(root) {
+  const none = { stamps: null, stampsAdopt: [], stampsIgnored: null, stampsOlderPlugin: null, stampsError: null };
+  try {
+    const record = readStamps(root);
+    const adopt = adoptionCandidates(root, record, LOOP_STAMPS);
+    if (!record && !adopt.length) return none;
+    return {
+      stamps: record ? stampStatus({ repoRoot: root, record, templatesDir: TEMPLATES_DIR }) : null,
+      stampsAdopt: adopt,
+      stampsIgnored: stampsIgnoreRule(root),
+      stampsOlderPlugin: olderPlugin(record, runningCortex()),
+      stampsError: null,
+    };
+  } catch (e) {
+    return { ...none, stampsError: e.message };
+  }
+}
+
+// The sections Cortex wrote into a shared file (#505): the team playbook in CLAUDE.md. Only the ones
+// a pass has something to say about — outdated, edited, duplicated — so a repo without one, or with
+// a current one, reads exactly as before. A failure here costs this row only, never the sequence.
+function sectionFacts(root) {
+  try {
+    return sectionReport(root).filter((s) => ["outdated", "edited", "duplicate"].includes(s.state));
   } catch {
     return [];
   }
@@ -139,6 +221,8 @@ export function readState(root, index = null, overrides = {}) {
   const indexPath = defaultIndexPath(root);
   const indexed = existsSync(indexPath);
   const memory = filesIn(root, ".cortex/memory");
+  // docs/adr/ unless docs/ is a published site — adr.mjs owns that answer and its evidence.
+  const adr = adrLocation(root);
   return {
     root,
     legacyEngine: LEGACY_ENGINES.filter((d) => has(root, d)),
@@ -148,14 +232,86 @@ export function readState(root, index = null, overrides = {}) {
     enriched: has(root, ENRICHED_REL),
     rootBrief: has(root, "AGENTS.md"),
     glossary: has(root, "CONTEXT.md"),
-    adrs: filesIn(root, "docs/adr"),
+    adrs: filesIn(root, adr.dir),
+    adrDir: adr.dir,
+    adrWhy: adr.why,
     briefs: scopedBriefs(root, index),
     skills: repoSkills(root),
+    skillDrift: driftedSkills(root, index),
     memory,
     memoryLatest: latestDigest(memory),
     priorDocs: priorAgentDocs(root),
+    ...stampFacts(root),
+    sections: sectionFacts(root),
     ...loopFacts(root, index),
     ...overrides,
+  };
+}
+
+function stampsStep(s, plural) {
+  const base = { id: "stamps", cmd: "/cortex", done: false };
+  const ignored = s.stampsIgnored
+    ? `; ${STAMPS_REL} is ignored by ${s.stampsIgnored.source}:${s.stampsIgnored.line}, so the team does not share it`
+    : "";
+  if (s.stampsError) {
+    return { ...base, title: "Repair the stamp record", why: `${s.stampsError} — nothing Cortex stamped can be checked or updated until it reads` };
+  }
+  // Before any count: an older plugin compares the files against its own older templates, so "N to
+  // update" would be its misreading, and acting on it would put those older templates back. Blocking,
+  // because the fix is outside the repo and every stamp answer here waits on it.
+  if (s.stampsOlderPlugin) {
+    return {
+      ...base,
+      cmd: s.stampsOlderPlugin.commands.join(" && "),
+      blocking: true,
+      title: "Update the Cortex plugin — a newer one stamped this repo",
+      why: s.stampsOlderPlugin.advice + (ignored ? ` Also, ${ignored.slice(2)}.` : ""),
+    };
+  }
+  if (s.stampsAdopt.length) {
+    const list = s.stampsAdopt.map((a) => a.path);
+    return {
+      ...base,
+      title: "Adopt the loop files an earlier Cortex stamped",
+      optional: true,
+      why:
+        `${plural(list.length, "loop file")} where /cortex writes them and no ${STAMPS_REL} ` +
+        `(${list.slice(0, 4).join(", ")}${list.length > 4 ? ", …" : ""}) — adopting records each as a conflict, ` +
+        `compared with this release's template before anything changes${ignored}`,
+    };
+  }
+  const count = (states) => (s.stamps ?? []).filter((f) => states.includes(f.state)).length;
+  const parts = [
+    [count(["update"]), "to update"],
+    [count(["review", "conflict"]), "to decide file by file"],
+    [count(["missing"]), "missing"],
+    [count(["retired"]), "retired"],
+  ].filter(([n]) => n > 0);
+  if (!parts.length && !ignored) return null;
+  return {
+    ...base,
+    title: "Bring the files Cortex stamped up to date",
+    optional: count(["update", "review", "conflict"]) === 0,
+    why:
+      (parts.length ? parts.map(([n, what]) => `${n} ${what}`).join(", ") : "every stamped file is current") +
+      ` — \`cortex-stamps.mjs .\` lists each${ignored}`,
+  };
+}
+
+// A section Cortex appended to a shared file, against this release (#505). Required only when one is
+// an earlier release's text, untouched — a decision /cortex can make, inside its one confirmation. An
+// edited or duplicated section is listed and optional: it is the team's, never overwritten, and a
+// required row over the team's own text would never clear.
+function sectionsStep(s) {
+  const list = s.sections ?? [];
+  if (!list.length) return null;
+  return {
+    id: "sections",
+    title: "Bring the sections Cortex wrote into CLAUDE.md up to date",
+    cmd: "/cortex",
+    done: false,
+    optional: !list.some((x) => x.state === "outdated"),
+    why: list.map((x) => x.why).join("; ") + " — `cortex-section.mjs .` shows the diff",
   };
 }
 
@@ -236,7 +392,7 @@ function steps(s) {
     why:
       s.rootBrief && s.glossary
         ? "AGENTS.md + CONTEXT.md are in place"
-        : "root AGENTS.md, the shims, CONTEXT.md, docs/adr/",
+        : `root AGENTS.md, the shims, CONTEXT.md, ${s.adrDir ?? "docs/adr"}/`,
   });
 
   rows.push({
@@ -259,21 +415,68 @@ function steps(s) {
       : "proposed from what the index actually detected, not from a template",
   });
 
+  // Only when a skill provably contradicts the repo. `done` on the skills row above stays a file fact
+  // — the skill exists — and this row asks the second question, the one a re-run of /cortex used to
+  // skip: is what it says still true. Required, because a skill is read as an instruction every time
+  // it fires. It clears the moment the lines are fixed, by /cortex-skills or by hand.
+  if (s.skillDrift?.length) {
+    const lines = s.skillDrift.reduce((n, d) => n + d.findings.length, 0);
+    rows.push({
+      id: "skill-drift",
+      title: "Refresh the skills the repo has moved away from",
+      cmd: "/cortex-skills",
+      done: false,
+      why:
+        s.skillDrift.map((d) => `${d.skill} (${d.findings.length})`).join(", ") +
+        ` — ${plural(lines, "line")} the repo on disk contradicts; \`cortex-skills.mjs .\` lists each`,
+      drift: s.skillDrift,
+    });
+  }
+
+  // The files /cortex stamped, against this release's templates (spec S4). The row exists only while
+  // something needs attention, so a repo with no record and no loop file reads exactly as before.
+  // Required only where a /cortex pass has a decision to make — an update to apply, a file to compare
+  // (`review`, `conflict`), or a record it cannot read. A file someone deleted, a retired template
+  // and an ignored record are listed but optional: each can be a deliberate choice, and a step that
+  // stays open over a choice trains the reader to ignore the sequence. Adoption is optional for the
+  // same reason — declining it leaves no trace, so a required row would never clear. `edited` is
+  // silent: the team changed it and the template did not, so it is theirs.
+  const stampsRow = stampsStep(s, plural);
+  if (stampsRow) rows.push(stampsRow);
+  const sectionsRow = sectionsStep(s);
+  if (sectionsRow) rows.push(sectionsRow);
+
   // The loop, as one row rather than eight. `loop.mjs` owns which artifacts a repo is missing and
   // why; duplicating those rows here would give the user two lists that disagree the first time one
   // of them changed. This row says only whether the chain is closed, and hands off for the detail.
+  //
+  // The first pass is what one `/cortex` run can close. The rows in SECOND_ROUND are carved out of it
+  // and follow as rows of their own, so "Next → /cortex" is never the answer to a gap that another
+  // `/cortex` run cannot close.
+  const missing = s.loopMissing ?? null;
+  const firstPass = missing ? missing.filter((id) => !SECOND_ROUND[id]) : null;
+  const firstPassDone = s.loopComplete || (firstPass !== null && firstPass.length === 0);
   rows.push({
     id: "loop",
     title: "Close the artifact chain — intent → spec → plan → diff → PR → breach",
     cmd: "/cortex",
-    done: s.loopComplete,
+    done: firstPassDone,
     why:
       s.loopServed === null
-        ? "the SDLC loop artifacts: REVIEW.md, the verification block, the verifier, intent/, hooks"
+        ? "the SDLC loop artifacts: REVIEW.md, the verification block, the verifier, the agent team, intent/, hooks"
         : s.loopComplete
           ? `all ${s.loopTotal} loop artifacts that apply here are in place`
-          : `${s.loopServed} of ${s.loopTotal} in place — run \`cortex-loop.mjs .\` for which and why`,
+          : firstPassDone
+            ? `${s.loopServed} of ${s.loopTotal} in place — the rest wait on history, below`
+            : `${s.loopServed} of ${s.loopTotal} in place — run \`cortex-loop.mjs .\` for which and why`,
   });
+  // Only once the first pass is done: before that, `/cortex` above is the honest next command and
+  // will reach these itself.
+  if (firstPassDone && missing) {
+    for (const id of missing.filter((m) => SECOND_ROUND[m])) {
+      rows.push({ id, ...SECOND_ROUND[id], done: false });
+    }
+  }
 
   rows.push({
     id: "enrich",
@@ -323,13 +526,19 @@ export function nextSteps(root, index = null, overrides = {}) {
   const rows = steps(state);
   const blocking = rows.find((r) => r.blocking && !r.done);
   const next = blocking ?? rows.find((r) => !r.done && !r.optional) ?? null;
+  // The count is of REQUIRED steps. Optional ones are listed with their tick but never counted, for
+  // the same reason they never become next: they do not hold the sequence up, so they must not move
+  // the number that says how far along it is. Counting them made two surfaces disagree about one
+  // repo — the viewer ticks "see the repo as a graph" because it is that page (an override
+  // `readState` allows), so it printed 6 of 9 while cortex-next, run a moment earlier, printed 5.
+  const required = rows.filter((r) => !r.optional);
   return {
     root,
     state,
     steps: rows.map((r) => ({ ...r, next: r === next })),
     next,
-    done: rows.filter((r) => r.done).length,
-    total: rows.length,
+    done: required.filter((r) => r.done).length,
+    total: required.length,
     complete: !next,
     perChange: PER_CHANGE,
   };

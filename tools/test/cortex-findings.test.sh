@@ -79,6 +79,17 @@ scaffolds="$(printf '%s' "$offers" | grep -c '"action": "scaffold"')"
 assert_eq "1" "$scaffolds" "three missing context documents collapse into one scaffold question"
 assert_contains "$offers" "No CONTEXT.md glossary" "and the entry carries the titles, so it can say why it is asking"
 
+# --json is the whole analysis, for a program that asks about findings the worklist drops — the
+# workspace harness reads claude-setup/* kinds from it, which carry no offer. Kind is the point.
+json="$(node "$FINDINGS" "$PROJ" --json 2>/dev/null)"
+kinds="$(node -e 'const a = JSON.parse(require("fs").readFileSync(0, "utf8")); console.log(Array.isArray(a) && a.every((f) => typeof f.kind === "string") ? a.length : "bad")' <<<"$json")"
+if [ "$kinds" != "bad" ] && [ "${kinds:-0}" -gt 0 ]; then
+  _pass "--json prints every finding as parseable JSON, each with its kind ($kinds)"
+else
+  _fail "--json prints every finding as parseable JSON, each with its kind" "got: ${json:0:300}"
+fi
+[ -d "$PROJ/.cortex/findings" ] && _fail "--json writes no report" || _pass "--json writes no report"
+
 # --- writing the report ---------------------------------------------------------------------------
 
 out="$(run)"
@@ -86,8 +97,19 @@ assert_contains "$out" "findings" "the default run says how many it found"
 assert_contains "$out" "Next →" "and hands the reader the next command, because a report is not an action"
 written="$(ls "$PROJ/.cortex/findings" | wc -l | tr -d ' ')"
 assert_eq "1" "$written" "exactly one dated report per run, never a growing pile"
-run >/dev/null
+out="$(run)"
 assert_eq "1" "$(ls "$PROJ/.cortex/findings" | wc -l | tr -d ' ')" "and a second run the same day overwrites rather than accumulates"
+assert_not_contains "$out" "Replaced" "an identical re-run replaces nothing worth mentioning"
+
+# The overwrite used to be silent. Running findings before an install and again after it is the
+# natural way to see what the install changed, and the pre-install report vanished without a word.
+# One report per date stays the naming rule; what changed is that losing a different one is said.
+report="$PROJ/.cortex/findings/$(ls "$PROJ/.cortex/findings")"
+printf '# an earlier report with different findings\n' > "$report"
+out="$(run)"
+assert_contains "$out" "Replaced today's earlier report" "overwriting a DIFFERENT same-day report is said out loud"
+assert_contains "$out" "--out" "and the reader is told how to keep both next time"
+assert_eq "1" "$(ls "$PROJ/.cortex/findings" | wc -l | tr -d ' ')" "still one report per date"
 
 # --stdout is the read-only surface. It existed before --offers and is still what a human pipes.
 rm -rf "$PROJ/.cortex/findings"

@@ -2,8 +2,7 @@
 
 **Nothing to install.** The `.sh` half needs only bash (git-bash, zsh, WSL, Linux, macOS); the
 `.mjs` half needs only the Node that already ships with the plugin — no packages either way, per
-[ADR 0004](../docs/adr/0004-no-runtime-dependencies.md). The original Node installer is retired at
-`../docs/history/cortex-init.mjs.legacy`.
+[ADR 0004](../docs/adr/0004-no-runtime-dependencies.md).
 
 The split is by reader, not by taste. A tool a *user* runs on a machine that may not have Node is
 bash (`cortex-init.sh` is curl-pipeable into any repo). A tool that reads structured state the code
@@ -82,8 +81,7 @@ bash tools/cortex.sh               # writes ./cortex.html and opens it
 It reads **`.cortexignore`** to decide what counts as knowledge, so scaffolding, backups, generated
 views and skills never show up as noise. That one file is the single source of truth — read through
 `knowledge_files()` in `tools/_cortex-lib.sh`, and ported to JS in `mcp/lib/cortexignore.js` so the
-live brain agrees with the generators. (The earlier `cortex-nav.sh` / `cortex-brain.sh` are retired
-in `docs/history/retired-views/`.)
+live brain agrees with the generators.
 
 ## `cortex-sync-skills.sh` — refresh the local `/slash` command mirror
 
@@ -162,6 +160,41 @@ week's instructions against this week's code — so a fix that was correct looks
 marketplace alone does **not** move the installed cache, which is why each stage is reported
 separately instead of as one version number. Read-only. `/plugin-sync` is the ritual around it.
 
+## `cortex-claude-docs.mjs` — are the Claude Code rules still what the docs say
+
+`core/claude-code.js` vendors each official Claude Code rule with the sentence on its source page
+that states it. This re-reads those pages and confirms every sentence is still there.
+
+```bash
+node tools/cortex-claude-docs.mjs --check          # exit 1 if a rule went stale, 2 if a page could not be read
+node tools/cortex-claude-docs.mjs --json
+node tools/cortex-claude-docs.mjs --pages <dir>    # read <dir>/<page>.md instead of the network
+```
+
+A page it could not fetch is reported as unchecked, never as ok — an offline run that printed green
+would be the silent pass this exists to prevent. For the frontmatter key lists it also reports keys
+the docs list that Cortex does not know, which is informational. Maintainer-only: the weekly
+`claude-docs.yml` workflow runs it and opens a `docs-drift` issue. [ADR
+0017](../docs/adr/0017-anthropic-docs-are-the-authoring-source.md).
+
+## `cortex-site-facts.mjs` — the facts a public page states, read from source
+
+The public site restated Cortex's facts by hand and drifted from v0.15 to v2.38 unnoticed (#415).
+This extracts them instead — version, Node floor, install commands, every ritual, every MCP tool —
+as `site-facts.json`, so a page can render them and `--check` can name what moved since it synced.
+
+```bash
+node tools/cortex-site-facts.mjs                    # print the facts
+node tools/cortex-site-facts.mjs --out <file>       # write them
+node tools/cortex-site-facts.mjs --check <file>     # exit 1, one line per changed fact ("ritual /resume added")
+node tools/cortex-site-facts.mjs --check <file> --json
+```
+
+Byte-identical across runs (sorted keys, no timestamps) and no network. Rituals are the `AGENTS.md`
+table joined with the skill folders, and a row or folder the other lacks **fails** the run (exit 2)
+rather than being skipped. MCP tools come from the checkout's own `mcp/server.js`, spawned in repo
+mode and vault mode and asked for `tools/list` — what users get, not a reading of `mcp/lib/`.
+
 ## `cortex-skill-usage.mjs` — which skills anyone actually reached
 
 Every other audit reads the skills. This reads the **session record**, because a skill's real defect
@@ -202,8 +235,8 @@ when you type its name, it is just never reached. `/wizard` and `/team-add` each
 every ritual that scaffolded a repo needing manual credential setup re-explained the steps instead of
 handing off to the skill that writes the script.
 
-A ritual genuinely triggered from outside declares `reached-by: <what triggers it>` in its
-frontmatter and is reported rather than failed. `tools/test/skill-graph.test.sh` pins all of it,
+A ritual genuinely triggered from outside declares `reached-by: <what triggers it>` under its
+frontmatter's `metadata:` map and is reported rather than failed. `tools/test/skill-graph.test.sh` pins all of it,
 including that the hatch cannot be a bare `true`.
 
 ## `cortex-rm.sh` — remove a note the safe way

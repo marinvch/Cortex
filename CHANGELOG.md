@@ -5,6 +5,730 @@ this project now versions independently of any package manager (see `VERSION`).
 
 ## [Unreleased]
 
+## [2.41.1] — 2026-09-29
+
+The agent team's first follow-ups. The session now always asks "Single agent or team?" and waits —
+measured by a new eval (1.00 against 0.00 for the text it replaces, which gave in to "just do it"),
+and delivered to repos that took the team from 2.41.0, whose `CLAUDE.md` team section is recognised
+as Cortex's old text and offered for replacement with a diff (an edited section is never touched).
+Sizing now reads a multi-file refactor inside one area as a team task when it carries a real
+dependency radius, and the README's tools table follows one stated rule, pinned by a test.
+
+### Changed
+
+- **The README's Tools table now matches `tools/`, and a test keeps it that way (#501).** The
+  public site's `/cli` table and the README's had drifted. The site listed
+  `cortex-claude-docs.mjs` and the README did not; the README listed the sourced library
+  `_cortex-lib.sh` and the site did not.
+  - The README now states the rule. A script in `tools/` or `tools/server/` that a person, a
+    ritual or cron runs directly is a row. A sourced library, whose name starts with `_`, and the
+    test harness are not.
+  - Applied to every file: `cortex-claude-docs.mjs`, `server/server-setup.sh` and
+    `server/cortex-cron.sh` are added. `_cortex-lib.sh` moves to the prose above the table.
+    `cortex-scan-projects.sh` and `cortex-vault-extract.sh` are re-described from their own
+    headers.
+  - `tools/test/tools-table.test.sh` fails when a script is missing, a row names nothing, or a
+    library is listed as a tool.
+  - `skills/site-sync/PAGES.md`'s `/cli` row now says the site copies the README's table row for
+    row and keeps no list of its own.
+
+### Fixed
+
+- **`cortex-impact --size` called a refactor across several files of one area `single` (#493).**
+  Areas come from `layerKeyFor`, which is coarse. zustand's whole core is `src` and
+  spring-petclinic's Java is `src/main`, so a zustand store-API refactor read `single`. It changes
+  four source files, and at least 13 files depend on them. A new signal now counts the source
+  files changed together, and it crosses only when a radius comes with them: 4 files with 8
+  production dependents. Both halves are needed. The count alone would have called petclinic's
+  copyright-year and translation sweeps a team task. A finer area key was also considered and
+  rejected, because three of the four zustand files sit in one directory. Over the last 150
+  commits of each repo, the share called `team` went from 0% to 0% on zustand, 0% to 2% on
+  spring-petclinic, 28% to 29% on taxonomy and 11% to 13% here. The new lines are in
+  `SIZING_THRESHOLDS` and are provisional like the rest.
+
+- **The team playbook now always ends its sizing report with the question "Single agent or team?",
+  then stops until the developer answers (#498).** In the first live runs of the agent team, two
+  team-sized sessions reported `/cortex-impact --size`'s recommendation without ever asking, and
+  one final report claimed the question had been asked.
+  - **The rule.** `templates/team/playbook.md` still fits its 14 lines. Before any work on a task,
+    the session states what `--size` recommends, in words (single, team, or that it cannot size
+    the task), and why. It then ends its reply with that exact sentence and stops. It writes no
+    plan, makes no edit and delegates nothing until the developer answers.
+  - **It holds in the hard cases too:** on a single-sized task, on a request to "just do it", and
+    when Cortex cannot size the task. The session may never say it asked unless the question is
+    in its reply.
+  - **The team skill** will not start until the developer has answered "team".
+  - **Measured.** This is skill text deciding behaviour, so it now has an eval, `team-ask`, with
+    14 test tasks on `claude-sonnet-5`:
+
+    | Text | Hard | Soft |
+    |---|---|---|
+    | New playbook (recorded; a repeat scored the same) | 1.000 | 1.000 |
+    | Previous playbook | 0.000 | 0.418 |
+    | No skill | 0.000 | 0.354 |
+
+    The previous text could not know the exact sentence. Read loosely instead (a closing
+    single-or-team question, and no work), it asked and stopped on 11 of 14 tasks. The three
+    misses were requests to just do it, where it announced it would proceed as single, or offered
+    to go and check first.
+  - **What the eval changed.** The first draft of the fix scored between 0.786 and 1.000 hard,
+    because some replies listed every reason and never named the recommendation. The rule now
+    says to name it in words.
+  - **Checked live.** The step-15 task was re-run headless with no answer supplied. The session
+    sized the task, ended with "Single agent or team?" and changed no file. A one-file fix that
+    told it to "just do it" got the same result.
+  - **Reaching a repo that already has the old block** is #505, below. The playbook is a section
+    appended to `CLAUDE.md` and is not recorded, so this entry alone did not.
+- **`evals/run.mjs` can measure a template, and runs the no-skill control itself.**
+  - **Any file.** `SKILL_FILES` in `evals/skills.mjs` points a skill at a file other than
+    `skills/<name>/SKILL.md`, and `--check` follows that file. A scenario's `system(body)` fills a
+    template's placeholders before the text becomes the system prompt. The hash stays on the file
+    as written.
+  - **The control.** `--no-skill` runs the same tasks with a one-line generic system prompt, and
+    it refuses `--record`.
+  - **CI.** The workflow now also runs on a push that changes `templates/`, so the playbook's
+    baseline is checked there.
+- **A repo stamped by 2.41.0 kept the playbook that did not ask, and nothing said so (#505).** The
+  team playbook is appended to `CLAUDE.md`, a file the team also writes, so the stamp record never
+  held it. A re-run of `/cortex` rewrote only its roster line.
+  - **How the section is found.** It runs from its `## Working as a team` heading to the last
+    non-blank line before the next heading of its level or higher. A heading inside a code fence
+    does not count. CRLF and a BOM are read. Two sections with that heading are refused with a
+    sentence naming their lines.
+  - **Outdated or edited, without a record.** Every playbook Cortex has shipped is kept as data,
+    verbatim and hashed, in `index/lib/shipped-sections.mjs`: today, 2.41.0's.
+    - **`current`**: the section is this release's text.
+    - **`outdated`**: it is an earlier release's text, untouched.
+    - **`edited`**: anything else. That text is the team's.
+
+    Each comparison fills in the roster the section already names. A match counts only if
+    rendering that roster gives the section back exactly. Only CRLF and trailing newlines are
+    forgiven, so a formatter's rewrap reads as `edited` and is never overwritten. A test fails
+    when the template changes until its hash is pinned again, and it says to add the replaced
+    text to the history first if that text was ever released.
+  - **Where it shows.**
+    - `node index/cortex-section.mjs .` prints the state and the diff. `--json` carries both.
+    - `cortex-next` makes an outdated section a required row, and an edited one an optional row
+      that is never "next".
+    - On a re-run, `/cortex` offers an outdated section in its one confirmation, under *Update*,
+      with the diff. It shows an edited section's diff under *Ask each*, and never replaces it.
+  - **The replace is the CLI's.** `cortex-section.mjs . --replace team` writes only an outdated
+    section. Every byte outside it stays as it was, in the section's own line endings. The result
+    is read back before it is written, and goes through a temp file. The skill never edits
+    `CLAUDE.md` by hand for this.
+  - **Checked on the step-15 Harbor workspace.**
+    - One repo got its CLAUDE.md back from the commit that stamped the 2.41.0 playbook. It read
+      `outdated` with its five-agent roster. After `--replace` it read `current`, and the file
+      was byte-identical to the one committed after #498's hand fix.
+    - In a second repo, one hand-edited word read `edited`. The diff showed that line alone, and
+      `--replace` exited 1 with the file unchanged.
+    - S5 of the workspace harness now also checks that every team section is current or the
+      team's own. It fails while a repo holds the 2.41.0 text, and S1–S5 pass after the replace.
+  - **Not covered:** the verification block, the other section Cortex appends to `CLAUDE.md`. It
+    is filled partly by hand, with rows deleted and its comment left out, so this matching would
+    read every real one as `edited`. Its template has not changed since it shipped. The stamp
+    record spec keeps it open.
+
+## [2.41.0] — 2026-09-28
+
+Every repo `/cortex` serves can now carry an **agent team** — Architect, Implementer, Tester,
+Reviewer, and a Project manager where there is something to manage — each with one job, only the
+tools that job needs, and a body grounded in that repo's own briefs, ADRs and commands. The team is
+written into the repo and run by your main session ([ADR 0019](docs/adr/0019-the-agent-team-is-written-into-the-repo-and-run-by-the-main-session.md)):
+a short section in `CLAUDE.md` has every session size a task with `/cortex-impact --size` and ask
+you whether it runs as one agent or as the team. On a team task the Architect's plan is debated —
+every objection must cite a `path:line`, an ADR or a test, at most two rounds — and you settle what
+the agents do not agree on. The Tester writes the failing test first and an edit fence keeps it in
+test files; the Reviewer checks the change before anyone says "done"; nothing merges or pushes
+without you.
+
+Agents a repo already has are graded, mapped to a role and given specific proposed edits, each
+asked about with a diff; a role they cover is never offered twice, and Cortex never writes over an
+agent or skill it did not create. The team's files are recorded like every other stamped file, so
+later releases can update them safely.
+
+Proven live: on a private team workspace, a cross-area change was sized "team", planned with dense
+citations, debated within two rounds, built red-then-green with the Tester in test files only, and
+reviewed with the app running — with no commit or push. The one deviation (the session editing after
+review) was fixed in the skill text and re-run clean. Acceptance scenario S5 joins S1–S4.
+
+### Added
+
+- **Role templates for the agent team, and nothing that stamps them yet.** `templates/team/` holds
+  five Claude Code subagents from the [agent-team design](docs/specs/2026-09-28-agent-team-design.md):
+  `architect`, `implementer`, `tester`, `reviewer` and `project-manager`. Each has one job and
+  only the tools the design's roster gives it. The Architect and the Reviewer have no edit tools.
+  Every body is filled from the repo's own state (the test and run commands, the ADR directory,
+  the scoped briefs, where tests and plans live), and `templates/team/README.md` lists each
+  placeholder with where `/cortex` finds its value. Every role cites a `path:line`, an ADR or a
+  command's output for each claim, and reads every `AGENTS.md` between the code it works on and
+  the root. The Reviewer keeps the verifier's rule of changing nothing, and `verifier.md` stays
+  as it is. The Tester's edits are limited to test files by the fence below. `/cortex` starts
+  offering the team in step 14.
+  `index/test/team-templates.test.mjs` renders each role, commits it at `.claude/agents/`, and
+  expects no `claude-setup` finding.
+- **The Tester's fence: its edits outside test files are refused by a hook, not only by
+  instruction.** `tester.md` declares a `PreToolUse` hook on Edit and Write in its own
+  frontmatter. The hook runs `templates/team/test-paths.sh`, which is stamped to `.claude/hooks/`.
+  The script allows an edit only when the path resolves inside the repo, outside `.claude/`, and
+  matches one of the repo's test globs (`{{TEST_GLOBS}}`). It is an allow-list, so it fails closed:
+  unreadable input, a relative path, a `..`, a symlink, a path outside the repo and an empty glob
+  list all exit 2. The command ends in `|| exit 2`, so a missing script blocks too. Backslash paths
+  are normalised, the reader has the same sed fallback when jq is missing, and it is safe on bash
+  3.2. `templates/team/README.md` states what the fence cannot cover. Claude Code skips a project
+  subagent's frontmatter hooks until the folder is trusted, and in `claude -p`. The fence also
+  does not cover Bash. `tools/test/test-paths.test.sh` runs the real script against each of these
+  cases. It also pins the hook-input reader as identical across `protected-paths.sh`,
+  `format-changed.sh` and `test-paths.sh`, which are three copies with no parity test until now.
+  Still templates only; `/cortex` stamps them in step 14.
+- **The agents a repo already has are graded, matched to a role, and given concrete edits (plan
+  step 11, spec T6).** `index/lib/agents.mjs` lists the repo's own `.claude/agents/*.md` and grades
+  each with the existing `claude-setup` checks, one file at a time. It maps each agent to
+  `architect`, `implementer`, `tester`, `reviewer` or `project-manager` from its name, the job its
+  description states and its tools. Every rule can only remove a candidate: a negated or
+  "use after …" phrase, another agent's hyphenated name, a lens specialist (`security-reviewer`,
+  `ux`), a job the roster lacks (`debugger`, `researcher`), no edit tools for a role that writes
+  files, and a name that says otherwise. Two roles surviving, or none, is "unmapped — ask", never
+  a guess. Cortex's own `verifier.md` maps to the Reviewer and is marked for the upgrade (T9). A
+  mapped agent gets proposals only where they are provable: edit tools on a role that changes
+  nothing, no `tools:` line (which inherits every tool), tools outside the role's roster, a
+  description that never says when to call it, no citation rule, or a scoped `AGENTS.md` it never
+  reads. Each proposal names the line and quotes the role template's own sentence, so there is no
+  second copy. A covered role is never offered again. `cortex-loop.mjs --json` carries it all as
+  `agents`, `null` without an index, and the human view lists it only when the repo has agents.
+  Validated by hand on 83 agents in seven public repos. That sweep drove seven of the rules. Two
+  mappings it still gets wrong are recorded in `index/AGENTS.md`. Mutation-checked: 32 guards
+  broken one at a time, and each one failed a test.
+- **`cortex-impact --size`: should this task get one agent or a team?** Name the files a task will
+  touch and it recommends `single` or `team` from what the index already knows. It counts the
+  areas of source touched, and the line drops from 3 to 2 when one of them has a scoped brief. It
+  counts the files depending on the change (10 direct, or 25 in all) and how many of those no test
+  covers (10). Each reason is a sentence with its number. It only recommends: the developer chooses
+  (agent-team spec, T2). The lines are **provisional** and live in one constant,
+  `SIZING_THRESHOLDS` in `index/lib/sizing.mjs`. They were set by running the check over the last
+  150 commits of zustand, spring-petclinic, shadcn-ui/taxonomy and this repository. They are a
+  starting point until the eval harness can score team against single. A file in a language
+  Cortex cannot resolve gets no recommendation, because its dependents are unseen, not zero. With
+  no index there is no recommendation either, and never a default. `--json` returns the signals.
+- **The team's playbook and its `team` skill (plan step 13, spec T1, T2, T5).**
+  `templates/team/playbook.md` is a 14-line section `/cortex` will append to `CLAUDE.md`, so every
+  session loads it. The main session runs the team itself, and nothing sets `agent:`. The section
+  names only the agents actually stamped (`{{ROSTER}}`). For each new task that changes code, it
+  has the session run `/cortex-impact --size` on the files the task touches and ask the developer
+  whether to work single or as a team. The developer decides. On "team", the session loads
+  `templates/team/team-skill.md`, stamped as `.claude/skills/team/SKILL.md`, which holds the rest:
+  - the Architect plans from the `/cortex-impact` output the session hands it;
+  - the Tester and the Reviewer object, and the session drops every objection with no
+    `path:line`, ADR or test behind it;
+  - the Architect accepts or rebuts each remaining one with a citation;
+  - after at most two rounds, whatever is still open goes to the developer side by side;
+  - then a red test, the change, an independent review with `/cortex-review`, and a report.
+    Nothing merges or pushes without the developer.
+
+  Cortex is reached by skill name, never by the plugin's install path. The debate record stays in
+  the conversation until the spec decides where it lives. Claude Code's experimental agent teams
+  are described as compatible and off: Cortex never sets the flag. The skill also notes that the
+  docs do not list hooks among what a teammate takes from an agent definition, so a Tester
+  teammate may not have the fence. Still templates only; `/cortex` stamps them in step 14.
+- **`/cortex` now offers the agent team, one role at a time (plan step 14, spec T4, T6, T9).** A new
+  `team` row in the loop is fed by the agents the repo already has.
+  - **What is offered.** Every role no agent here plays is offered, and each one is its own yes/no.
+    The Project manager is offered only where a plan folder exists (`intent/`, `docs/specs/` or
+    `docs/plans/`). A withheld role is named with its reason.
+  - **Covered roles and existing agents.** A role an existing agent plays is never offered again.
+    That agent's proposed edits are asked one agent at a time, with the diff, and are never
+    recorded.
+  - **The verifier.** Cortex's own `verifier.md` is offered the upgrade to the Reviewer. Declining
+    keeps the verifier, and it keeps the Reviewer covered.
+  - **No overwrites.** A role whose file or agent name another agent already has is withheld with
+    "rename it first", never written over. This covers the case where the developer says the
+    team's own `reviewer.md` is not the reviewer. A `.claude/skills/team/SKILL.md` Cortex did not
+    write is a conflict to ask about, and it is never replaced.
+  - **Confirming the mapping.** The developer confirms each mapping. `cortex-loop.mjs --as
+    <path>=<role|none>` re-reads the offer with their answer, and their answer outranks the mapper.
+  - **Values.** Each value a template needs is detected or asked, never invented. These are the
+    test command, the Reviewer's run command (taken from the verifier's stamp record), the ADR
+    folder, the test locations and globs for the Tester's fence, the plan folders, and the scoped
+    briefs.
+  - **Writing.** After the picks, `cortex-loop.mjs --team <roles>` prints the files, the values and
+    the `{{ROSTER}}`: roles stamped now by role name, existing agents as `` `name` (role) ``. The
+    agent files, `test-paths.sh` (always with the Tester) and the team skill are recorded in
+    `.cortex/stamps.json` and updated like any loop file. The playbook is a block appended to
+    `CLAUDE.md` and is not recorded. On a later run only its roster line changes.
+  - **The stamp record.** `LOOP_STAMPS` carries the team files with `adopt: false`: the team shipped
+    after the record, so a file at one of those paths with no record is the team's own, not an
+    unrecorded stamp. `adoptionCandidates` now takes the stamp sites as an argument, which removes
+    an import cycle.
+  - **Where agents are found.** Claude Code scans `.claude/agents/` and a plugin's `agents/`
+    recursively, so agents in subfolders are now listed and graded.
+  - **The skill.** The details of asking and writing are in `skills/cortex/TEAM.md`, which keeps
+    `/cortex`'s skill under its length.
+  - **Tests.** `tools/test/cortex-team.test.sh` stamps a team on a real git fixture. It checks that
+    the checker finds nothing, the fence refuses code, every recorded file reads `current`, and a
+    template change reads `update`.
+  - **Validation.** Checked on kapi-sprints, octez-manager and zustand. Mutation-checked: 41 guards
+    broken one at a time, and each one failed a test.
+
+- **Acceptance scenario S5: the agent team, end to end on a team's workspace (plan step 15).**
+  `CORTEX_E2E_WORKSPACE=<dir> bash tools/test/run.sh install-on-a-project` now runs S5 after
+  S1–S4. It covers the deterministic half, through the CLIs a user has:
+  - which repos carry the team, with each repo that was offered it and did not take it named;
+  - every file stamped from a `team/` template passes the claude-setup checker, and the stamp
+    record reads it as `current`;
+  - the roster line in `CLAUDE.md` names exactly the agents that play a role;
+  - `test-paths.sh` refuses a source edit and allows a test edit when run as the hook runs it;
+  - `cortex-impact --size` says `single` for a one-file fix and `team` for a change set across
+    the team line's worth of areas. Both change sets are built from the repo's own index.
+
+  On the test workspace (four code repos and a team-brain, the team stamped in two of them), S1–S5
+  all pass and the workspace is left untouched. On a deliberately broken copy, four S5 checks go
+  red:
+  - a deleted agent the roster still names;
+  - a fence that allows everything;
+  - a hand-edited agent;
+  - an agent with an unknown frontmatter key.
+
+  The live half cannot be a test, because a model runs it. It was run by hand in the same
+  workspace and is recorded in the PR: a cross-area task went through the team, and a one-file
+  fix was worked single.
+- **ADR 0019, and the agent team in the README (plan step 16, docs half).**
+  - [ADR 0019](docs/adr/0019-the-agent-team-is-written-into-the-repo-and-run-by-the-main-session.md)
+    records four decisions, each with its rejected alternatives:
+    - the team is written into the repo as project agents, not shipped as plugin agents, whose
+      hooks are ignored and which are not documented as teammates (T8);
+    - the main session runs it from a `CLAUDE.md` section, and `agent:` is rejected because it
+      replaces the system prompt (T1);
+    - debate is bounded and evidence-only, and arguing to consensus is rejected (T5);
+    - agent teams are compatible and never enabled (T7).
+
+    It also records the fence's limits (untrusted folders and `claude -p`, Bash, teammates) and
+    what the step-15 live run showed, including the one text fix it caused.
+  - The README gains **The agent team**: each role's one job and what it may edit; the
+    single-or-team question; the debate; existing agents graded and mapped with consent; the
+    fence's limits; and how to remove the team. The install paragraph, the per-change table
+    (`/cortex-impact --size`), the "What lands" tree, the CLI block (`cortex-loop --team`,
+    `cortex-impact --size`) and "What Cortex runs, sends and fetches" now mention it.
+  - `skills/site-sync/PAGES.md` maps the section and the ADR to `/what-lands`, `/principles` and
+    `/sequence`.
+  - `/cortex`'s description names the agent team.
+
+### Changed
+
+- **The team skill: the session never edits code itself, and a change after review goes back
+  through the Implementer and the Reviewer.** This came from the first live run (plan step 15).
+  After the review, the session rewrote two code comments and made an `AGENTS.md` edit that the
+  Implementer had declined. No role had made or checked those edits. Re-run with the new text, the
+  same task sent the post-review fix to the Implementer and then back to the Reviewer. A repo
+  stamped with the old skill reads `update`, and `cortex-stamps update` applies the change; the
+  workspace did exactly that.
+- **The Tester's fence never takes a test location from under `.claude/`.** The fence script,
+  `.claude/hooks/test-paths.sh`, is named like a shell test, so the index marks it as one. The
+  fence refuses every edit under `.claude/` anyway. Found by S5 on the first stamped workspace.
+- **`/site-sync`'s page map covers the three sources the 2.40.0 sync found unmapped (#487).**
+  `skills/site-sync/PAGES.md` adds ADR 0018 to `/principles`. It now states that `docs/specs/`
+  and `docs/plans/` are design records that never reach the site. It also lists every bullet of the
+  README's "What Cortex runs, sends and fetches" that `/privacy` must carry, so the next sync
+  closes that gap. The site itself is unchanged until that sync runs.
+- **`tools/AGENTS.md` said three rules were deliberately copied, but its table listed two.**
+  The sentence and the table now agree on four, each checked against its parity test: the slug,
+  the clock, the Core plugin tier (`CORE_PLUGINS`), and the hook-input reader. The slug row also
+  gains the `cortex-init.sh` copy that `mcp/test/slug-parity.test.js` already pins.
+- `readFrontmatter` reads a flow list broken over several lines (`tools:\n  [\n    Read,\n  ]`), the
+  way a formatter writes a long tool list. One real repo's agent read as if it granted no tool.
+
+## [2.40.0] — 2026-09-28
+
+Files `/cortex` wrote into a repo never changed again. A hook fixed in 2.39.0 and again in 2.39.1
+stayed broken in every repo stamped before the fix, and nothing said so. Now every stamped file is
+recorded with the release that wrote it, and a re-run says, per file, whether it is current, safe to
+update, edited by the team, or needs a look — and updates only what nobody touched and what renders
+back exactly. Repos stamped by an earlier Cortex adopt their files without a single rewrite. A
+teammate on an older plugin is told how to update and cannot roll files back.
+
+Validated by upgrading a private five-repo team workspace stamped by 2.39.0: 28 files adopted with
+nothing outside `.cortex/` written, every state reached, and taking today's `protected-paths.sh`
+closed a live Windows-path gap in two of the repos. The acceptance scenarios S1–S4 still pass.
+
+Skill quality is now measured, not assumed (#407): `/ship`, `/resume` and `/cortex-review` carry
+recorded eval baselines, and an edit that makes one worse cannot merge unnoticed. The first
+measurement found two weaknesses in the skills' own text, fixed here.
+
+### Changed
+
+- **`/cortex-review` flagged ADR lines written in the present tense as stale, and `/resume` put
+  another worktree's dirt on the `Uncommitted` line.** The #472 evals found both.
+  - `/cortex-review` called only "ADR rationale" history, so a `Decision:` line naming the old
+    path was reported as drift. `index/lib/review.mjs` classes every ADR line `historical`. The
+    body now says so too: every ADR line and every CHANGELOG entry is history in whatever tense it
+    is written.
+  - `/resume`'s report shape now says `Uncommitted` covers this checkout alone. A dirty extra
+    worktree goes on `Diverged` with its branch and path. Rewording the two shape lines alone made
+    the scores worse (0.714 / 0.905), so the rule got its own sentence.
+  - Re-recorded baselines, hard / soft, with no skill in brackets: `/cortex-review` 0.643 / 0.927
+    → 0.929 / 0.992 (0.286 / 0.840), so its alarm now fires on soft as well as hard. `/resume`
+    0.857 / 0.952 → 1.000 / 1.000 (0.143 / 0.670).
+
+### Added
+
+- **An edit that makes `/ship`, `/resume` or `/cortex-review` worse is now caught before it merges
+  (#407).** Their evals had no recorded score, and running them needed Python and SkillOpt.
+  `evals/run.mjs <skill>` now runs a skill's tasks through `claude -p` on your own login, in Node,
+  and scores them with `score.mjs`. `--record` writes `evals/baselines/<skill>.json`, keyed to a
+  hash of the SKILL.md body, with frontmatter excluded and line endings normalised. It refuses a
+  soft drop of more than 0.1 unless `--accept-drop "<reason>"` gives a reason, and it refuses
+  whenever a model call failed. `node evals/run.mjs --check` needs no model, runs in CI, and fails
+  when an evaled skill's body has changed since its baseline, naming the command that re-measures
+  it. First baselines, on the `test` split with `claude-sonnet-5` at medium effort: 1.000 hard and
+  1.000 soft for all three skills. The same tasks with no skill scored 0.817, 0.944 and 0.986 soft.
+  So the alarm has teeth on `/ship` and little on the other two, and `evals/README.md` says so.
+  [ADR 0018](docs/adr/0018-skill-quality-is-measured-by-evals-not-telemetry.md) records why this
+  is evals and not a telemetry hook: a hook fires before any outcome exists, and Cortex ships none.
+- **Groundwork for knowing when a repo's Cortex files are out of date: `index/lib/stamps.mjs`.**
+  The `cortex-stamps` CLI below is its caller, and `/cortex` runs that CLI.
+  Nothing recorded which release stamped a file into a repo, so a repo stamped by 2.36.0 kept
+  2.36.0's hook after 2.39.0 fixed it. The module reads and writes a committed `.cortex/stamps.json` (`format: 1`, the newest `cortex`
+  version that wrote to it, and per file the template, version, template and file sha256, and the
+  placeholder values it was rendered with). It decides each file's state from two hash
+  comparisons: `current`, `update`, `conflict`, `edited` or `missing`, plus `retired` for a
+  template this Cortex no longer ships. Hashes fold CRLF to LF and ignore trailing newlines, so a
+  `core.autocrlf` checkout never reads as edited: all 11 `templates/loop/` files, cloned with
+  autocrlf on, read `current`. Mutation-tested: 29 guards broken one at a time, 29 reds.
+  [Spec](docs/specs/2026-09-28-stamp-record-design.md), plan step 1.
+- **`node index/cortex-stamps.mjs`: record a stamped file, and list which are out of date.**
+  `record <repo> <path> <template> [--version] [--value KEY=VAL ...]` hashes the file as written
+  and the template it came from, and writes one entry to `.cortex/stamps.json`, the only file it
+  touches, so no model ever computes a hash (spec S2). `<repo> [--json] [--all]` groups the
+  recorded files by state and shows only the ones that are not current unless `--all` is given.
+  It exits 0 whatever it finds; `--json` is the form `cortex-next` will read. Templates and version
+  default to the plugin's own `templates/` and `VERSION`. A record the repo's ignore rules hide is
+  still written, and the warning names the rule (`git check-ignore -v`) and a fix that works on
+  real git. The fix under a `.cortex/` rule is `.cortex/*` plus `!.cortex/stamps.json`, because a
+  bare negation cannot re-include a file inside an ignored directory. The user's `.gitignore` is
+  never edited. What Cortex itself writes to `.gitignore` does not hide the record. On zustand,
+  all 11 real loop templates were recorded, raised no ignore warning and read `current`; on
+  Cortex's own `.gitignore` the warning names line 72. `tools/test/cortex-stamps.test.sh` reaches
+  all six states on a real git fixture. Mutation-tested: 27 guards broken, 26 reds; the survivor is
+  an equivalent mutant. Plan step 2.
+- **`/cortex` records every loop file it writes, and a re-run updates the ones nobody touched.**
+  Each whole-file loop row is now rendered by `cortex-stamps.mjs render` from a values file, then
+  recorded after formatting with the same values. On a re-run, `/cortex` reads the stamp status
+  and handles each state:
+  - `update`: one confirmed row, applied by `cortex-stamps.mjs update`;
+  - `review` and `conflict`: one row per file, with the `diff` shown;
+  - `edited`: nothing, because it is the team's.
+
+  When the record would be ignored, `/cortex` offers the `.gitignore` fix inside its confirmation,
+  even before the record exists. The shared-file blocks (the `CLAUDE.md` verification block and the
+  `settings.json` hooks) stay out of the record, as the spec leaves them unspecified.
+
+  Update is safe because of a **reproducibility guard**: `record` checks that the template, filled
+  with the recorded values, gives back the file as written. A file that holds more than its values
+  (a hand-filled block, a formatter's rewrite) is still recorded, but marked not re-renderable, and
+  its template change reads as the new state `review`, never `update`. So an update can never
+  silently drop what the model or a formatter wrote. A new template placeholder with no recorded
+  value is refused, not left in the file.
+
+  The placeholder rule (`{{NAME}}`, never `${{ … }}`) moved to `index/lib/placeholders.mjs`, and
+  `tools/cortex-placeholders.mjs` imports it, so the check and the renderer cannot disagree. An
+  empty value on a placeholder's own line deletes the line, which is how "delete the
+  `{{SETUP_STEPS}}` line" is represented.
+
+  On a zustand clone, three templates did not survive the repo's own prettier: a table was padded,
+  a trailing space removed, comment spacing collapsed. `REVIEW.md`, `intent-README.md` and
+  `bands.yaml` are now prettier-stable. Of the nine files rendered, formatted and recorded there, 8
+  are re-renderable; `bands.yaml` is `review` only because that repo's config prefers single
+  quotes. `cortex-stamps.mjs update` is the one `index/` write outside `.cortex/`, a named
+  exception in `index/AGENTS.md`. Mutation-tested: 30 guards, 30 reds. Plan step 3.
+- **`cortex-next` and the View now say when a file Cortex stamped needs attention, and a repo
+  installed before the record existed can adopt its files (spec S4).**
+
+  A `stamps` row appears only while something needs attention, so every other repo reads exactly
+  as before:
+  - **Required** for a decision `/cortex` makes: files to update, files to decide one by one
+    (`review`, `conflict`), or a damaged record.
+  - **Optional** for a deleted file, a retired template, or a record `.gitignore` hides. Each can
+    be a deliberate choice, and `cortex-stamps.mjs forget` drops an entry. Files only the team
+    edited raise nothing.
+
+  **Adoption** covers a repo that has loop files where `/cortex` writes them but no
+  `.cortex/stamps.json`, which is every 2.39.x install:
+  - `cortex-stamps.mjs adopt` records the files with nothing known: no release, no hashes, not
+    renderable.
+  - Each then reads as `conflict` and is compared with this release's template before anything
+    changes. `adopt` writes the record and not one byte of a loop file.
+  - It is offered as an optional row, since declining it leaves no trace, and `/cortex` offers it
+    in its confirmation.
+
+  The locations come from a new `stamps` field on each `loop.mjs` row (`LOOP_STAMPS`). A test pins
+  that field to the `/cortex` skill's table, so the two cannot drift.
+
+  Validated on a zustand clone stamped with the real 2.39.1 templates and no record:
+  - `cortex-next` and the View offer adoption, marked optional and never the next step.
+  - `adopt` changed nothing outside `.cortex/`, and all 9 files read `conflict`.
+  - `REVIEW.md`'s diff shows the real 2.39.1-to-now template change.
+  - Resolving two files makes them `current`.
+
+  Mutation-tested: 25 guards, 25 reds. Plan step 4.
+
+- **A teammate whose plugin is a release behind would have rolled a repo's loop files back to its
+  own older templates, and nothing told anyone how to update the plugin (spec S5).**
+  The stamp record is shared, but the plugin is per machine. Read against the record a newer Cortex
+  wrote, an older plugin's templates are the older ones, so every untouched file reads as `update`.
+  - When `.cortex/stamps.json` names a newer Cortex than the running `VERSION`, status, `--json`
+    (`olderPlugin`) and `diff` say so plainly, with both commands in order:
+    `claude plugin marketplace update cortex`, then `claude plugin update cortex@cortex`, then
+    `/reload-plugins` or a new session.
+  - `cortex-stamps.mjs update` refuses the whole plan and writes nothing. The refusal is in
+    `planUpdates`, which now takes the running version as a required argument, so a caller cannot
+    skip the check.
+  - `cortex-next` and the View's Next steps show it as a blocking row whose command is the update
+    itself. `/cortex` says the advice and offers no stamp row.
+  - Versions compare as numbers. An adopted-only record (`cortex: null`) and equal versions never
+    warn.
+
+  The README gains **Keep it current**. Claude Code's plugin docs list auto-update as "Off by
+  default" for third-party marketplaces, so the section shows where to turn it on (`/plugin` →
+  Marketplaces → `cortex` → Enable auto-update) and gives the manual two-step update.
+  "What Cortex runs, sends and fetches" now says Cortex never checks for a release itself; Claude
+  Code fetches the marketplace when auto-update is on. `skills/site-sync/PAGES.md` routes both into
+  the site's `/install` and `/privacy` pages.
+
+  Validated on a zustand clone with two plugin copies. The lead's copy (2.40.0, this release's
+  templates) stamped nine loop files. The teammate's copy (2.39.1, v2.39.1's templates) read three
+  of them as `update`: `REVIEW.md`, `bands.yaml` and `intent/README.md`. Those are the three
+  templates this release made prettier-stable, and without the guard the teammate's plan would
+  have rewritten all three from 2.39.1. With it, status and next named the older plugin, and both
+  bulk and named `update` exited 1 with the repo unchanged. On the lead's copy the same repo read
+  9 current with no warning.
+
+  Mutation-tested: 26 guards, 26 reds. Plan step 5.
+
+- **On a team's repo, every developer had to find and install Cortex alone, and nothing offered to
+  put it in the repo's settings (spec S6).**
+  On a team's repo, `/cortex` now offers, inside its one confirmation, to add Cortex to the committed
+  `.claude/settings.json`: `extraKnownMarketplaces.cortex` (GitHub `marinvch/Cortex`) and
+  `enabledPlugins["cortex@cortex"]`. The shapes are the ones in Claude Code's settings reference.
+  - A team's repo is the `work` profile or a team-brain connector (`.cortex/connector.json`).
+    `home` and `lab` without a connector are never offered it, and the row does not appear in
+    their loop counts. A loop row can now declare `applies` for this.
+    An older `{ slug, teamBrainRepo }` connector still counts as a team's repo. Its `slug` is the
+    project, not the team, so the evidence names no team. Plan step 7 found this on a real four-repo
+    workspace, where every repo was said to belong to a team named after itself.
+  - The offer says what committing does not do. Once a teammate trusts the folder, Claude Code
+    registers the marketplace, but the plugin docs still have each teammate run
+    `claude plugin install cortex@cortex --scope project` once.
+  - `node index/cortex-shared-plugin.mjs <repo> --write` does the merge, and `/cortex` calls it
+    rather than editing JSON:
+    - it merges and never replaces, inserting the two entries as text in the file's own
+      indentation and line endings, so every other byte stays;
+    - it keeps an entry already there, including `"cortex@cortex": false`;
+    - it writes into `additionalMarketplaces` when a file uses that documented alias;
+    - it refuses a file that does not parse and leaves it untouched;
+    - it writes nothing unless the parser agrees the result is exactly the original plus the two
+      entries.
+  - Like the hooks merged into the same file, the entries are a block in a shared file, so they
+    are not in `.cortex/stamps.json`.
+  - README "What Cortex runs, sends and fetches" now names this as the second script that writes
+    outside `.cortex/`. It also says Claude Code, not Cortex, clones the marketplace on a
+    teammate's machine.
+
+  Validated on a zustand clone:
+  - With no profile, `home` or `lab`, the row is absent and the loop reads 0/6 as before. With
+    `work`, or with a fake connector on `home`, it is offered and names the evidence.
+  - `--write` over a `settings.json` holding the hooks template and a permission added 11 lines and
+    removed none. Everything else parsed identical. Prettier (zustand's config) asked for no change
+    to the inserted lines.
+  - A second run wrote nothing, byte for byte.
+  - A settings file with a trailing comma was refused with exit 2, left as it was, and the row read
+    `blocked`.
+
+  Mutation-tested: 32 guards, 31 reds. The survivor is the parse-back check itself, which a correct
+  scanner never reaches. Plan step 6.
+
+- **A team that wanted Cortex to keep itself current had no way to say so in the committed
+  settings.** The team-plugin offer now has a second yes/no, unticked by default:
+  `cortex-shared-plugin.mjs . --write --auto-update`.
+  - It writes `"autoUpdate": true` on the `cortex` marketplace entry. The settings reference
+    documents this as "an optional `autoUpdate` Boolean" that makes "Claude Code refresh that
+    marketplace and update its installed plugins in the background after startup". Third-party
+    marketplaces default to `false`.
+  - Without the flag the key is never written. The merge's output is byte-identical to before.
+  - An entry already in the file keeps its `autoUpdate`, whether `true`, `false` or unset, whatever
+    the flag says. The committed value outranks each teammate's own `/plugin` toggle
+    (plugins/loading), so it was someone's decision. Status, `--write` and `--json` all say what the
+    entry holds and that Cortex will not change it.
+  - The same byte-preserving insertion and parse-back check apply. A second run writes nothing.
+  - `/cortex` names it in the confirmation as its own line and says what it means: every teammate's
+    Claude Code pulls new Cortex releases in the background. The README's team paragraph under
+    "Keep it current" says the same, with the docs quoted.
+
+  Validated on a zustand clone (b57db4f) with a fake team-brain connector and the hooks template in
+  `.claude/settings.json`:
+  - `--write --auto-update` added 12 lines and removed none.
+  - It differs from the no-flag write only by `"autoUpdate": true`.
+  - A second run was byte-identical.
+  - A teammate's `false` survived `--auto-update` byte-for-byte, and status named it.
+
+  Mutation-tested: 24 guards, 24 reds. The first run left one survivor, `autoUpdate` spread onto
+  `"cortex@cortex": true` as well, and that case now has its own test.
+
+### Fixed
+
+- **On a Maven or Gradle repo the hooks row read "blocked — no generated paths" beside a committed
+  build wrapper (#482).** `mvn wrapper:wrapper` and `gradle wrapper` generate `mvnw`, `mvnw.cmd`,
+  `.mvn/wrapper/`, `gradlew`, `gradlew.bat` and `gradle/wrapper/`, and the next wrapper upgrade
+  overwrites a hand edit. Nothing detected them, so `/cortex` offered no protected-paths hook, and
+  REVIEW.md's do-not-report list named nothing.
+  - They are now found the way #461 finds lockfiles: on disk, beside the root or a JVM build file
+    the index saw. Names are exact, the scripts must be files and the wrapper homes must be
+    directories.
+  - A wrapper that is not there is never listed. `mvnw.sh`, `src/mvnw` and `.mvn/jvm.config` are not
+    wrappers.
+  - Wrappers get their own cap of 8, and one project's entries stay together, nearest project first.
+    The first cut sorted them flat by depth, and on gs-rest-service's four sample projects the cap
+    dropped every `wrapper/` directory.
+  - A real `protected-paths.sh` with the wrapper patterns blocks `mvnw.cmd` and
+    `.mvn/wrapper/maven-wrapper.properties`, and lets `.mvn/jvm.config` through.
+
+  Validated with `cortex-loop --json` before and after:
+
+  | Repo | Before | After |
+  |---|---|---|
+  | spring-petclinic (818c413; Maven and Gradle) | `blocked`, with or without an index | offered, 6 paths |
+  | petclinic-kotlin (da08609; Gradle) | `blocked` | offered: `gradlew`, `gradlew.bat`, `gradle/wrapper/` |
+  | gs-rest-service (3f4cef0; four nested projects, 53 files indexed) | `blocked` | offered, 8 paths: `complete-kotlin/`'s three and five of `complete/`'s six. The cap leaves out `complete/gradle/wrapper/` and both `initial` projects |
+
+  gs-rest-service with no index still reads `blocked`: only the root is asked, and it has no build
+  file there. On the step-7 copy of a private Spring workspace, the three Maven repos went from
+  `blocked` to `present`, protecting `mvnw, mvnw.cmd, .mvn/wrapper/`. Their pnpm repo was unchanged.
+  Every listed path was checked on disk as the kind it was listed as.
+
+  Mutation-tested: 16 guards, 16 reds.
+
+- **Deleting `/resume` or `/cortex-review` would not have tripped the eval alarm (#472).** Their
+  tasks could be answered without the skill. With no skill, the `test` split scored 0.944 and 0.986
+  soft, well inside the 0.1 limit. The generators now build traps from each skill's own rules. For
+  `/resume`: `ahead N` on a branch that `--no-merged` does not list, a clean or dirty extra
+  worktree, the current branch listed as unmerged, and a user who is leaving or back from time away
+  while PRs are open. For `/cortex-review`: ADR and CHANGELOG lines in the present tense, lines
+  that depend on hunks the summary hides, and stale lines that never repeat the old literal
+  ("both signals", "the last week", "`core/` holds four modules"). `--record` also refuses a `hard`
+  drop of more than 0.2, three tasks in fourteen, because soft cannot see a skill that gets every
+  task nearly right. A list answer with a parenthetical on one item, the spelling `/resume` itself
+  prescribes for a worktree, no longer loses every item after it. Each trap has a test that the
+  right answer scores 1 and the trap scores below 1, and every generated truth is checked against
+  the rule applied to the rendered prompt. Re-recorded baselines, with no skill in brackets, as
+  hard / soft: `/ship` 1.000 / 1.000 (0.357 / 0.869), `/resume` 0.857 / 0.952 (0.143 / 0.653), and
+  `/cortex-review` 0.643 / 0.927 (0.357 / 0.864). The alarm now fires on all three if the skill is
+  deleted, but on `/cortex-review` only through `hard`, and only by one task. The one trap that
+  separates it is the present-tense ADR line, and its skill text names only "ADR rationale" as
+  history. `evals/README.md` says so.
+
+## [2.39.1] — 2026-09-27
+
+A fix release. 2.39.0 was pointed at more repos than the ones it was built against — a Vite app,
+Spring Boot services on Maven and Gradle, a Kotlin project, Rust and Go codebases — and each entry
+below is something it got wrong there. Every fix has a test that fails without it.
+
+### Fixed
+
+- **Re-running `/cortex` now checks the skills an earlier pass wrote (#462).** `/cortex` keeps
+  existing files by design, so an upgraded repo got a new loop beside skills that had gone wrong:
+  on the first one, two skills said the repo had no tests while it had a suite, and sent agents to
+  `src/components/` paths that had moved. `index/lib/skill-drift.mjs` reads each
+  `.claude/skills/*/SKILL.md` against the index and reports, with the line, only what the disk
+  proves: a backticked path that is gone, a "no tests" claim beside counted test files, and an
+  `npm run` / `pnpm` / `yarn` script no `package.json` declares or an `mvnw` / `gradlew` wrapper
+  that is not there. A path the repo's `.gitignore` covers, a file the skill is about to create,
+  and a claim scoped to one module are never reported. `cortex-skills.mjs` prints the lines and
+  carries them as `drift` in `--offers`; `cortex-next` shows a `skill-drift` step only while one
+  exists. `/cortex` adds each drifted skill to its single confirmation, and `/cortex-skills` fixes
+  the flagged lines in the body only — asking first about any skill someone edited after it was
+  written. On the repo that reported the issue it finds 12 lines across the two skills, and every
+  one is real.
+- **A Spring Boot application class was reported as an unreferenced file (#459).** The JVM starts
+  it, so nothing imports it, and a path rule cannot tell `RestServiceApplication.java` from any
+  other class in its package. `isEntrySource` (`index/lib/langs.mjs`) now reads the declaration —
+  `@SpringBootApplication`, a static `main(String[])`, a Kotlin top-level or `@JvmStatic`
+  `fun main` — with comments and literals blanked first; `build.mjs` marks the file `isEntry`, and
+  `findOrphans` asks the same predicate so an index built before this release is answered right
+  too. `package-info.java` and `module-info.java`, which declare no class anything could
+  reference, are no longer candidates. Nothing wider: a `@Configuration` class nothing uses is
+  still listed. On spring-guides/gs-rest-service the one unreferenced file, its application class,
+  is gone; on spring-petclinic 6 → 1 (five `package-info.java` gone, `WebConfiguration` kept); on
+  gothinkster's Gradle RealWorld app 3 → 2 (`RealWorldApplication` gone). Mutation-tested: ten
+  guards broken one at a time, ten reds.
+- **Maven and Gradle repos were offered a `src/main` brief "because" it had no tests (#460).**
+  Their tests live in `src/test/<lang>/…`, mirroring `src/main/<lang>/…`, and `briefCandidates`
+  counted only the tests inside an area — so the reason `no tests in this area — invariants live only
+  in prose` appeared beside a report whose own coverage had found tests for most of those files, and
+  the Structure tab of the View (coverage-based since #449) said the opposite. It now takes the
+  `tested` set from `codeCoverage` — the name, import and mention signals the findings already use —
+  which `analyse` computes once and shares with the untested-modules finding, and the View passes
+  the same set. An area is untested only when it holds no test and no test was found for any of its
+  code. On spring-petclinic (tests for 20 of 30), the RealWorld Gradle app (44 of 93) and the Kotlin
+  petclinic (11 of 24) the claim is gone; with `src/test` dropped from petclinic's index it comes
+  back, and pmndrs/zustand's `examples/` (0 of 17) keeps it while its `src` and `src/middleware`
+  (6 of 7 each, tested from `tests/`) lose a claim that was just as false. `src/main` is still a
+  candidate on size and churn — only the false reason and its ranking weight are gone.
+- **Every Kotlin file was reported as unreferenced (#465).** `extractImports` has no case for
+  Kotlin, so no `.kt` file ever had an edge, and Kotlin was not in `UNRESOLVED_LANGUAGES` — the
+  list that turns "I cannot read these imports" into a stated blind spot rather than a claim that
+  nothing uses the file. It is listed now: spring-petclinic-kotlin goes from 22 of 24 code files
+  "unreferenced" to none claimed, and the report says `Import graph does not cover kotlin`
+  instead. C#, Swift, Scala, Elixir, C and C++ had the same gap and are listed with it, and a test
+  now fails when a code language has neither an import extractor nor a place on that list. Import
+  readers for them are the real fix and are not in this release.
+- **The protected-paths hook blocks on Windows too (#458).** Claude Code hands a Windows hook
+  `C:\repo\dist\x.js`, and no POSIX pattern such as `*/dist/*` matches a backslash path, so the
+  hook `/cortex` stamps let every protected edit through on that platform. It now turns `\` into
+  `/` before matching, so one pattern set covers both; the jq and sed readers, the fail-closed exit
+  and the bash-3.2-safe empty list are unchanged. `tools/test/cortex-loop.test.sh` runs Windows
+  paths through both readers.
+- **A test script that starts a watcher is no longer named as the test command (#456).**
+  `"test": "vitest"` watches in a terminal and never exits, and `detectCommands` named it anyway —
+  so the verification block, the verifier and `agent-evals.yml` all carried a command that hangs.
+  `loop.mjs` now recognises runners that default to watching (Vitest without `run`, an explicit
+  `--watch`/`--watchAll`, `react-scripts test`, `ng test`, `nodemon`), follows a script through
+  the scripts it calls in the same manifest, and prefers `test:run`, `test:ci` or `test:once` when
+  one runs once. With none, the test command is null and the verification row says why, rather
+  than inventing a one-shot command nobody declared. On bulletproof-react's Vite app it reported
+  `yarn test` before and no test command after; on vitest's `examples/basic`, `npm test` became
+  `npm run test:run`.
+- **Package-manager lockfiles are protected (#461).** No install offered to protect
+  `pnpm-lock.yaml`, `package-lock.json`, `yarn.lock`, `Cargo.lock`, `go.sum` or their kin, so each
+  one had to be added to REVIEW.md's out-of-scope list by hand. They are now detected by exact name
+  and join the generated paths the hooks row and REVIEW.md read. They are looked up on disk beside
+  each manifest the index saw, because the walker drops `*.lock` and `*-lock.json`, so an
+  index-only rule passed its fixtures and found nothing on a real repo. On ripgrep it found
+  `Cargo.lock` and `fuzz/Cargo.lock`, and on fzf `go.sum` and `Gemfile.lock`, all of them tracked.
+- **The hooks row stops promising a test-file lock no template provides (#457).** On a repo with a
+  test script and nothing to protect, it said "the hook that matters here is the test-file lock
+  during a fix", stamped `protected-paths.sh` with an empty list and `format-changed.sh` with no
+  case lines, and counted the row done. The row now applies only where a hook has work to do, a
+  path to protect or a formatter to run. Anywhere else it says no hook has work to do here, and a
+  hooks block already on disk does not count it as served. `loop.test.mjs` fails if any row's text
+  names a file no template provides.
+
+## [2.39.0] — 2026-09-27
+
+2.38.0 was found by reading someone else's harness. This one was found by pointing Cortex at repos
+it had never seen. Five private repos built to behave like a real team — a React monorepo with a
+gateway, Spring services per feature and per country, a shared team brain, several developers — and
+one public library, pmndrs/zustand, installed end to end the way a stranger would.
+
+They found what the suite could not. A teammate's capture never reached another repo's catch-up.
+Every `@scope/pkg` import in a monorepo dangled, so its shared packages read as orphans, and 58 Java
+classes read as dead code because same-package classes never import each other. The View printed
+the machine's own path into a page meant for sharing, broke at phone width, and gave three numbers
+for one quantity. Files `/cortex` stamped failed the target repo's own format check. Each is fixed,
+with a test that fails without the fix.
+
+The release also makes `/cortex` the single front door, holds Cortex to Anthropic's documented
+Claude Code rules — vendored with the sentence each rule comes from, and enforced on this repo in
+CI — and adds a front-end to back-end route map, an overlap warning for parallel sessions, and a
+PR review workflow `/cortex` stamps into the repos it serves.
+
 **One install: `/cortex`.** Working project or brand new, a repo now goes from nothing to served in
 one command and one confirmation. Before, "installed" meant a context layer and a menu of eleven
 more commands in no stated order; `/cortex-next` existed to paper over that. Now the install owns
@@ -14,6 +738,171 @@ production breach writes the next `intent.md`.
 
 ### Added
 
+- **`/cortex-review` runs in CI on every pull request.** `/cortex` now stamps
+  `.github/workflows/cortex-review.yml` (`templates/loop/cortex-review.yml`): on `pull_request` it
+  checks out full history, clones the pinned Cortex release (`CORTEX_REF`, filled from `VERSION`)
+  into the runner's temp dir — outside the workspace, because the indexer counts untracked files —
+  indexes the repo, and runs `cortex-review.mjs --since <base>` and `--citations --since <base>` on
+  the PR's base...head diff. No model, no API key, nothing installed. The report goes to the job
+  log and the run summary, and each provable broken citation becomes an annotation on its line.
+  **Advisory by default:** the check passes. Setting the repository variable
+  `CORTEX_REVIEW_BLOCKING` to `true` makes a provable broken citation fail the PR, and nothing else
+  ever does. `index/lib/loop.mjs` gains the `review-ci` row (Deploy, rank 45): offered on GitHub
+  Actions once `AGENTS.md` exists, present when any workflow runs `cortex-review`, blocked with its
+  unmet need named otherwise. Tests run the workflow's own step script on real PR-shaped repos
+  (a mention never fails; a moved file warns, and fails only when opted in), check the stamped
+  shape, and pin that what `/cortex` stamps passes the claude-setup checker and is then detected
+  as present. The acceptance harness's S4 now stamps the workflow into each workspace clone and runs
+  its review step on a PR-shaped branch; that half of S4 passes, and S4 stays `XFAIL (step 8.4)` on
+  the overlap warning alone.
+- **Who serves this call? The FE ↔ BE route map, across a workspace.** Every index now carries
+  `routes`: front-end calls (`fetch`, axios and other HTTP clients, wrappers such as
+  `request("/orders")`, request-config objects and RTK Query endpoints, with string or template
+  URLs), declared API bases (`baseUrl`, dev-server `proxy` keys), gateway route tables and
+  http-proxy-middleware mounts, and Spring `@RequestMapping`/`@Get…`/`@Post…`/`@Put…`/`@Delete…`/
+  `@PatchMapping` handlers with class and method paths combined and `server.servlet.context-path`
+  applied. `{id}`, `:id` and `${id}` are one path variable. `node index/cortex-routes.mjs <dir>
+  --workspace` joins every repo in a directory of checkouts — front-end call → gateway route → Spring
+  handler, each as `repo/file:line` — telling two services with one API shape apart by the gateway's
+  target. Unmatched calls, unused endpoints and gateway routes that reach nothing are **low**
+  findings, and an unused endpoint is "worth checking, never safe to delete": URLs built at runtime
+  are counted as unread, not guessed. Read-only; a missing index is built in memory and the output
+  says so. On the Harbor test workspace 7/7 calls and 3/3 gateway routes resolve, and scenario S3
+  flips from XFAIL to PASS; on the RealWorld React + Spring pair 22/22 calls reach 19/19 handlers.
+  Design: `docs/specs/2026-09-27-route-map-design.md`.
+- **The checker: does a repo's Claude setup follow Anthropic's own docs?** `index/lib/claude-setup.mjs`
+  adds 23 `claude-setup/*` findings to the report `/cortex-install`, `cortex-view` and `cortex-next`
+  already read — `CLAUDE.md` (and what it `@`-imports) over 200 lines, emphasis on many lines, an
+  import to nothing; skill descriptions over 1,536 characters (counted in code points, so a
+  Cyrillic description is not cut at half), bodies over 500 lines, unknown keys, trigger lists on a
+  user-invoked skill, links to missing supporting files; subagent unknown keys, missing
+  name/description, `:` in a name, keys a plugin agent ignores, and an agent that says it is
+  read-only while its tools still grant Edit; hook commands naming a missing or non-executable
+  script, a `PostToolUse` hook that exits 2, a settings file that is not JSON; and in Messages API
+  code `content[0].text`, `thinking: disabled`, a small `max_tokens`, and prompts asking for the
+  model's reasoning. Every finding quotes its rule's sentence and source URL, and is `medium` or
+  `low` — never a failure. Plugins are found at the root and under a marketplace's `plugins/<name>/`.
+  A new test stamps everything the `/cortex` skill places into a fresh repo and expects zero
+  findings; dropping `format-changed.sh` from it reproduces the bug #428 fixed. Validated on
+  superpowers (2 skill bodies over 500 lines), anthropics/skills (1) and anthropics/claude-code (an
+  unknown `version` key) — every reported file opened and confirmed. On this repo it reports the 44
+  skills' `capability` key, which the next step moves under `metadata:`. Three rules joined
+  `core/claude-code.js` with their sentences (malformed skill and subagent frontmatter, hooks live
+  in JSON settings), and `triggerPhrasing` moved there so the two readers share one heuristic.
+- **Workspace packages resolve by name.** A pnpm/npm/yarn monorepo that writes
+  `import { Button } from "@acme/ui"` now gets the edge: the index reads the workspace globs
+  (`pnpm-workspace.yaml`, `package.json` `workspaces`, `!` negations included), maps each package's
+  `name` to its directory, and resolves `@scope/pkg` through `exports`/`module`/`main`/`types`, then
+  `src/index.*`, then `index.*`, and `@scope/pkg/sub` through an `exports` subpath or the file under
+  the package. Only a file in the index becomes an edge. On a four-package pnpm workspace this took
+  cross-package imports from 0/20 to 20/20; on TanStack Query, edges from 1,667 to 2,643.
+- **Java same-package references resolve.** A class named with no import — a declaration,
+  `new X(`, a generic argument, `X.y(`, an annotation — resolves to `<same dir>/X.java` when that
+  file exists and the name is neither imported nor declared in the file. A test in
+  `src/test/java` reaches the class it tests in the same package under `src/main/java`, which is
+  what coverage needed. Comments and string, char and text-block literals never produce an edge.
+  Three Spring services went from 0/58 such references to 58/58; Spring Petclinic's edges from 24
+  to 91.
+- **`CORTEX_E2E_WORKSPACE=<dir>` — the acceptance scenarios, run against a team's repos.**
+  `tools/test/install-on-a-project.test.sh` gains a multi-repo mode beside `CORTEX_E2E_REPO`: point
+  it at a directory holding a team's product repos and their team-brain, and
+  `tools/test/e2e-workspace.mjs` clones them into the temp dir and runs the roadmap's S1–S4. It
+  indexes every repo, derives the edges a correct map must hold from the repos themselves —
+  workspace-package imports from `pnpm-workspace.yaml` / `workspaces`, and Java same-package
+  references with no `import` — and checks each against the index. It joins every repo to the
+  team with `team add`, captures a memory in each through the real MCP server, and asks every other
+  repo's `catch-up` for it. One line per scenario, `PASS`, `FAIL` or `XFAIL (<step>)`; a scenario
+  is `XFAIL` only when every failing check is one a named step exists to close, so a regression
+  inside a still-expected failure is a `FAIL`. Read-only against the workspace, asserted by
+  fingerprint. Unset, the fragment behaves exactly as before.
+- **`/cortex-impact --against` — two sessions editing one repo now get a warning (#408, v0).**
+  Parallel sessions on one repository had nothing to warn them; the only defence was noticing stale
+  mtimes by hand, and a test run once reported nine failures that were another agent's edits landing
+  underneath it. `node index/cortex-impact.mjs --staged --against <list>` compares your change set
+  with another session's and reports the files you both touch and the **one-hop dependency
+  collisions** — a file of yours importing one of theirs, or the reverse, which path comparison alone
+  never shows. Theirs arrives as a list file (one path per line; CRLF, a BOM and `#` comments are
+  stripped), as `-` on stdin, or as `--against-ref <branch>`, which reads `HEAD...ref` — their work
+  since the branches diverged, with no fallback that would hand your own commits back as theirs.
+  Paths are normalised on both sides (`\` or `/`, `./`, absolute inside the repo) by one function
+  that `impactOf` now uses too. Counts are floors under `atLeast`; an empty or unreadable "theirs"
+  exits 2 and is never reported as "no overlap"; a missing list file exits 1; findings exit 0, like
+  every other answer this command gives. No daemon, no tick loop, no network. The workspace
+  harness's S4 overlap check is now real rather than an expected failure — both forms, two git
+  identities, one clone — and `tools/test/e2e-workspace.test.sh` runs it on a workspace it builds.
+  Run against this repository's own branches it found the shared `CHANGELOG.md` and
+  `index/cortex-impact.mjs (mine) imports index/lib/imports.mjs (theirs)` against a resolver branch,
+  and said "empty, not no overlap" for a sibling session that had not committed yet.
+- **The Cortex View opens on an Overview, and has a Structure tab.** The Overview is the repo's
+  state on one screen: index fresh or stale, profile, how far team memory trails the code, and the
+  Cortex version; files, import edges, test coverage, 30-day churn with a sparkline, findings by
+  severity and the top three as a checklist; the import graph as a slowly turning amber particle
+  cloud (hubs near the core, one lobe per area, click a point to open the file); the next commands,
+  one click to copy; and a timeline of memory entries and commits. Structure draws the context
+  layer as a tree — root `AGENTS.md`, the docs beside it, each code area with its scoped brief,
+  busiest files and tests, and what Cortex generates — with every missing piece dashed and naming
+  the command that writes it. Every existing tab stays. The page is still one offline file with no
+  fonts to fetch, and still byte-identical for the same index: churn and the timeline end at the
+  indexed commit, never at today, and the cloud is seeded from a hash of the file ids. A fact that
+  could not be read says *not available* and why. Every text colour clears 7:1 on every ground in
+  both themes and nothing is under 13px — both computed in `view.test.mjs` from the token objects
+  the CSS is generated from. The theme follows the OS, with a remembered override; reduced motion
+  stops the cloud; focus is always drawn. `index/lib/overview.mjs` gathers the new facts.
+- **`/site-sync` and a site-drift check — the public site follows the source instead of trailing
+  it (#416).** On every push to `master`, `.github/workflows/site-drift.yml` reads the site repo's
+  committed `site-facts.json` (read-only), compares it with `cortex-site-facts.mjs` on master, and
+  opens, updates or closes one `site-drift` issue. A site repo that does not exist yet, or has no
+  facts file yet, is a neutral skip. The ritual refreshes the facts, redrafts only the pages whose
+  sources changed since the site's version — the route → source map lives once, in
+  `skills/site-sync/PAGES.md` — shows the diff and stops; on approval it opens a PR on the site repo
+  and never pushes its deploying `main`. The site repo is one value: `CORTEX_SITE_REPO`, default
+  `marinvch/cortex-site`. `/ship` points to it. A deliberate exception to "checks, not rituals":
+  drafting prose needs judgment a check cannot make (roadmap D14).
+- **A front door for someone who has never heard of Cortex.** The README's first screen is now what
+  it is (new or legacy codebases, solo or team), a Cortex View screenshot
+  (`docs/images/cortex-view.png`), the three install steps, and four bullets on what lands in a repo.
+  The vault-era lines that led it — "capture first, organize later" and the MCP-and-vault paragraph
+  — moved into the personal vault section, unchanged. The repo gained GitHub topics, and
+  `docs/images/social-preview.png` (1280×640) is ready to upload as the social preview, which
+  GitHub only accepts through its settings page.
+- **`tools/cortex-site-facts.mjs` — the facts a public page states, extracted from source.**
+  Version, Node floor, install commands, every ritual (`AGENTS.md` table joined with the skill
+  folders — a mismatch fails the run) and every MCP tool, asked of the checkout's own server in repo
+  and vault mode with the model-facing injection warning stripped. Deterministic and offline;
+  `--check <file>` exits 1 and names each change ("ritual /resume added", "install command
+  changed"). The site drifted four product versions because it restated these by hand (#415); this
+  is what it renders from instead (#416). `tools/test/site-facts.test.sh` pins 36 assertions.
+- **The Opus 5.5 prompting rules join them — eight `model.*` rules** from Anthropic's platform docs
+  (*Prompting Claude Opus 5.5*), each with its sentence copied from the page: effort defaults to
+  `medium` and should be measured against evals; thinking counts toward `max_tokens`; read a
+  response by block type, not `.content[0]`; a refusal arrives as `stop_reason: "refusal"`;
+  thinking cannot be disabled; asking for reasoning in the response can be declined; a text-only
+  end of turn is a report, not proof of done; cap automatic continuations. The weekly docs check
+  now covers 30 rules across 7 pages.
+- **The official Claude Code rules, as data with their evidence — `core/claude-code.js`.** 22 rules
+  from Anthropic's docs: skill and subagent frontmatter keys, the 1,536-character skill description
+  cap, `SKILL.md` under 500 lines, the subagent fields a plugin cannot use, MCP output limits, hook
+  exit codes and timeouts, and `CLAUDE.md` size and pruning guidance. Each carries its source page,
+  the sentence on that page that states it, and the date it was confirmed; a rule no sentence states
+  does not go in. Nothing consumes them yet — the checker that judges a repo's Claude setup reads
+  from here next. `tools/cortex-claude-docs.mjs --check` re-reads the pages and fails when a sentence
+  has left its page (exit 1) or a page could not be read (exit 2, never a pass); for the key lists it
+  also reports fields Cortex does not know yet. `.github/workflows/claude-docs.yml` runs it weekly
+  and opens a `docs-drift` issue. Users never fetch anything. [ADR
+  0017](docs/adr/0017-anthropic-docs-are-the-authoring-source.md), and
+  [`references/claude-code.md`](references/claude-code.md) for how to add a rule.
+- **Skill evals, and a way to train skills against them — `evals/`.** 40 scored tasks each for
+  `/ship`, `/resume` and `/cortex-review`, generated from fixed seeds with the ground truth known by
+  construction: merge order checked against `/ship`'s own ranking rules, branches that only *look*
+  deletable (squash-merged but still receiving commits, closed unmerged, old with no PR), the branch
+  the dirt is on, stale lines versus history and unchanged facts, and changes with nothing stale at
+  all. `evals/score.mjs` is the one scorer, and it is tested before anything trusts it.
+  `evals/skillopt/` plugs the tasks into [SkillOpt](https://github.com/microsoft/SkillOpt), which
+  keeps an edit to a skill only when it raises the held-out score — both roles over `claude -p`, so no
+  API key. The evals treat a squash-merged branch with nothing committed since as deletable — a
+  policy, stated here because the tasks encode it. Every held-out task is drawn from the same
+  generator as training, so a score says the skill handles *these kinds* of situation, not every
+  real one; the worktree rule under **Changed** is a case the generator cannot produce.
 - **`/cortex`** — the front door. Indexes, reports, reads what the loop is missing, merges that with
   the findings worklist into one interview, plays everything back grouped by stage, and applies it in
   one pass behind a single `[a]ll / [p]ick / [n]one`. Hands off to `/cortex-scaffold`,
@@ -40,9 +929,94 @@ production breach writes the next `intent.md`.
   fails the suite. The file is caught by the `.cortex/` ignore rule, so upstream cannot ship one on a
   plain `git add -A`; a clone commits its own with `git add -f`. Absent — as upstream — the check is
   unchanged. (#419)
+- **`/optimize-context` judges always-loaded lines by Anthropic's own test.** A new pass applies
+  the best-practices prune test ("would removing this cause Claude to make mistakes?"), the
+  broad-only rule, the one-line emphasis rule and the line limit, each cited by its rule id in
+  `core/claude-code.js` (`claude-md.prune-test`, `claude-md.broad-only`,
+  `claude-md.emphasis-one-line`, `claude-md.max-lines`) rather than a number restated from memory,
+  plus the page's keep / cut-or-move table. Every finding it raises is still `[propose]` — the test
+  says what to propose, a human still says yes.
+- **Skills `/cortex-skills` writes are scoped with `paths:`.** Each stack candidate in
+  `index/lib/skills.mjs` derives globs from the ids the index DETECTED — a Prisma schema gives
+  `paths: prisma/**, **/*.prisma`, GitHub Actions gives `.github/workflows/**` — and the CLI prints
+  the exact frontmatter line under the proposal for the ritual to copy. A value opening on a YAML
+  indicator (`**/*.ts, …`) is quoted so it cannot parse as an alias. A candidate with nothing
+  file-shaped detected (Stripe's webhook, a first test, Express routes) gets no `paths:` line at
+  all, never an empty one; agents that ignore `paths` read the skill as before.
 
 ### Changed
 
+- **Ready for Anthropic's plugin directory.** Checked against the directory's pre-submission
+  checklist: `plugin.json` now carries `author`, `license`, `homepage`, `repository` and `keywords`
+  (the checklist warns without an author), and `marketplace.json`'s unknown top-level `repository`
+  moved onto the plugin entry, so `claude plugin validate .` passes with no warnings. The security
+  scan rejects behaviour a README does not disclose, so the README gains **What Cortex runs, sends
+  and fetches**: the indexer is offline; the MCP server's only network use is `git` against a
+  team-brain the user connected; workflows `/cortex` stamps run in the user's CI; no telemetry.
+  The README's `/cortex-view` row, "What lands" tree, CLI block and Tools table caught up with what
+  shipped (`cortex-routes`, `cortex-placeholders`, `cortex-site-facts`, the loop artifacts, `adr/`),
+  and `skills/site-sync/PAGES.md` now maps `/cortex`, `/cortex-review` and the View notes to the
+  pages written from them — gaps `/site-sync` found and could not fill.
+
+- **The docs site moved to [marinvch.github.io/cortex-site](https://marinvch.github.io/cortex-site/).**
+  The site repo was renamed `ai-os-site` → `cortex-site`, served from `/cortex-site/`; the README
+  links it and the repository's Website field points at it. Closes #415.
+- **Cortex follows the Claude Code rules it reports on.** Run over this repo, the `claude-setup/`
+  checker found all 45 rituals carrying `capability` (and two carrying `reached-by`) as top-level
+  frontmatter keys, which Claude Code ignores without an error — while the same checker told users
+  to put custom data under `metadata:`. Both keys now live in one `metadata:` map, the only nesting
+  `tools/cortex-frontmatter.mjs` admits: any other nested key, a top-level `capability:`, an empty
+  or inline `metadata:` all fail. `cortex-capability.mjs` and `cortex-skill-graph.mjs` read the new
+  location through that one parser, and their output is byte-identical to before. The move was a
+  throwaway script; the diff on every `SKILL.md` is frontmatter only. The new
+  `tools/test/cortex-follows-its-own-rules.test.sh` runs the checker over this repo and fails on any
+  finding — and plants one in memory to prove it can fail.
+- **Rituals set `effort:` from their capability floor.** `low` on the 16 `mechanical` rituals,
+  `high` on the 6 `strong` ones, nothing on the 23 `judgment` ones, which keep Opus 5.5's default
+  `medium`. `core/test/plugin.test.js` pins the mapping, so effort cannot drift from the floor.
+  **Eval verification is pending.** The three skills with evals — `/ship`, `/resume`,
+  `/cortex-review` — are all `judgment`, so this change leaves their level where it was, and none of
+  the 22 skills whose level did change has an eval to measure it with. The measured comparison
+  (`evals/skillopt/run.py eval … --split valid_unseen` at `low`, `medium` and `high`) was not run for
+  this entry: SkillOpt is not installed on the machine that made the change, and each run spends the
+  maintainer's own Claude subscription. No scores are recorded here until it has been run.
+- **The `agent-evals.yml` template continues a turn that stopped short, at most twice.** A model can
+  end its turn on a status update with the work still open, and the template used to fail such a
+  case on the spot. Now a clean end of turn whose work `accept.sh` still rejects is continued in the
+  same session (`claude -p --continue`), at most two times, and a case still rejected after that is
+  reported `PARTIAL` and fails the job. A run that ends in an error is a failure and is never
+  continued. Both rules are Anthropic's for Opus 5.5 (`model.agentic.end-turn-is-a-report`,
+  `model.agentic.continuation-cap`); the cap is tested against the rule's value, and the step's own
+  script runs against a stub `claude` that returns a status-only message.
+- **`/skill-creator` states the body limit in lines, and `/writing-for-agents` cites Anthropic.**
+  The skill told authors "~500 words" where the skills page says 500 lines; the discipline cited only
+  its upstream. It now links the skills, subagents, memory, best-practices, hooks and Opus 5.5
+  prompting pages, and a test fails if a page `core/claude-code.js` vendors a rule from is missing.
+  Both drifts were recorded in ADR 0017. `/skill-creator` also now says what frontmatter a new ritual
+  needs: `metadata: capability:`, and `effort:` from it.
+
+- **The prompt gate stopped firing on clear requests.** It scored "restore last session and give
+  me what was done" and "go ahead do all of them" at 5/5 and interrupted both. Three causes:
+  `restore`/`investigate`/`continue` and their kin were not action verbs, and `merged` did not
+  match `merge`; `session`, `pr`, `branch`, `cortex` and other everyday words here were not domain
+  words; and a go-ahead only bypassed at two words or fewer, so any tail made it a new request. Verbs
+  now match inflected, a `/ritual` or a hyphenated ritual name counts as naming a component, and a
+  go-ahead of up to eight words bypasses. "make it better" and "fix stuff" still fire, and the
+  test pins both. The scoring rules left the root `AGENTS.md`, which loads every turn, for
+  `skills/optimize-prompt/SKILL.md`; the hook's test fails if a word it scores on is missing there.
+- **`/ship`, `/resume` and `/cortex-review` were trained against `evals/`.** Held-out tasks fully
+  right on Sonnet 5, before → the text that ships: `/ship` 7 → 14 of 14, `/resume` 2 → 14 of 14,
+  `/cortex-review` 13 → 14 of 14. The misses were the skills' wording, not the model. `/ship` read
+  "files a second PR also touches, **next**" as *last*, and refused to delete a squash-merged branch
+  because it named `git branch --merged` as the only basis — a squash merge never shows there; it
+  now ranks PRs in strict tiers and decides each branch from one table. `/resume` counted gone and
+  no-upstream branches as hidden work and routed to `/ship` with no PR open; `--no-merged` now
+  decides, and routing is an ordered list. `/cortex-review` flagged lines that shared a keyword with
+  the change as stale; it now tests the sentence's claim, and keeps *unverified* apart from *stale*.
+- **`/resume` looks in every worktree.** The trained rule — only `--no-merged` decides which
+  branches hold work — would have missed the session that built these evals: a branch with no
+  commits, all of its work uncommitted in a worktree under a temp dir. `git worktree list` and a
+  `status` per extra worktree now report that dirt with its branch and path.
 - **"Finished" now means the chain is closed**, not that a context layer exists. A repo with
   `AGENTS.md` and no `REVIEW.md` or `intent/` is reported mid-sequence. Blocked artifacts — evals
   without CI, bands without a review gate — never hold completion open.
@@ -53,9 +1027,269 @@ production breach writes the next `intent.md`.
   The vault's manual — privacy, the `home`/`work`/`lab` firewall, the folder map — moved to
   `templates/vault-AGENTS.md`, and a vault carries a copy as its own `AGENTS.md`: `/onboard` and
   `cortex-vault-extract.sh` write it when it is missing and never over an existing one.
+- **The vault skeleton moved out of the product root into `templates/vault/`** — `connections.md`,
+  `references/voice.md` and the placeholder READMEs of the eight vault folders, which `.gitignore`
+  re-included one `!` line at a time. `/onboard` and `cortex-vault-extract.sh` copy in whatever a
+  vault is missing and never overwrite; the extractor also carries a filled root `connections.md`
+  or `references/voice.md` out of an older checkout. The root's vault-folder ignore rules stay as a
+  backstop. `tools/test/vault-skeleton.test.sh` pins the layout, and the `[[home]]` check on
+  `connections.md` now fails when the file is missing instead of passing on nothing.
+
+### Removed
+
+What nothing read, ran or linked to. Each was checked with `git grep` first, and every pointer to
+it was repointed or dropped in the same change.
+
+- **`docs/superpowers/`** — about 17,000 lines of plans and specs for work that has shipped. The
+  changelog and ADRs that cite them stay as written; git history keeps the files. (#405)
+- **`docs/history/`** — the retired Node installer, the old view generators, the engine-era docs.
+  The product's history is its git log and this file. The ignore rules for the pages those
+  generators wrote stay, because an old checkout can still have them on disk (#420).
+- **`skills/README.md`** — a partial ritual list that had fallen behind `AGENTS.md`'s table.
+- **`references/cortex-plugins.md`** — an untested prose copy of
+  `plugins/cortex-core-plugins.json` that had already drifted from it. `cortex-init.sh` now points
+  at the JSON.
+- **`templates/meeting.md`, `templates/connector.json`** — nothing referenced either.
+- **The `reflect-session` SessionEnd hook** in this repo's `.claude/` — it appended to
+  `brain/candidates.jsonl`, which nothing has read since June.
+- The `mcp/node_modules/` ignore line, which `node_modules/` already covers.
 
 ### Fixed
 
+- **The stamped protected-paths hook died on every edit on macOS when it had nothing to protect.**
+  Most repos get an empty pattern list, and under `set -u` bash 3.2 — still macOS's default — reads
+  `"${protected[@]}"` of an empty array as unset. The loop now uses `${protected[@]+"${protected[@]}"}`;
+  a test stamps the empty list and pins the form, since a newer bash cannot reproduce the failure.
+  Found by installing Cortex on a test team repo.
+
+- **The workspace harness's S1 claude-setup check was a placeholder that failed on every run.** It
+  said the checker "exists now — replace this placeholder" and could never pass. S1 now runs the
+  checker over every code repo `/cortex` has served (root `AGENTS.md` + `CLAUDE.md` present) and
+  passes only when none has a `claude-setup/*` finding; on failure the detail names the repo and its
+  first finding down to file and key. It counts the same installed repos as the `.claude/`-artifacts
+  line beside it, and a workspace with no served repo says so instead of passing by checking
+  nothing. The harness reaches the checker through a new `cortex-findings.mjs --json` — every
+  finding with its `kind`, writing nothing — rather than importing `index/lib`, because `--offers`
+  drops findings with no offer and the report drops `kind`. `tools/test/e2e-workspace.test.sh` now
+  builds a served repo that passes and adds a served repo with a planted top-level `capability:` key
+  in a skill, which must fail naming it; `cortex-findings.test.sh` pins `--json`.
+- **The 2,000-file frame test failed under load.** It averaged 30 frames from cold against 12 ms and
+  read 12.4–18.6 ms while other suites ran, on a frame whose fastest run is about 1 ms. It now takes
+  the fastest of 20 frames after a warm-up and adds a scaling check that is what actually guards
+  against a quadratic draw: a 2,000-file frame must cost under 20× a 200-file frame sampled in
+  alternation (about 10× when linear). Mutation-tested — a per-node pass over every node reads 37×,
+  a per-node copy of the position array 104×, both red; the first of those stayed under the old
+  12 ms average, so the old test could not see it. Twenty runs beside a full parallel
+  `index/test` suite: 20/20 pass, where the old test failed 1 in 20 under the same load.
+- **The View leaked the machine's path, broke on a phone, and disagreed with itself — found by
+  running `/cortex` on a shallow clone of pmndrs/zustand.** Six defects, every one invisible to the
+  literal fixtures in `view.test.mjs`:
+  - **Privacy.** `DATA.generated.root` and the inlined sequence (`next.root`, `next.state.root`)
+    carried the absolute root, so every page held `C:\Users\<name>\…`. The view now carries the
+    repo's name and repo-relative paths only, and a backstop scrubs any string that still quotes the
+    root or the home directory (a git or findings error message). `view-repo.test.mjs` renders a real
+    git fixture and asserts no spelling of the root, the home directory or the OS user name appears.
+  - **Phone width.** At 390 px the page was 459 px wide, no tab was reachable and the theme button was
+    cut to "Da". The bar now wraps (brand and theme, search, then tabs on their own rows); every view
+    stacks; tables scroll in their own box. The stacked Overview was a one-column grid whose auto
+    rows collapsed to nothing under `min-height:0`, painting the cloud over the vitals — it is normal
+    flow now. Checked in Chromium at 390, 820 and 1440 px, both themes: `scrollWidth` equals
+    `innerWidth` on all seven tabs and each tab clicks.
+  - **Structure tab.** It counted a child's brief as its parent's (3 briefs where 2 existed), drew
+    `docs/adr/` as missing beside a `TEMPLATE.md`, offered `/cortex-brief root/` and
+    `/cortex-brief .claude/`, and said "no tests found" for `src/` areas a top-level `tests/` covers.
+    Briefs are now own or inherited, the command appears only where the findings report would offer
+    it (`briefCandidates`, which now skips `.claude/` and `.cortex/`), and tests are counted by
+    coverage.
+  - **One number per quantity.** Imports read 70 / 69 / 66, code files 51 / 52 / 36, untested 11 / 26,
+    steps 5-of-9 / 6-of-9 depending on the surface. The view now computes every count once
+    (`stats.edges` is the index's own; `mapFiles` / `mapEdges` are the drawn subset and say so); the
+    untested set comes from `codeCoverage`, now exported by `findings.mjs`, whose title counts every
+    untested module rather than only those in listed directories; and `nextSteps` counts required
+    steps only, so the page ticking its own optional step no longer moves the number. "Indexed
+    <date>" was the commit's UTC date and the timeline used the committer's local date; both are UTC
+    now and the bar says "last commit … UTC".
+  - **Smaller.** Repeated basenames get their parent directory (`react/shallow.ts`,
+    `add-test/SKILL.md`); backticks render as code; the Map reserves a gutter for its legend, which
+    now folds; dark-theme edges rest at 34% and 1.1 px (light unchanged); an inline SVG favicon.
+  - **Shallow clones.** Every file read "1 commits" and the hot-spot table was path order. The
+    Overview detects `--is-shallow-repository`, churn is reported unavailable with the fix, and the
+    untested list ranks by inbound imports instead.
+- **A `/cortex` install broke the target repo's own tests.** Found by running `/cortex` on a clone
+  of pmndrs/zustand: after the install, the repo's `pnpm test` failed, because
+  `prettier --list-different` flagged ten files Cortex had just written. There were two causes.
+  First, templates checked out on Windows had CRLF endings (`i/lf w/crlf`) and were copied
+  byte-for-byte. `.gitattributes` now pins `templates/** text eol=lf`, and
+  `index/test/stamping.test.mjs` checks the attribute on every template. Second, no step ran the
+  repo's formatter over what was written. `/cortex`, `/cortex-scaffold`, `/cortex-brief` and
+  `/cortex-skills` now each tell the agent to write LF, run the declared formatter on exactly the
+  files it wrote, run the repo's own lint/format check, and report a failure that remains. The
+  same test checks that each skill still says so.
+- **The stamped `agent-evals.yml` used an unpinned `actions/checkout@v4` that kept its credentials.**
+  zustand pins every action by SHA and sets `persist-credentials: false`, so a security reviewer
+  would have flagged the stamped workflow. The template now pins checkout to `3d3c42e…` (v7.0.1),
+  names the release in a trailing comment, and disables persisted credentials. A test checks that
+  every stamped workflow pins each `uses:` to a 40-character SHA with its release named, and that
+  every checkout sets `persist-credentials: false`.
+- **`docs/adr/` was hard-coded, so on a docs-site repo the ADRs would have been published.** In
+  zustand, `docs/` is the source of the public docs site: `docs.yml` builds `mdx: 'docs'` and
+  deploys it to Pages. The new `index/lib/adr.mjs` holds the one answer. ADRs go in `docs/adr/`, or
+  in `adr/` when `docs/` is a published site. It counts as one when it has a Docusaurus, VitePress,
+  MkDocs, Sphinx, Jekyll, Hugo or Astro config, a `docs/package.json`, or a workflow that deploys
+  Pages and names `docs`. ADRs already on disk stay where they are. Every reader accepts both
+  locations: review's historical class, `isContextDoc`, the view's count and label, and `readState`
+  (which now carries `adrDir` and `adrWhy` for the scaffold). `.cortex/adr/` was rejected because
+  the walker skips `.cortex/`, so review would never see those records.
+- **The scaffold's `{{` check had three false hits on every correct install.** Two were
+  `TEMPLATE.md` files that keep their placeholders on purpose; the third was a workflow's `${{ }}`.
+  The new `tools/cortex-placeholders.mjs` replaces the grep. It maps each written file to the
+  template it came from and reports only that template's exact placeholders. It skips
+  `TEMPLATE.md`, ignores `${{ }}`, and still catches a placeholder a formatter reflowed across
+  lines. To make that design hold, placeholders in the prose templates are now phrases
+  (`{{test command}}`, `{{an area}}`), never identifiers like `{{test}}`, which Handlebars, Vue and
+  Jinja would parse as an expression. `tools/test/placeholders.test.sh` covers both directions.
+- **`cortex-next` said "Next → /cortex" forever after `/cortex` had run.** Evals and bands are
+  blocked until the first pass writes `CLAUDE.md` and `REVIEW.md`. After that, they wait on history
+  that no second pass can create. The loop row now counts as done when one pass has nothing left to
+  write. Each of the two gets its own row: `/cortex evals`, and `/cortex bands`, which is optional
+  because a library with no production metric is finished without one. `/cortex` states that
+  split in its playback and close, and documents being invoked with a row.
+- **The instructions contradicted each other.** Preflight named `/cortex-install` as the entry
+  point to `/cortex`, the ritual that runs preflight first. It also printed
+  `node index/cortex-index.mjs .`, a path that does not resolve from the target repo; it now prints
+  `/cortex` and an absolute indexer path. `/cortex` and `/cortex-install` said the indexer writes
+  only under `.cortex/`, but its first run also appends three lines to `.gitignore`; both now say
+  so at the consent gate. `/cortex-scaffold` said `CLAUDE.md` is one line and nothing else, while
+  `/cortex` appends the verification block to it. Scaffold now says the block is the one addition.
+- **The stamped hook settings claimed each hook finishes "well under a second."** The Prettier
+  format hook takes about 2.6 s per edit on Windows. The note now gives that cost.
+- **Six detection bugs found by running `/cortex` on `pmndrs/zustand`.** Each was checked on the
+  zustand clone and on `pmndrs/jotai` and `shadcn-ui/taxonomy`, and each guard was broken on
+  purpose to watch a test fail (21 mutations, 21 red).
+  - **Hand-written guides were reported as a protected path.** `docs/reference/migrations/` holds
+    two Markdown upgrade guides, and the `migrations?/` name alone made `/cortex` propose a hook
+    blocking edits to them. The directory name is now a hint and the file is the evidence: SQL or
+    code, and never under a `docs/` tree. zustand: 1 protected path → 0; taxonomy keeps
+    `prisma/migrations/`.
+  - **A web library was reported as React Native.** `package.json` was scanned for `"react-native":`
+    anywhere, and zustand uses it as an `exports` condition. JSON manifests are now parsed, and only
+    `dependencies`, `devDependencies`, `peerDependencies` and `optionalDependencies` (Composer:
+    `require`, `require-dev`) count. A manifest that does not parse declares nothing.
+  - **A module tested through a barrel read as untested.** zustand's persist tests import
+    `zustand/middleware`, which re-exports `./middleware/persist.ts`, so persist was ranked "untested
+    (high)". The index now marks `export … from` edges with `reexport` (and the `names` a named
+    re-export gives), and coverage follows them from a tested file through every hop, cycle-safe. A
+    named re-export is followed only when the test uses one of its names, so `ssrSafe as
+    unstable_ssrSafe`, which no test calls, stays untested. zustand: 26 → 22 untested modules
+    (persist, combine, redux, subscribeWithSelector, react). jotai: 97 → 93, and each of the four is
+    named by a test.
+  - **Cortex's own output changed its findings.** `tests/AGENTS.md`, written by `/cortex-brief`,
+    counted as a test (15 → 16). It also mentions `vitest.config.mts`, which made that file look
+    tested and dropped `rollup.config.mjs` and `eslint.config.mjs` out of the untested finding. Only
+    code, scripts and `.bats` files can now be tests, and coverage checks this even on an older
+    index. zustand: 15 tests again, and the three root configs are back in the untested finding.
+    On this repo, three `evals/data/*/test/tasks.json` files are no longer counted as tests.
+  - **The lint command was not found when it was called `test:lint`.** zustand and jotai both
+    reported `lint: null`. Lint now matches `lint`, then `test:lint`, then a single `lint:*` script.
+    Several `lint:*` scripts with no aggregate are not guessed, and a fixer (`lint:fix`, `fix:lint`)
+    is never chosen.
+  - **A second findings run on the same day overwrote the first without saying so.** The rule of one
+    report per date is unchanged, but when the earlier report was different the command now prints
+    that it was replaced, and how to keep both with `--out`. An identical re-run prints nothing
+    extra.
+- **The destructive-guard test failed at random, and four other checks could have (#433).** Under
+  the `pipefail` that `tools/test/run.sh` sets, `code_of f | grep -q resolve_in_root` reported a
+  guard that was there as missing whenever `grep -q` matched and exited before `sed` flushed its
+  last buffer: `sed` took SIGPIPE, the pipeline returned 141. `cortex-sync-skills.sh`'s call sits in
+  `sed`'s second 4 KiB block with a third to come, so it lost that race once on a loaded CI runner.
+  Every such pipe now hands `grep -q` a here-string instead — the guard scan, the secrets-marker
+  scan, the `reached-by:` check, the two `.gitignore` rule checks, and the employer-firewall match
+  in `cortex-scan-projects.sh`, where a lost race would have registered a work repo. A canary with
+  the guard early in a file past a pipe buffer fails on every run of the old pipe;
+  `pipefail-grep.test.sh` keeps the pattern out of every fragment and every pipefail tool; and
+  `scan-projects.test.sh` is the first test of the firewall at all.
+- **A headless `/cortex` reported an install whose `.claude/` half had been refused.** Under
+  `claude -p`, Claude Code refuses the verifier, the hooks and `settings.json`: "Writes to a small
+  set of paths are never auto-approved, except in `bypassPermissions` mode…", "The safety check runs
+  before Claude Code evaluates allow rules from settings", and "In a `-p` run with no host, these
+  requests are denied either way." Those sentences, and the one that makes `--permission-mode auto`
+  the way through ("Writes to protected paths route to the classifier even when an allow rule
+  matches"), are now rules in `core/claude-code.js`, re-confirmed with the rest against the live docs
+  on 2026-09-27. Every loop row carries `protectedWrites`; `cortex-loop.mjs` names the mode on a
+  missing `.claude/` row; `/cortex` reads its result back from disk and names a refused write
+  instead of reporting it; and the E2E workspace pass fails S1 with the paths and the flag. The
+  skill's new *Running unattended* section says all of it, and never offers `bypassPermissions` as
+  the default.
+- **`/cortex` missed the build on Maven, Gradle and pnpm repos, and stamped an eval workflow that
+  could not pass.** Found by the Harbor proving ground. `detectCommands` read only a Makefile and
+  npm scripts, so a Spring repo with `./mvnw` had every verification row blocked, and a pnpm
+  workspace was told to run `npm test`. It now reads a root `pom.xml` (`./mvnw -q verify`,
+  `./mvnw test`, or `mvn` with no wrapper) and a Gradle build (`./gradlew build`, `./gradlew test`),
+  and picks the package manager from `packageManager`, then the lockfile (`pnpm run build`,
+  `yarn test`, `bun run test` — `bun test` is Bun's own runner). `agent-evals.yml` failed on the
+  first PR that added `AGENTS.md`: with no cases the glob ran literally under `set -e`; one failing
+  case aborted the rest; `accept.sh` needed an executable bit; the exact-match `Bash(<test>)` rule
+  denied the test command with any argument; nothing installed the repo's toolchain or
+  dependencies; and each case inherited the last one's edits. It now skips with a notice when there
+  are no cases or no API key, runs every case, resets the tree between them, allows the test
+  command as a prefix rule under `--permission-mode dontAsk`, installs Claude Code with the native
+  installer, and takes the repo's own CI setup steps through a new `{{SETUP_STEPS}}` placeholder.
+  It keeps loading `CLAUDE.md` on purpose — `--bare` would skip the configuration under test. The
+  stamped workflow is now parsed as YAML in a test and checked field by field.
+- **A teammate's capture in one repo never reached a catch-up in another.** Two defects, both
+  found by acceptance scenario S2 on the five-repo proving ground (capture 0/4, catch-up 0/12;
+  after: 4/4 and 12/12). `team add` wrote the *project* into the connector's `slug` field and the
+  resolver read `slug` as the *team*, so every connected repo looked for its team-brain clone at
+  `team/<project>/`, wrote there, and failed with `not_a_git_repo`. The connector is now
+  `{ team, project, teamBrainRepo }` (`team add --project`, with `--slug` kept as its old
+  spelling), and an old `{ slug, teamBrainRepo }` connector still resolves: to a clone at
+  `team/<slug>` if there is one, else to the clone whose `origin` is `teamBrainRepo`, with the
+  startup line saying it is the old shape. And `catch_me_up` never pulled and never read a note —
+  it returned the local clone's commit subjects. It now fast-forwards the clone (ff-only, so local
+  work is never rewritten), returns `teamNotes` from every project of the team since the date,
+  newest first and bounded to stay under the transport cap, and reports a failed pull in `pull`
+  instead of returning a stale answer as a quiet week. A connected repo's captures also default to
+  its project rather than the team-brain's `inbox`.
+- **`cortex-cron.sh` lost its AI summary whenever the response opened with a thinking block.** It
+  read `.content[0].text` with `max_tokens: 800`; a model that thinks can put a `thinking` block
+  first, and thinking counts toward the limit, so the digest shipped with no summary and nothing
+  said why. It now joins every text block, sends `max_tokens: 16000`, and names a refusal or a
+  `max_tokens` cut-off on stderr instead of publishing half a sentence. Tested against canned
+  responses from a stub `curl`.
+- **The hooks `/cortex` stamps failed with "permission denied" on macOS and Linux.** The commands
+  ran `.claude/hooks/*.sh` directly, but those scripts are written with no executable bit, and a
+  file created on Windows is committed as 100644 anyway. The commands are now
+  `bash "${CLAUDE_PROJECT_DIR}/.claude/hooks/<script>.sh"` — no mode bit needed, and a project path
+  with a space no longer splits. A repo stamped before this keeps the old command in its
+  `.claude/settings.json`; prefixing the two commands with `bash` and quoting the path fixes it.
+- **The prompt gate still fired on "yes write the spec".** Only yes/ok + six hand-picked verbs
+  counted as a go-ahead. Now yes/ok/sure + any verb on the scorer's action-verb list does, within
+  the same eight-word cap.
+- **Every repo `/cortex` stamped ran a hook script that did not exist.** `templates/loop/settings.hooks.json`
+  registers `.claude/hooks/format-changed.sh` on every `Edit|Write`, and no template for it was
+  ever written. It is one now: it formats only the edited file, with formatters `loop.mjs` reads
+  from the config each one itself reads (`go.mod` → gofmt, `[tool.ruff]`/`ruff.toml` → ruff,
+  `[tool.black]` → black, a Prettier config or `package.json#prettier` → Prettier via
+  `npx --no-install`), and does nothing where none is declared. Every path exits 0 — a PostToolUse
+  hook runs after the edit and has nothing to block. `index/test/loop.test.mjs` now fails when any
+  script a hook command names has no template, or the `/cortex` table never says where it lands.
+- **The verifier `/cortex` writes into a repo could edit the code it was checking.** Its prose said
+  "change nothing", and nothing enforced it. `templates/loop/verifier.md` now sets
+  `disallowedTools: Edit, Write, NotebookEdit`, the subagent field Claude Code enforces, and
+  `index/test/loop.test.mjs` fails if any of the three drops out. It keeps `Bash`, which it needs to
+  run the change — a shell can still write a file, so this closes the default path, not every one.
+- **`recall_memory` and `get_project_context` returned whole files, with no cap.** Claude Code warns
+  at 10,000 tokens of MCP output and cuts at 25,000 by default; one oversized memory file came back
+  as 272,000 characters and was truncated by the client with no marker. Every tool result is now
+  capped once, in the transport (`mcp/lib/stdio.js`, 40,000 characters), and an oversized one comes
+  back as a parseable document marked `truncated: true`, with the total size and a hint to narrow
+  the request. `mcp/test/result-cap.test.js` runs the server against an oversized memory file.
+- **Four rituals only a person can run still advertised triggers to the model.** `/connect-brain`,
+  `/migrate-engine`, `/onboard` and `/team-init` set `disable-model-invocation: true` and kept
+  "Use when … says …" trigger lists, against Cortex's own rule that a user-invoked description is a
+  one-line summary for the `/` menu. Each is one line now, and `tools/cortex-frontmatter.mjs` fails
+  a user-invoked skill whose description says "Use when", "Triggers", or quotes two or more
+  phrases.
 - **Four ritual descriptions were not valid YAML.** `/cortex`, `/cortex-review`, `/install-project`
   and `/optimize-context` each carried an unquoted `": "` in `description:`, which a strict YAML
   parser rejects as a second mapping. Reworded, not quoted, so the one-line readers in `tools/` and
@@ -83,6 +1317,25 @@ production breach writes the next `intent.md`.
   repo's `.cortex/` it reads that repo. It writes nothing, and a misspelt `CORTEX_PROFILE` still
   fails at entry. `mcp/test/rituals-on-a-plugin-install.test.js` runs each command as its SKILL.md
   prints it, from a copy laid out like the plugin cache.
+- **`/team-add`, `/team-init` and `/connect-brain` still looked for Cortex's code in a vault.** The
+  fix above named two skills; three more told the agent to run `<vault>/mcp/…`, and `/scan-projects`
+  pointed at `<vault>/tools/cortex-init.sh`. All now reach the script through
+  `${CLAUDE_PLUGIN_ROOT}` and keep `AI_OS_ROOT` for the vault, which the team commands still need
+  as the place the clone lands. `/connect-brain` says the plugin path carries its version, so a
+  registration made from it needs re-running after an update. The plugin-install test now covers
+  `/team-add` and `/team-init`, runs `team add` as printed against an on-disk remote, and fails on
+  any `SKILL.md` naming `<vault>/mcp/`, `tools/`, `core/` or `index/`.
+- **The `index/` tests left every fixture repo behind in the OS temp dir.** Twelve files made
+  `cortex-idx-`, `cortex-find-`, `cortex-open-`, `cortex-walk-` and similar dirs with `mkdtempSync`
+  and never removed one — 7,500+ on the machine that found it, about 130 per full run. They now go
+  through `index/test/tmp.mjs`, which registers one root-level `after` hook per file, so the
+  cleanup runs even when an assertion fails first. A full `node --test index/test/*.test.mjs` run
+  leaves the `cortex-*` count unchanged.
+- **The `core/` and `mcp/` tests leaked the same way — 29 and 186 temp dirs a run.** Each package
+  now has its own copy of that helper (`core/test/tmp.js`, `mcp/test/tmp.js`), so no suite imports
+  another's tests. Both runs now leave the OS temp dir exactly as they found it. The last straggler
+  was `smoke.test.js`, which killed its server without waiting for the exit; on Windows a live
+  process pins its cwd, so the cleanup found the dir still locked.
 
 ### Found by running it, not by writing it
 
@@ -2778,6 +4031,11 @@ bash — no Node, no Python, no engine. **Breaking:** the Node installer is reti
 - Demonstrated end-to-end on a real repo: brain installed, old engine migrated (10 verified
   memory facts harvested), nested briefs created for auth / webhooks / RAG.
 
+[2.41.1]: https://github.com/marinvch/Cortex/releases/tag/v2.41.1
+[2.41.0]: https://github.com/marinvch/Cortex/releases/tag/v2.41.0
+[2.40.0]: https://github.com/marinvch/Cortex/releases/tag/v2.40.0
+[2.39.1]: https://github.com/marinvch/Cortex/releases/tag/v2.39.1
+[2.39.0]: https://github.com/marinvch/Cortex/releases/tag/v2.39.0
 [2.38.0]: https://github.com/marinvch/Cortex/releases/tag/v2.38.0
 [2.37.1]: https://github.com/marinvch/Cortex/releases/tag/v2.37.1
 [2.37.0]: https://github.com/marinvch/Cortex/releases/tag/v2.37.0

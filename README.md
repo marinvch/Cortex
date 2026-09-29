@@ -545,6 +545,9 @@ none.
 | `cortex-site-facts.mjs` | The facts the public site states, read from source; `--check` names each one that drifted |
 | `server/server-setup.sh` | Set up a team brain: the bare repo on a server, a clone on each machine, the cron lines |
 | `server/cortex-cron.sh` | Run by cron on the server: pull the team brain, write a daily digest or weekly audit, push it |
+| `server/homelab-health.sh` | Local to this clone: print this Pi's health block that `cortex-cron.sh` splices into the daily digest |
+| `server/test-homelab-health.sh` | Local to this clone: zero-dependency tests for `homelab-health.sh` |
+| `server/test-cron-isolation.sh` | Local to this clone: prove a failing health collector cannot abort the cron ritual |
 
 Node also runs the codebase half (`core/`, `index/`), the optional MCP brain (`mcp/`), and the
 prompt-gate hook in `.claude/hooks/`.

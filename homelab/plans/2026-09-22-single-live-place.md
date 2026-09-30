@@ -1,6 +1,6 @@
 # One live place for the homelab — plan
 
-**Date:** 2026-09-22 · **Status:** in progress. Steps 0–4 executed (2026-09-22/23); Step 5 jobs 1–7 switched (2026-09-23, 2026-09-30).
+**Date:** 2026-09-22 · **Status:** in progress. Steps 0–4 executed (2026-09-22/23); Step 5 done (all 8 jobs, 2026-09-23 / 2026-09-30); Step 6+ pending.
 **Rule for every step:** finding → proposal → risk → explicit "yes" before it runs.
 
 ## Goal
@@ -243,6 +243,12 @@ healthcheck kept its debounce/ack state ("непроменена от 45 мин"
 `refs/heartbeat/pi4` advanced `00208a0 → 5fd35dd`. The sibling-code fix is done for
 qbit-watchdog (`DECIDE` beside the script); grep found no other `/home/casaos/*.py|sh`
 sibling references. dream-cron's first real run from the repo is 01.10 06:20.
+
+**2026-09-30 — job 8 done:** `homelab-drift.sh` rewritten (crontabs vs `cron/*.crontab`, cron
+running files outside the git tree, uncommitted changes under `homelab/`; copy comparison removed),
+root cron points at the repo copy, and `cron/*.crontab` were adopted from live. Found while switching:
+under root, bare `crontab -l` read root's own crontab, so the casaos comparison would have been false
+every morning; the default is now `crontab -u casaos -l`. Result as root and as casaos: `дрейф: няма`.
 
 **Found at job 1 — switching the cron line is not the whole move:** scripts name their *sibling code*
 by absolute path into `~`, e.g. `qbit-watchdog.sh:16 DECIDE=/home/casaos/qbit-watchdog-decide.py`.

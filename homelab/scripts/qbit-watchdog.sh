@@ -13,7 +13,9 @@ MQTT_USER="${MQTT_USER:-}"; MQTT_PW="${MQTT_PW:-}"
 QBIT="http://localhost:8091"
 LOG=/home/casaos/qbit-watchdog.log
 STATE=/home/casaos/.qbit-watchdog-state.json
-DECIDE=/home/casaos/qbit-watchdog-decide.py
+# Сестринският код се търси до скрипта, не в ~/ — иначе след преместването в репото
+# редакция на .py в репото не би влязла в сила (виж плана single-live-place, Step 5).
+DECIDE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/qbit-watchdog-decide.py"
 MQTT_TOPIC="homeserver/alerts/qbittorrent"
 TMP=$(mktemp -d) || exit 0
 trap 'rm -rf "$TMP"' EXIT

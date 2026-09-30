@@ -22,6 +22,10 @@
 #  - Per-day cap of 3 full heals; past that it escalates instead of looping.
 #  - flock so a long heal never overlaps the next cron tick.
 set -u
+# Root cron runs with PATH=/usr/bin:/bin, where mdadm, fsck.ext4 and blkid do not exist
+# (they live in /usr/sbin). Until 2026-09-23 every heal logged "fsck rc=127" and
+# "reassembling from: <none found>" and still reported success. Set it explicitly.
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 MNT=/mnt/RAID_Storage
 MD=/dev/md0
@@ -203,7 +207,10 @@ if ! array_present; then
 fi
 
 # 4. clean the filesystem (auto-safe fixes only); log the verdict
-run 1800 "fsck.ext4 -p" fsck.ext4 -p "$MD"; fsckrc=$?
+# Never under timeout: killing a writing e2fsck can corrupt the filesystem. A clean
+# check of this array takes ~22 s (measured 2026-09-23); a genuinely stuck heal is
+# still reported by the ">20 min" alert above and bounded by cron's outer timeout.
+fsck.ext4 -p "$MD" >> "$LOG" 2>&1; fsckrc=$?
 log "fsck rc=$fsckrc (0=clean 1=fixed; >=4 needs manual — mount still attempted)"
 # 5. remount
 run 180 "start $MOUNT_UNIT" systemctl start "$MOUNT_UNIT"

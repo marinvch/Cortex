@@ -54,6 +54,20 @@ fi
 BOOT_ID=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)
 BOOT_F="$STATEDIR/last-boot-id"
 UNCLEAN_F="$STATEDIR/unclean-boot-pending"
+UNCLEAN_CAUSE_F="$STATEDIR/unclean-boot-cause"
+# 2026-09-30: регистърът PM_RSTS казва ЗАЩО е рестартът, но важи само за
+# текущия буут и следващият го презаписва — затова се чете веднага. На 26.09
+# беше 0x1000 (power-on reset: захранването е изчезнало); watchdog или
+# софтуерен reboot дава бит 0x20. Без него 24.09 остана недоказуем.
+rsts_cause() {
+  local hex v
+  hex=$(od -An -tx1 /proc/device-tree/chosen/bootloader/rsts 2>/dev/null | tr -d ' \n')
+  [ -n "$hex" ] || { echo "причина: неизвестна (няма rsts)"; return; }
+  v=$(( 16#$hex ))
+  if (( v & 0x20 )); then echo "причина: rsts=0x$hex — watchdog/reboot (забиване или софтуерен рестарт)"
+  elif (( v & 0x1000 )); then echo "причина: rsts=0x$hex — power-on reset (захранването е изчезнало: контакт, кабел, хъб)"
+  else echo "причина: rsts=0x$hex — непозната"; fi
+}
 if [ -n "$BOOT_ID" ] && [ "$BOOT_ID" != "$(cat "$BOOT_F" 2>/dev/null || echo)" ]; then
   echo "$BOOT_ID" > "$BOOT_F"
   # `last` върви от най-ново към най-старо, значи редът ПОД текущия буут е
@@ -62,13 +76,14 @@ if [ -n "$BOOT_ID" ] && [ "$BOOT_ID" != "$(cat "$BOOT_F" 2>/dev/null || echo)" ]
   case "$(last -x reboot shutdown 2>/dev/null | sed -n 2p | awk '{print $1}')" in
     shutdown|"") log "нов буут след нормално спиране" ;;
     *) echo "$UNCLEAN_BOOT_REPEAT" > "$UNCLEAN_F"
-       log "ЗАСЕЧЕН НЕЧИСТ РЕСТАРТ — предишният буут е свършил без спиране" ;;
+       rsts_cause > "$UNCLEAN_CAUSE_F"
+       log "ЗАСЕЧЕН НЕЧИСТ РЕСТАРТ — предишният буут е свършил без спиране; $(cat "$UNCLEAN_CAUSE_F")" ;;
   esac
 fi
 UNCLEAN=$(cat "$UNCLEAN_F" 2>/dev/null || echo 0)
 if [ "${UNCLEAN:-0}" -gt 0 ]; then
   echo $(( UNCLEAN - 1 )) > "$UNCLEAN_F"
-  add "НЕЧИСТ РЕСТАРТ: машината е паднала без нормално спиране, вдигнала се е в $(uptime -s) (виж 'journalctl -b -1 -k | tail -40' — търси brcmf/-110, USB reset, undervoltage)"
+  add "НЕЧИСТ РЕСТАРТ: машината е паднала без нормално спиране, вдигнала се е в $(uptime -s), $(cat "$UNCLEAN_CAUSE_F" 2>/dev/null || echo 'причина: незаписана') (виж 'journalctl -b -1 -k | tail -40' — търси brcmf/-110, USB reset, undervoltage)"
 fi
 
 # ═══ WiFi / SDIO ШИНА ═══════════════════════════════════════════════════

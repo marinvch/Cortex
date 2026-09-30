@@ -57,7 +57,9 @@ check_crontab(){ # $1=файл в репото  $2=команда за живи�
 }
 # Командите са външни променливи, за да може проверката да се тества с фикстури,
 # вместо срещу истинския crontab на машината.
-check_crontab "$REPO/cron/casaos.crontab" "${HOMELAB_CRONTAB_CMD:-crontab -l}" "casaos"
+# `-u casaos` е нарочно: cron пуска проверката като root, а голото `crontab -l` под
+# root чете root-ския crontab — до 30.09 това даваше фалшив дрейф за casaos всяка сутрин.
+check_crontab "$REPO/cron/casaos.crontab" "${HOMELAB_CRONTAB_CMD:-crontab -u casaos -l}" "casaos"
 check_crontab "$REPO/cron/root.crontab" "${HOMELAB_ROOT_CRONTAB_CMD:-sudo -n crontab -l}" "root"
 
 # --- 2. cron изпълнява файл извън репото ------------------------------------------------

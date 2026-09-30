@@ -1,7 +1,11 @@
 # MINUTE OFFSETS (2026-07-31) — see the note in the root crontab. These used to
 # collide with the root watchdogs on every round minute. Do not restore */15.
-1,16,31,46 * * * * /home/casaos/qbit-watchdog.sh
-7,22,37,52 * * * * /home/casaos/claude-monitor/healthcheck.sh
+# Кодът върви от репото (~/ai-os/homelab), състоянието и логовете остават в
+# ~/claude-monitor. Една стойност за ВСИЧКИ задачи — healthcheck, notify и dream-cron
+# делят claude.lock и отпечатъците; разминаване би ги разделило тихо (30.09.2026).
+HOMELAB_RUNTIME=/home/casaos/claude-monitor
+1,16,31,46 * * * * /home/casaos/ai-os/homelab/scripts/qbit-watchdog.sh
+7,22,37,52 * * * * /home/casaos/ai-os/homelab/monitor/healthcheck.sh
 # Cortex rituals (ai-os) — restored 2026-07-25 after the appdata loss.
 # Script lives in the vault clone under /home/casaos, NOT CasaOS appdata.
 # nice/ionice 2026-07-31: the daily ritual reads the whole vault and overlapped
@@ -12,11 +16,15 @@
 # Dead-man's switch — pushes refs/heartbeat/pi4 to GitHub; a scheduled
 # workflow there alarms if it goes stale. Out-of-band on purpose: MQTT/HA
 # alerting cannot report a total lockup.
-9,24,39,54 * * * * bash /home/casaos/claude-monitor/heartbeat.sh >/dev/null 2>&1
+9,24,39,54 * * * * bash /home/casaos/ai-os/homelab/monitor/heartbeat.sh >/dev/null 2>&1
 
 # Нощна консолидация на паметта — чете вчерашните Tier2 находки и ги записва
 # в ~/.claude/.../memory. В 6:20, СЛЕД дневния cortex ритуал (6:00), за да не
 # се борят за диска. Държи claude.lock, така че не може да се засече с Tier2
 # ескалация. Тих по подразбиране: няма ескалации вчера → излиза веднага.
 # nice/ionice по същата причина като cortex — не бива да пипа отзивчивостта.
-20 6 * * * nice -n 10 ionice -c2 -n6 timeout -k 60 900 bash /home/casaos/claude-monitor/dream-cron.sh 2>&1 | logger -t dream-cron
+20 6 * * * nice -n 10 ionice -c2 -n6 timeout -k 60 900 bash /home/casaos/ai-os/homelab/monitor/dream-cron.sh 2>&1 | logger -t dream-cron
+
+# Седмична проверка за нова версия на Cortex (30.09.2026). Само казва — обновяването е на ръка
+# (skill cortex-sync). Минута 11 не се засича с нито една друга задача.
+11 10 * * 6 bash /home/casaos/ai-os/homelab/monitor/cortex-release-check.sh >/dev/null 2>&1

@@ -573,6 +573,8 @@ ALLOW=(
   "Read($BASE/**)"
   # логовете и състоянието — отделно право, щом не са под BASE (HOMELAB_RUNTIME)
   "Read($RUNTIME/**)"
+  # бележките за машината (Cortex) — само четене; Write/Edit са в DENY по-долу
+  "Read(${CORTEX_NOTES_DIR:-/nonexistent}/**)"
 )
 # Право на действие се дава САМО в autofix режим.
 if [ "$MODE" = "autofix" ]; then
@@ -601,6 +603,15 @@ DENY_ARGS=();  for d in "${DENY[@]}";  do DENY_ARGS+=(--disallowedTools "$d"); d
 FINDINGS=$(printf -- '- %s\n' "${ISSUES[@]}")
 PROMPT="$(cat "$BASE/monitor-prompt.md")
 
+## Знанието за тази машина
+
+Бележките са в ${CORTEX_NOTES_DIR:-<няма>} (индекс: README.md). ПРЕДИ да
+диагностицираш, потърси ключова дума от находката с grep -ril в тази папка и
+прочети съвпадащата бележка. Много находки са известни, с baseline и решение.
+Ако бележката казва, че нещо е нормално или чака човек, кажи го с препратка към
+нея и не го преоткривай. Ако живите данни ПРОТИВОРЕЧАТ на бележката, напиши го
+изрично в СЛЕДВАЩО — това е най-ценната ти находка.
+
 ## РЕЖИМ: $MODE
 
 ## Какво засече Tier 1 (потвърдено $STREAK поредни проверки):
@@ -616,7 +627,7 @@ OUT=$(timeout "$CLAUDE_TIMEOUT_SEC" "$CLAUDE_BIN" -p "$PROMPT" \
         --max-turns "$CLAUDE_MAX_TURNS" \
         --output-format text \
         --strict-mcp-config \
-        "${ALLOW_ARGS[@]}" "${DENY_ARGS[@]}" 2>&1) || \
+        "${ALLOW_ARGS[@]}" "${DENY_ARGS[@]}" </dev/null 2>&1) || \
   OUT="${OUT}
 (claude -p излезе с грешка или timeout след ${CLAUDE_TIMEOUT_SEC}s)"
 

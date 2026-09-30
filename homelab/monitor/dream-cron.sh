@@ -11,6 +11,13 @@
 #
 # Тих по подразбиране: ако вчера не е имало ескалации (нормалното състояние
 # след acks.conf), излиза веднага и не харчи нищо.
+#
+# 2026-09-30: пише в Cortex бележките (projects/homelab), не в паметта на Claude
+# Code. Шест седмици писа в ~/.claude/.../MEMORY.md, а той стигна 227 реда при
+# лимит 200 — повечето „пак само препотвърждение“, и последните редове вече не
+# се зареждаха. Бележките са git репо с ежедневен offsite бекъп и Syncthing към
+# Obsidian, затова всяко нощно писане е отделен commit, който се връща с revert.
+# DREAM_DRY_RUN=1 прави всичко без инсталирането — за проба на ръка.
 set -u
 
 BASE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -23,7 +30,7 @@ BASE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # тихо губи отпечатъците и debounce броячите си — виж tools/test/runtime-split.test.sh.
 RUNTIME="${HOMELAB_RUNTIME:-$BASE}"
 LOGDIR="$RUNTIME/logs"; STATEDIR="$RUNTIME/state"
-MEMDIR="/home/casaos/.claude/projects/-home-casaos/memory"
+NOTES_DIR="${CORTEX_NOTES_DIR:-/home/casaos/ai-os/team/cortex/projects/homelab}"
 LOG="$LOGDIR/dream-$(date +%F).log"
 log(){ echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> "$LOG"; }
 
@@ -65,7 +72,7 @@ fi
 # минава през permission системата — тя ограничава модела, не нас.
 STAGE="$STATEDIR/dream-stage"
 rm -rf "$STAGE"; mkdir -p "$STAGE"
-cp "$MEMDIR"/*.md "$STAGE"/ 2>/dev/null
+cp "$NOTES_DIR"/*.md "$STAGE"/ 2>/dev/null
 STAGE_BEFORE=$(cd "$STAGE" && md5sum ./*.md 2>/dev/null | sort)
 log "междинна папка: $STAGE ($(ls "$STAGE"/*.md 2>/dev/null | wc -l) файла копирани)"
 
@@ -80,24 +87,30 @@ DENY=(
 ALLOW_ARGS=(); for a in "${ALLOW[@]}"; do ALLOW_ARGS+=(--allowedTools "$a"); done
 DENY_ARGS=();  for d in "${DENY[@]}";  do DENY_ARGS+=(--disallowedTools "$d"); done
 
-PROMPT="Ти си нощната консолидация на паметта за този Raspberry Pi 4 / CasaOS сървър.
+PROMPT="Ти си нощната консолидация на знанието за този Raspberry Pi 4 / CasaOS сървър.
 
-Долу са отговорите на автоматичния мониторинг (Tier 2) от $DAY. Задачата ти е
-да превърнеш ТРАЙНОТО знание в тях във файлове с памет в ТЕКУЩАТА директория.
+Текущата директория е копие на бележките за машината в Cortex — тематични
+бележки (raid.md, monitoring.md, home-assistant.md, freezes.md ...) с индекс
+README.md. Долу са отговорите на автоматичния мониторинг (Tier 2) от $DAY.
+Задачата ти е да пренесеш ТРАЙНОТО знание от тях в тези бележки.
 
 ПРАВИЛА:
 1. Пиши САМО неща, които ще са верни и след седмица. Моментни стойности
-   (текущ load, температура в даден момент) НЕ са памет.
-2. ПЪРВО прочети ./MEMORY.md и провери дали фактът вече е записан.
-   Ако да — ОБНОВИ съществуващия файл, не създавай втори за същото.
-3. Ако вчерашната находка ПРОТИВОРЕЧИ на съществуваща памет, поправи старата
-   и отбележи какво се е променило. Остаряло твърдение за тази машина струва
-   часове следващия път, когато му се повярва.
-4. Формат: frontmatter с name/description/metadata.type, тяло на български,
-   връзки към сродни спомени с [[име]].
-5. За всеки нов файл добави един ред в ./MEMORY.md: - [Заглавие](файл.md) — кука
-6. Ако няма нищо трайно за запис — не пиши нищо и го кажи. Празната нощ е
-   нормален резултат, не провал.
+   (текущ load, температура в даден момент) НЕ са знание.
+2. НИКОГА не добавяй ред от типа „пак само препотвърждение, нищо ново“. Ако
+   находката вече е описана в бележка, НЕ пиши нищо. Празната нощ е нормален
+   и желан резултат, не провал.
+3. ПЪРВО прочети README.md и grep-ни бележките за темата. Ново знание отива в
+   СЪЩЕСТВУВАЩАТА тематична бележка, в нейния раздел, с дата (напр. „30.09:“).
+   Нова бележка прави само за наистина нова тема и добави ред за нея в README.md.
+4. Ако вчерашната находка ПРОТИВОРЕЧИ на бележка, поправи старото твърдение
+   на място и напиши какво се е променило и кога. Остаряло твърдение за тази
+   машина струва часове следващия път, когато му се повярва.
+5. Не трий раздели, не пренареждай, не преформатирай чужд текст. Промяната
+   трябва да е малка и да се чете като diff.
+6. Пиши на български, в стила на съседния текст. Връзки към други бележки: [[име]].
+7. Числа (mismatch_cnt, заетост на диска) пиши само ако са се ПРОМЕНИЛИ
+   спрямо записаното в бележката.
 
 === ЕСКАЛАЦИИ ОТ $DAY ===
 $FINDINGS
@@ -107,16 +120,16 @@ $FINDINGS
 
 # Отпечатък ПРЕДИ пуска. Сравняваме го след това с реалното състояние на
 # диска, защото моделът може да твърди, че е писал, без да е писал.
-BEFORE_SNAP=$(cd "$MEMDIR" && md5sum ./*.md 2>/dev/null | sort)
+BEFORE_SNAP=$(cd "$NOTES_DIR" && md5sum ./*.md 2>/dev/null | sort)
 
 # cd в МЕЖДИННАТА папка — виж бележката при STAGE. Моделът никога не
-# докосва истинската памет; това го прави скриптът по-долу.
+# докосва истинските бележки; това го прави скриптът по-долу.
 OUT=$(cd "$STAGE" && timeout "${DREAM_TIMEOUT_SEC:-600}" "$CLAUDE_BIN" -p "$PROMPT" \
         --model "$CLAUDE_MODEL" \
         --max-turns "${DREAM_MAX_TURNS:-30}" \
         --output-format text \
         --strict-mcp-config \
-        "${ALLOW_ARGS[@]}" "${DENY_ARGS[@]}" 2>&1) || \
+        "${ALLOW_ARGS[@]}" "${DENY_ARGS[@]}" </dev/null 2>&1) || \
   OUT="${OUT}
 (claude излезе с код $? — вероятно timeout)"
 
@@ -128,23 +141,45 @@ OUT=$(cd "$STAGE" && timeout "${DREAM_TIMEOUT_SEC:-600}" "$CLAUDE_BIN" -p "$PROM
 STAGE_AFTER=$(cd "$STAGE" && md5sum ./*.md 2>/dev/null | sort)
 TOUCHED=$(comm -13 <(echo "$STAGE_BEFORE") <(echo "$STAGE_AFTER") | awk '{print $2}' | sed 's|^\./||')
 
-if [ -n "$TOUCHED" ]; then
-  # Архив преди всяка промяна. Паметта е ръчно натрупвана и незаменима.
-  BK="$STATEDIR/memory-backup-$(date +%Y%m%d-%H%M%S).tar.gz"
-  tar czf "$BK" -C "$(dirname "$MEMDIR")" "$(basename "$MEMDIR")" 2>/dev/null \
-    && log "архив преди инсталиране: $BK"
+BRAIN=$(git -C "$NOTES_DIR" rev-parse --show-toplevel 2>/dev/null)
+if [ -n "$TOUCHED" ] && [ "${DREAM_DRY_RUN:-0}" = "1" ]; then
+  log "DRY RUN — нищо не се инсталира. Предложени промени:"
   echo "$TOUCHED" | while read -r f; do
-    [ -n "$f" ] && cp "$STAGE/$f" "$MEMDIR/$f" && log "    инсталиран: $f"
+    [ -n "$f" ] || continue
+    if [ -e "$NOTES_DIR/$f" ]; then diff -u "$NOTES_DIR/$f" "$STAGE/$f" >> "$LOG"
+    else { echo "+++ НОВ ФАЙЛ $f"; cat "$STAGE/$f"; } >> "$LOG"; fi
   done
-  # Пазим последните 10 архива, останалите пречат на SD картата.
-  ls -1t "$STATEDIR"/memory-backup-*.tar.gz 2>/dev/null | tail -n +11 | xargs -r rm -f
+elif [ -n "$TOUCHED" ]; then
+  INSTALLED=()
+  while read -r f; do
+    [ -n "$f" ] || continue
+    # Бележките се пипат и от човека (Obsidian през Syncthing). Ако файлът се е
+    # сменил, докато моделът е работил, НЕ го презаписваме — губи се чужда редакция.
+    was=$(echo "$STAGE_BEFORE" | awk -v n="./$f" '$2==n{print $1}')
+    now=$( [ -e "$NOTES_DIR/$f" ] && md5sum "$NOTES_DIR/$f" | awk '{print $1}')
+    if [ "$was" != "$now" ]; then
+      log "    ПРОПУСНАТ (сменен по време на работа): $f"; continue
+    fi
+    cp "$STAGE/$f" "$NOTES_DIR/$f" && INSTALLED+=("$f") && log "    инсталиран: $f"
+  done <<< "$TOUCHED"
+  # Всяка нощ е един commit само с пипнатите файлове — чужди незаписани
+  # промени в репото остават незасегнати. Бекъпът е git историята.
+  if [ ${#INSTALLED[@]} -gt 0 ] && [ -n "$BRAIN" ]; then
+    rel=(); for f in "${INSTALLED[@]}"; do rel+=("$(realpath --relative-to="$BRAIN" "$NOTES_DIR/$f")"); done
+    if git -C "$BRAIN" add -- "${rel[@]}" \
+       && git -C "$BRAIN" commit -q -m "dream: Tier2 находки от $DAY" -- "${rel[@]}"; then
+      log "commit в $BRAIN: $(git -C "$BRAIN" log --oneline -1)"
+    else
+      log "ВНИМАНИЕ: commit в $BRAIN не мина — промените са на диска, но не са записани"
+    fi
+  fi
 else
   log "моделът не промени нищо в междинната папка"
 fi
 
 # ═══ ПРОВЕРКА: какво РЕАЛНО се смени на диска ═══════════════════════════
 # Не се доверяваме на "DREAM: 2 нови" в отговора. Броим файловете сами.
-AFTER_SNAP=$(cd "$MEMDIR" && md5sum ./*.md 2>/dev/null | sort)
+AFTER_SNAP=$(cd "$NOTES_DIR" && md5sum ./*.md 2>/dev/null | sort)
 # ВНИМАНИЕ: `md5sum | sort` сортира по ХЕША, не по името. comm иска входът
 # да е сортиран по същия ключ, който сравнява — иначе връща боклук. На
 # 2026-08-06 това докладва "7 нови" при реално 3 пипнати файла.
@@ -161,10 +196,10 @@ log "РЕАЛНО на диска: $N_NEW нови, $N_CHG обновени"
 [ -n "$CHANGED" ] && echo "$CHANGED" | sed 's/^/    обновен: /' >> "$LOG"
 
 # Моделът твърди, че е писал, но дискът не се е променил → мълчалив провал.
-if [ "$N_NEW" -eq 0 ] && [ "$N_CHG" -eq 0 ] && echo "$OUT" | grep -qiE 'DREAM: *[1-9]|създадени|записах'; then
+if [ "${DREAM_DRY_RUN:-0}" != "1" ] && [ "$N_NEW" -eq 0 ] && [ "$N_CHG" -eq 0 ] && echo "$OUT" | grep -qiE 'DREAM: *[1-9]|създадени|записах'; then
   log "ВНИМАНИЕ: отговорът твърди, че е писал, но НИТО ЕДИН файл не се е променил."
   log "          Почти сигурно правило за права. Виж бележката при ALLOW."
-  "$BASE/notify.sh" ISSUE_FOUND "dream: мълчалив провал — нищо не се записа в паметта" dream 2>/dev/null || true
+  "$BASE/notify.sh" ISSUE_FOUND "dream: мълчалив провал — нищо не се записа в бележките" dream 2>/dev/null || true
 fi
 
 log "готово"

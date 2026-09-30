@@ -1,6 +1,6 @@
 # One live place for the homelab — plan
 
-**Date:** 2026-09-22 · **Status:** in progress. Steps 0–4 executed (2026-09-22/23); Step 5 in progress (job 1 switched).
+**Date:** 2026-09-22 · **Status:** in progress. Steps 0–4 executed (2026-09-22/23); Step 5 jobs 1–7 switched (2026-09-23, 2026-09-30).
 **Rule for every step:** finding → proposal → risk → explicit "yes" before it runs.
 
 ## Goal
@@ -232,6 +232,17 @@ journal → only then the next job. The old file stays in place as the fallback.
 
 **Progress:** job 1 (qbit-watchdog) switched 2026-09-23 05:26 after a manual run matched the cron
 runs (`action=none`, same log format, rc 0).
+
+**2026-09-30 ~08:00 — jobs 2–7 switched** (backups `~/root-crontab.bak.20260930`,
+`~/casaos-crontab.bak.20260930`, mode 600). The files were byte-identical to the live copies except
+raid-watchdog, whose repo copy was stale (missing the 23.09 PATH fix and the "fsck never under
+timeout" change) and was overwritten from the live one first. Instead of `HOMELAB_RUNTIME=` on each
+line, the casaos crontab sets it once at the top, so healthcheck, notify and dream-cron cannot
+diverge. The first cycle (08:03–08:09) matched the old runs: raid `[UU]`, container 24/24 healthy,
+healthcheck kept its debounce/ack state ("непроменена от 45 мин", "тихо до 2026-10-04"), and
+`refs/heartbeat/pi4` advanced `00208a0 → 5fd35dd`. The sibling-code fix is done for
+qbit-watchdog (`DECIDE` beside the script); grep found no other `/home/casaos/*.py|sh`
+sibling references. dream-cron's first real run from the repo is 01.10 06:20.
 
 **Found at job 1 — switching the cron line is not the whole move:** scripts name their *sibling code*
 by absolute path into `~`, e.g. `qbit-watchdog.sh:16 DECIDE=/home/casaos/qbit-watchdog-decide.py`.

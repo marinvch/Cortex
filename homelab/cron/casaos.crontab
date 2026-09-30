@@ -32,3 +32,7 @@ HOMELAB_RUNTIME=/home/casaos/claude-monitor
 # Навигатор на Cortex мозъка → https://home-server.tail8a4de.ts.net:10443 (само tailnet, 30.09.2026).
 # 06:41 след dream-cron (06:20) и извън прозореца на ритуала; 18:41 за дневните редакции.
 41 6,18 * * * bash /home/casaos/ai-os/homelab/scripts/cortex-navigator.sh >/dev/null 2>&1
+
+# Сутрешен брифинг → телефона на Marin (HA package morning_brief.yaml), 30.09.2026.
+# Минута 32 не се засича с нищо (qbit :31, raid :33, healthcheck :37).
+32 7 * * * bash /home/casaos/ai-os/homelab/monitor/morning-brief.sh >/dev/null 2>&1

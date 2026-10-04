@@ -10,7 +10,7 @@ import os
 def _secret(name):
     """Ключът идва от средата или от ~/.homelab-secrets.env (chmod 600).
 
-    Държи се извън скрипта, за да може той да влезе в git — виж ~/homelab/AGENTS.md.
+    Държи се извън скрипта, за да може той да влезе в git — виж ~/ai-os/homelab/AGENTS.md.
     Липсващ ключ спира скрипта веднага: по-добре ясен отказ, отколкото HTTP 401
     насред обхождане на опашката.
     """
@@ -29,7 +29,7 @@ def _secret(name):
                     return value.strip().strip('"').strip("'")
     except OSError:
         pass
-    raise SystemExit("липсва %s (нито в средата, нито в %s) — виж ~/homelab/AGENTS.md"
+    raise SystemExit("липсва %s (нито в средата, нито в %s) — виж ~/ai-os/homelab/AGENTS.md"
                      % (name, path))
 
 

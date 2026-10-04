@@ -1,6 +1,6 @@
 ---
 name: site-sync
-description: Bring Cortex's own public docs site back in line with the source after a release — refresh its site-facts.json, redraft only the pages whose sources changed, show the diff, and open a PR on the site repo once the user approves. Use when a `site-drift` issue is open, when `cortex-site-facts.mjs --check` reports drift, or on "sync the site", "the site is out of date", "update the docs site". Maintains the Cortex site only, not a user's docs.
+description: Bring Cortex's own public site in line after a release — refresh site-facts.json, redraft the changed pages, open a PR once approved. Triggers — a site-drift issue, "sync the site", "the site is out of date".
 metadata:
   capability: judgment
 ---
@@ -52,6 +52,23 @@ when one of its sources appears in step 2's log, or when step 1 named a fact it 
 
 - **Facts pages** need nothing but the refreshed file:
   `node "${CLAUDE_PLUGIN_ROOT}/tools/cortex-site-facts.mjs" --out "$dir/site-facts.json"`.
+- **Captured pages** play or embed real output, and are refreshed on every sync, whatever changed:
+  `node "${CLAUDE_PLUGIN_ROOT}/tools/cortex-site-demo.mjs" --out "$dir/site-demo.json"` for the
+  home page's walkthrough, and the view of Cortex that `/cortex-view` embeds:
+
+  ```bash
+  pub="$(mktemp -d)/Cortex"
+  git clone --depth 200 "$(git remote get-url origin)" "$pub"
+  node "${CLAUDE_PLUGIN_ROOT}/index/cortex-index.mjs" "$pub"
+  node "${CLAUDE_PLUGIN_ROOT}/index/cortex-view.mjs" "$pub" --out "$dir/public/cortex-view-demo.html" --no-open
+  ```
+
+  **Render the view from that fresh clone, never from this checkout.** The view puts the repo's
+  folder name in its title and the titles of `.cortex/memory/` digests on its timeline. A working
+  checkout holds digests that were never committed, and the page is published. The indexer writes
+  into the clone, which is thrown away, so this step never creates `.cortex/` in this checkout or
+  in the site. If the site has
+  neither file yet, it has not adopted them; leave them out.
 - **Prose pages** need a draft. Read the changed sources and the page as it stands; change only the
   sentences the source change made false or incomplete. Keep the page's voice and structure — this
   is an update, not a rewrite.

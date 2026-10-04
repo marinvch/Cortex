@@ -1,6 +1,6 @@
 ---
 name: cortex-scaffold
-description: Write the context layer into a repo — root AGENTS.md, agent shims, CONTEXT.md glossary, docs/adr/ and .cortex/. Use after reading a findings report, or when the user says "add the context layer", "scaffold cortex here", "write the AGENTS.md". This is the apply step; it is invoked explicitly and never runs on its own.
+description: Write the context layer into a repo — root AGENTS.md, shims, CONTEXT.md, docs/adr/ and .cortex/. The apply step after a findings report. Triggers — "add the context layer", "scaffold cortex here", "write the AGENTS.md".
 metadata:
   capability: judgment
 ---
@@ -87,7 +87,10 @@ From `${CLAUDE_PLUGIN_ROOT}/templates/`:
 - **`CLAUDE.md` and `GEMINI.md`**: each is written as one line, `@AGENTS.md`. Never restate the
   brief in them, because a copy drifts. `/cortex` later appends one thing to `CLAUDE.md`: the
   `## Verifying your work` block. It is the one Claude-specific section, and it belongs there.
-  `GEMINI.md` stays one line.
+  `GEMINI.md` stays one line. Claude Code v2.1.277 and later can read `AGENTS.md` with no
+  `CLAUDE.md` at all, and the shim is still written: older versions and some sessions cannot, and
+  the import is never read twice
+  ([memory](https://code.claude.com/docs/en/memory#remove-an-earlier-agents-md-workaround)).
 - **`CONTEXT.md`** — seed from terms that genuinely appear in the code and are ambiguous. Three
   sharp entries beat twenty obvious ones. Delete the worked example.
 - **The ADR directory**: copy `adr.md` as `<dir>/TEMPLATE.md`. Do **not** invent records; ADRs are

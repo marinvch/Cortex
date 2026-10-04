@@ -166,14 +166,23 @@ separately instead of as one version number. Read-only. `/plugin-sync` is the ri
 that states it. This re-reads those pages and confirms every sentence is still there.
 
 ```bash
-node tools/cortex-claude-docs.mjs --check          # exit 1 if a rule went stale, 2 if a page could not be read
+node tools/cortex-claude-docs.mjs --check          # exit 1 if a rule went stale, 2 if a page could not be read,
+                                                   #      3 if the docs or the blog have a page not seen before
 node tools/cortex-claude-docs.mjs --json
-node tools/cortex-claude-docs.mjs --pages <dir>    # read <dir>/<page>.md instead of the network
+node tools/cortex-claude-docs.mjs --accept         # record every page now published as seen
+node tools/cortex-claude-docs.mjs --pages <dir>    # read <dir>/<page>.md, llms.txt and blog.html instead of the network
+node tools/cortex-claude-docs.mjs --seen <file>    # the seen-list to read and write
 ```
 
 A page it could not fetch is reported as unchecked, never as ok — an offline run that printed green
 would be the silent pass this exists to prevent. For the frontmatter key lists it also reports keys
-the docs list that Cortex does not know, which is informational. Maintainer-only: the weekly
+the docs list that Cortex does not know, which is informational.
+
+It also reads the docs index (`llms.txt`) and the front page of `claude.com/blog`, and reports each
+page missing from `tools/claude-docs-seen.json`. The rule check cannot see a page no rule cites,
+which is how Claude Code mods shipped with ten pages of docs and nothing here noticed. The blog's
+front page lists customer stories beside product posts and the tool does not tell them apart; read
+the titles and `--accept`. Maintainer-only: the daily
 `claude-docs.yml` workflow runs it and opens a `docs-drift` issue. [ADR
 0017](../docs/adr/0017-anthropic-docs-are-the-authoring-source.md).
 
@@ -194,6 +203,28 @@ Byte-identical across runs (sorted keys, no timestamps) and no network. Rituals 
 table joined with the skill folders, and a row or folder the other lacks **fails** the run (exit 2)
 rather than being skipped. MCP tools come from the checkout's own `mcp/server.js`, spawned in repo
 mode and vault mode and asked for `tools/list` — what users get, not a reading of `mcp/lib/`.
+
+## `cortex-site-demo.mjs` — a `/cortex` run on three small repos, captured for the site
+
+The site's home page plays a `/cortex` run step by step. This records the output it plays, so the
+walkthrough is what Cortex prints and not a copy somebody typed. It builds three repos in the OS
+temp dir, runs the indexer, the findings and the loop on each, and removes them:
+
+- `new`: an empty git repo.
+- `legacy`: a small Express service with tests and CI, and no agent files.
+- `team`: the same service with a team-brain connector, so the shared-plugin row is offered.
+
+```bash
+node tools/cortex-site-demo.mjs                  # print site-demo.json
+node tools/cortex-site-demo.mjs --out <file>     # write it
+node tools/cortex-site-demo.mjs --check <file>   # exit 1 when <file> is not what a run gives now
+```
+
+Byte-identical across runs: no timings, no absolute paths, no commit ids. The apply step is not
+run, because a model does that; each loop row names the paths it would write and the site shows
+those. It needs `git` on the path, calls no network, and exits 2 when a CLI fails. `/site-sync`
+refreshes the file together with `site-facts.json`; nothing checks it on every push, since a
+reworded loop row is not drift until a release ships it.
 
 ## `cortex-skill-usage.mjs` — which skills anyone actually reached
 

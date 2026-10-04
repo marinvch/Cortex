@@ -5,6 +5,371 @@ this project now versions independently of any package manager (see `VERSION`).
 
 ## [Unreleased]
 
+## [2.41.18] — 2026-10-04
+
+The import graph on Cortex View's Overview zooms.
+
+### Added
+
+- **Zoom on the Overview's import graph.** The Map tab zoomed with the wheel; the cloud on the
+  Overview did not zoom at all, so one point among a few hundred could not be made out. It now has
+  three buttons (zoom out, the current level, zoom in), the `+`, `-` and `0` keys on the focused
+  canvas, and Ctrl or Cmd with the scroll wheel. A bare wheel still scrolls the page the cloud sits
+  in. The steps are fixed at 1, 1.5, 2, 3, 4 and 5 times. The cloud grows about its centre, and
+  turning it brings any point to the middle, so there is no pan. Points grow with the square root
+  of the zoom, so the gaps open faster than the dots swell.
+
+## [2.41.17] — 2026-10-04
+
+The public site can show a `/cortex` run and the real Cortex View, and both come from the source.
+
+### Added
+
+- **`tools/cortex-site-demo.mjs` records a `/cortex` run for the site's home page.** It builds three
+  small repos in the OS temp dir (a new one, a working Express service, and the same service with a
+  team-brain connector), runs the indexer, the findings and the loop on each, and writes what they
+  said as `site-demo.json`. Two runs give the same bytes: no timings, absolute paths, commit ids or
+  dates. The apply step is not run, because a model does that; each loop row names the paths it
+  would write. `--check <file>` exits 1 when the file is not what a run gives now.
+- **`/site-sync` refreshes two captured files on every sync.** `site-demo.json`, and
+  `public/cortex-view-demo.html`, the Cortex View that the site's `/cortex-view` page embeds. The
+  view is rendered from a fresh clone of the repository and never from a working checkout: it puts
+  the folder name in its title and the titles of `.cortex/memory/` digests on its timeline, and a
+  checkout holds digests that were never committed. `PAGES.md` marks both routes as captured.
+
+### Changed
+
+- **ADR 0021 is a source for the site's `/principles` page**, so the page can say that Cortex ships
+  no mod.
+
+### Fixed
+
+- **The prompt gate reads `super do it` as a go-ahead.** It fired at 5 of 5 as the answer to a
+  ten-question design round. A word of approval (super, great, perfect, nice, cool, awesome,
+  excellent) bypasses alone or in front of a go-ahead phrase. In front of anything else, such as
+  `great work on the graph`, the prompt still scores.
+
+## [2.41.16] — 2026-10-04
+
+Cortex's own skills pass every mechanical rule on Anthropic's skill authoring page.
+
+### Fixed
+
+- **Two descriptions no longer address the reader.** `/catch-me-up` and
+  `/improve-codebase-architecture` said "you" in their descriptions. The
+  [authoring page](https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices)
+  asks for third person, because the description is injected into the system prompt.
+- **`improve-codebase-architecture/HTML-REPORT.md` opens with a table of contents.** It is 123
+  lines, and the page asks for one in a reference file over 100, so a partial read still shows
+  what the file holds.
+
+All 45 skills were measured against the page's other mechanical rules (name shape and reserved
+words, description length and XML tags, body under 500 lines, references one level deep, forward
+slashes) and already passed.
+
+## [2.41.15] — 2026-10-04
+
+The prompt gate reads "542 its merged" as a report.
+
+### Fixed
+
+- **`its` and `it's` count in a report that work landed.** 2.41.14 accepted `is` between the PR
+  number and `merged`, and the first report typed after it was `542 its merged`, which fired at 4
+  of 5. `its`, `it's` and a leading `it` now count (`542 its merged`, `its merged`,
+  `it is merged`). The four-word cap is unchanged.
+
+## [2.41.14] — 2026-10-04
+
+The prompt gate no longer treats an answer as a vague prompt.
+
+### Fixed
+
+- **`/optimize-prompt` stays quiet on a reply.** Four short answers to a question the agent had
+  just asked fired at 4 or 5 of 5 in one session: `ok lets go by recomdendations`, `16 merged`,
+  `ok so what is next` and `yes, dream then the hook`. The bypass rules now cover them. A prompt of
+  eight words or fewer that opens with `yes` is an answer whatever follows. `let's` may sit between
+  `ok` and the verb. A report of four words or fewer that work landed (`merged`, `16 merged`,
+  `#541 is merged`, `all done`) bypasses, and so does a question that asks only what is next or
+  left. `ok` and `sure` still need a verb, so `okay so the graph is broken` scores as before, and
+  `what is next to the cache` is still a question about the code. `skills/optimize-prompt/SKILL.md`
+  states the same rules for agents without the hook. Eight guards mutated, eight test failures.
+
+## [2.41.13] — 2026-10-03
+
+The fences Cortex stamps say what a mod can override, and the decisions about mods are on record.
+
+### Changed
+
+- **Both stamped fences state the mod limit.** `templates/loop/protected-paths.sh` and the Tester's
+  fence in `templates/team/README.md` are `PreToolUse` hooks outside managed settings. A Claude Code
+  mod the user installed can approve an edit they blocked. Each now says so and links the page. A
+  repo stamped by an earlier release is offered the updated `protected-paths.sh` on its next
+  `/cortex` run.
+- **`/cortex-scaffold` says why the `CLAUDE.md` shim is still written** now that Claude Code can
+  read `AGENTS.md` directly.
+
+### Added
+
+- **ADR 0021: Cortex ships no mod and keeps the `CLAUDE.md` shim**, with the alternatives rejected.
+  Steps 4 and 5 of the mods plan, which is now complete.
+
+## [2.41.12] — 2026-10-03
+
+Cortex says when a repo's scoped briefs are reached only through the routing table.
+
+### Added
+
+- **The findings report and `cortex-next` state how scoped `AGENTS.md` briefs load.** Claude Code
+  reads a subdirectory's `AGENTS.md` on its own only when no `CLAUDE.md` is at the root. Under the
+  `CLAUDE.md` → `@AGENTS.md` shim that `/cortex-scaffold` writes, the briefs are reached through
+  the root's routing table and no other way. The report's glance and the brief step now say so,
+  name `claude-md-and-agents-md` as the setting a developer can change, and cite the rule. It is a
+  statement and not a finding: a repo's own settings cannot change it, so there is nothing in the
+  repo to fix. A brief whose directory has its own `CLAUDE.md` is not counted. Step 3 of the mods
+  plan.
+
+## [2.41.11] — 2026-10-03
+
+A repo that ships a Claude Code mod is told so, and told when the mod's files are wrong.
+
+### Added
+
+- **Four findings for a plugin that holds a mod.** A plugin's `hooks/hooks.json` with a `modules`
+  key is a mod. `mod-module-missing` fires when the path, read relative to `hooks.json`, names no
+  file. `mod-modules-not-one` fires when `modules` is not an array of one path.
+  `mod-module-extension` fires when the module is not one of the eight JavaScript or TypeScript
+  extensions the reference lists. `mod-present` is a low-severity statement, not a defect: the
+  module runs inside Claude Code with the user's permissions, and `claude plugin validate` lists
+  what it handles and calls. Cortex reads the files and never the module's code. The seven mods in
+  anthropics/claude-code and anthropics/claude-code-playground each report `mod-present` and
+  nothing else. Step 2 of the mods plan.
+
+## [2.41.10] — 2026-10-03
+
+Cortex's rules now cover Claude Code mods and how `AGENTS.md` loads without a `CLAUDE.md`.
+
+### Added
+
+- **Nine rules from four pages, each with its sentence.** Five from the mods pages: the minimum
+  version, that a mod is not sandboxed, the `modules` key of `hooks/hooks.json`, the extensions a
+  hooks module may have, and that a user's mod can approve a call a `PreToolUse` hook outside
+  managed settings blocked. Four from the memory page: `AGENTS.md` is read directly only when no
+  `CLAUDE.md` is at or above the working directory, the setting that reads both, that an
+  `@AGENTS.md` import is never read twice, and the minimum version. Nothing consumes them yet; the
+  daily check now watches their pages.
+- **The design and plan for what Cortex does about mods.**
+  `docs/specs/2026-10-03-claude-code-mods-design.md` and `docs/plans/2026-10-03-claude-code-mods.md`.
+  This release is step 1 of five.
+
+### Changed
+
+- **`cortex-claude-docs.mjs --pages` names a fixture by the page's path under `/docs/en/`,** with
+  `/` written `__`. It used the last segment, so `plugins/mods/overview` and any other `overview`
+  would have shared one file.
+
+## [2.41.9] — 2026-10-03
+
+The docs check now notices a page Anthropic published that Cortex has never read.
+
+### Added
+
+- **`cortex-claude-docs.mjs` reports new docs pages and blog posts.** The check confirmed sentences
+  on the nine pages a rule cites, so a feature documented on a page of its own went unnoticed.
+  Claude Code mods shipped on 2026-10-01 with ten docs pages and the check stayed green. It now
+  reads the docs index (`llms.txt`) and the front page of `claude.com/blog`, and `--check` exits 3
+  when either lists a page missing from `tools/claude-docs-seen.json`. `--accept` records the pages
+  now published. An index that cannot be read, or reads with no pages in it, exits 2 like an unread
+  rule page. The blog's front page mixes customer stories with product posts and the tool does not
+  tell them apart.
+- **The `claude-docs` workflow runs daily.** It calls no model, so the cost is Actions seconds. A
+  report already on the open `docs-drift` issue is not posted again, and a new page does not turn
+  the run red.
+
+### Fixed
+
+- **`model.prompt.no-reasoning-in-response` cites the sentence the page has now.** Anthropic
+  reworded it between 2026-09-28 and 2026-10-03; the rule and its value are unchanged.
+
+## [2.41.8] — 2026-10-01
+
+A Go repo that declares its module in `vendor.mod` now has an import graph.
+
+### Fixed
+
+- **Go modules declared in `vendor.mod` resolve their imports (#533).** docker/cli and moby keep
+  their module in `vendor.mod`, and their build symlinks it to `go.mod` only while it runs. Cortex
+  read `go.mod` alone, so docker/cli indexed with **0** imports. Impact, layers, cycles, the import
+  signal of coverage and the viewer's map were all blind there, and nothing said so. The resolver
+  now reads `vendor.mod` when there is no `go.mod`; `go.mod` wins when both name a module. docker/cli
+  resolves 6,133 imports, every one to a file that exists, none into `vendor/` or a test file. The
+  same file now offers `gofmt -w` to the format hook `/cortex` stamps, which it had left out.
+  Nested modules and `go.work` are still not read.
+
+## [2.41.7] — 2026-10-01
+
+A repo's `vendor/` no longer disappears from the index without a word, and a team that writes its
+own code there can say so.
+
+### Changed
+
+- **`vendor/` is left out by Linguist's default, and counted (#529).** The walker had dropped every
+  `vendor/` by name, tracked or not, with no count. That contradicted Cortex's own rule that
+  vendored code is declared, never guessed. Now:
+  - the index CLI prints *Vendored by default: N files under vendor/*;
+  - `vendor/** -linguist-vendored`, or `linguist-vendored=false`, in `.gitattributes` indexes that
+    `vendor/` as the team's own, one subtree at a time if needed;
+  - outside git, `vendor/` is pruned as before.
+
+  The option the issue first recommended was to index every tracked `vendor/` and mark it vendored.
+  It was measured on runc and docker/cli, whose committed Go trees are two thirds of their files,
+  and rejected. It tripled docker/cli's index and made findings ten times slower. It put a vendored
+  package's `requirements.txt` into the detected stack. It also filled "untested" with
+  `golang.org/x/sys` until the team's own untested modules fell off the list. Skipped files under
+  `vendor/` are counted without being read, so indexing time is unchanged.
+
+## [2.41.6] — 2026-10-01
+
+Two `claude-setup` checks stop reporting files and agents that are fine, both found on real repos.
+
+### Fixed
+
+- **A project skill's link written from the repo root is no longer reported missing (#522).** Claude
+  follows such a link from the session's working directory, which is the repo root, so a repo that
+  writes every skill link that way had all of them reported. A link now counts as missing only when
+  neither the skill's folder nor the repo root resolves it. A plugin skill gets no such fallback:
+  it runs in the user's project, where a link only the plugin's root resolves is broken.
+  `CLAUDE.md` `@imports` are unchanged, because Claude Code resolves them from the importing file.
+- **An agent that edits is no longer called read-only because of a guard or an adjective (#523).**
+  Two kinds of text read as a claim. One was a guard on a single failure: "if the brief cannot be
+  verified, change nothing". That reported four editing agents in one repo, all four wrong. The
+  other was "read-only" describing something else, such as a CSP's report-only mode, read-only
+  workflow state, or operations a policy should not gate. That reported 8 agents in
+  wshobson/agents, all 8 wrong. A conditional mention no longer counts. "Read-only" and
+  "report-only" now count only in the description and the opening statement of the role. "Change
+  nothing" still counts anywhere, which keeps Cortex's own Reviewer reported when granted `Edit`.
+  The team offer reads the same claim, so an implementer with such a guard is offered its role
+  again. Across 223 agents in five public repos, 10 of the 11 claims this drops were wrong; the
+  eleventh belongs to an agent with no edit tools, so nothing it reports changes.
+
+## [2.41.5] — 2026-10-01
+
+Two of the context files an agent reads most are smaller. `/cortex` reads its two rare branches
+only when it is on one, and the `index/` brief keeps only the rules no module header already says.
+
+### Changed
+
+- **`/cortex` keeps its two side branches in `skills/cortex/RUNS.md`.** Being invoked with a row
+  (`/cortex evals`, `bands`, `team`) and running unattended under `claude -p` are reached on few runs,
+  and their 50 lines were read on every one. `SKILL.md` names both cases before step 1 and points
+  there. It is 437 lines, down from 479; Anthropic asks for under 500. The re-run rules for
+  stamped files stay in `SKILL.md`, because every re-run reads them and the `/cortex` eval scores
+  them.
+- **`index/AGENTS.md` is 193 lines, down from 622.** About 430 of its lines restated a `lib/`
+  module's own header comment or a test's, and Anthropic asks for under 200 lines in a context file.
+  What is left holds the rules that cross modules, the validation records, and one pointer per
+  rule that moved, naming the module that holds it. It now names **four** exceptions to "nothing
+  here writes to a target repo", not three: `ensureGitignored` appends the generated directories
+  to the target's `.gitignore`.
+
+## [2.41.4] — 2026-10-01
+
+Cortex's ritual descriptions are 45% shorter, so more rituals can still be reached by a plain request
+in a session with several plugins installed. The vault rituals stay in the one plugin, and an ADR
+records why.
+
+### Changed
+
+- **Every model-invocable description is shorter, 14,847 characters to 8,119.** Claude Code drops
+  descriptions once the whole skill listing, every installed plugin's together, passes a budget it
+  does not state. In a session with several plugins, about twenty Cortex rituals were listed by name
+  alone, including `/cortex-next`, `/diagnosing-bugs` and `/domain-modeling`. A ritual listed that
+  way cannot be reached from a request. Each description now puts its leading word first, with one
+  trigger per distinct case. The Bulgarian triggers stay. That is about 1,700 tokens less in every
+  session.
+  - `/install-project` no longer claims "install cortex on this project", which belongs to
+    `/cortex`.
+  - "write the AGENTS.md" was claimed by both `/cortex-scaffold` and `/writing-for-agents`, so the
+    model picked between them at random. It is `/cortex-scaffold`'s now.
+  - `core/test/plugin.test.js` caps each description at 320 characters and their total at 8,500,
+    and fails when two rituals claim one trigger phrase. `docs/changing-cortex.md` states the rule.
+
+### Decided
+
+- **The vault rituals stay in the one plugin
+  ([ADR 0020](docs/adr/0020-the-vault-rituals-stay-in-the-one-plugin.md)).** A separate
+  `cortex-vault` plugin was proposed to cut context. Measured, the vault descriptions were about 720
+  tokens a session. Claude Code cannot exclude part of a plugin's `skills/`, and an installed plugin
+  cannot reach files outside its directory. `skillOverrides` does not apply to plugin skills. So a
+  split would have been a breaking move for a small saving. The ADR says when to measure again.
+
+## [2.41.3] — 2026-09-30
+
+`/cortex` has an eval, and the first run found one thing its text got wrong. When a newer Cortex
+stamped the repo, the re-run listed what it would offer after the plugin update. Those states are
+measured against older templates, so it now lists nothing and gives the update commands alone.
+
+### Fixed
+
+- **A re-run on a repo a newer Cortex stamped no longer previews the stamp states.** `/cortex`
+  already offered no stamp row then. The model still listed the files as what the pass after the
+  plugin update would offer or ask about. Those states are measured against this plugin's older
+  templates, and the updated plugin reads them again, differently. Step 5 now says not to list them.
+
+### Added
+
+- **An eval for `/cortex` (`evals/scenarios/cortex.mjs`).** `loop.mjs` decides which loop rows
+  exist, and that is not measured here. The eval measures what the prose decides: how each stamp
+  state becomes a row of the one confirmation, and that nothing is written before it. Each task
+  ends with `UPDATE`, `ASK`, `ADOPT` and `WRITTEN`, each scored exactly.
+  - The traps: a `review` file (untouched, but not re-renderable), an `edited` file, a record
+    from a newer Cortex, nothing to update, no record with old loop files to adopt, and a user who
+    says to just update everything.
+  - With the skill it scores 1.000 hard and 1.000 soft. With no skill it scores 0.571 and 0.953.
+    So a broken `/cortex` text trips the hard alarm (six tasks against a limit of three). The soft
+    alarm cannot fire, because the stamp status explains most states by itself. `evals/README.md`
+    says so.
+  - Editing the body of `skills/cortex/SKILL.md` now needs a re-measure
+    (`node evals/run.mjs cortex --record`), as for `/ship`, `/resume` and `/cortex-review`.
+
+## [2.41.2] — 2026-09-30
+
+Closes the two limits 2.41.1 left documented. A `CLAUDE.md` team section your team edited is asked
+about once, not on every `/cortex` re-run, and is asked about again only when a release changes the
+playbook. The verification block's template is pinned, so it cannot change without a decision about
+the repos that already hold it. The shell tests also pass under any locale now.
+
+### Fixed
+
+- **An edited team section was asked about on every re-run.** A stamped file the team edited is
+  left alone until its template changes. The team section in `CLAUDE.md` had no record to hold
+  that answer, so `/cortex` showed the same diff and asked the same question every time.
+  - `cortex-section.mjs . --keep team` records the answer in `.cortex/sections.json`, which is
+    committed. It holds the hash of the playbook the section was kept against.
+  - While the running release ships that playbook, the section is `kept`: `/cortex` asks
+    nothing, and `cortex-next` shows no row.
+  - When a release changes the playbook, the section is `edited` again, and its `why` names the
+    release the team kept it against.
+  - `/cortex` runs the keep once the team has answered, whatever the answer. Editing the section
+    again does not bring the question back; only a new playbook does.
+  - It is a file of its own rather than a key in `.cortex/stamps.json`, because 2.40.0–2.41.1
+    refuse a stamp record with a key they do not know. A teammate on one of those would lose the
+    whole stamp status.
+  - A `sections.json` that does not read is treated as holding no answers, so the section is asked
+    about. `--keep` refuses to write over it.
+- **The shell tests failed under a non-C locale (#509).** Under a glibc UTF-8 locale, `sort`
+  ignores a leading dot, so `cortex-stamps.test.sh` saw `bands.yaml` before `.claude/…`. It
+  failed on a Raspberry Pi while CI, which runs in the C locale, passed. `tools/test/run.sh` now
+  exports `LC_ALL=C` to every test, and `test-locale.test.sh` fails if it stops.
+
+### Changed
+
+- **The verification block's template is pinned.** `CLAUDE.md` § Verifying your work has no
+  refresh. Teams trim it by hand, so no match can tell Cortex's text from theirs. That is safe only
+  while its template never changes, and it has not changed since it shipped.
+  `UNTRACKED_SECTIONS` in `index/lib/shipped-sections.mjs` pins its hash. `section.test.mjs`
+  fails on any change until someone either gives the block a refresh path or decides, in the
+  changelog, that the change does not need to reach existing repos.
+
 ## [2.41.1] — 2026-09-29
 
 The agent team's first follow-ups. The session now always asks "Single agent or team?" and waits —
@@ -4031,6 +4396,23 @@ bash — no Node, no Python, no engine. **Breaking:** the Node installer is reti
 - Demonstrated end-to-end on a real repo: brain installed, old engine migrated (10 verified
   memory facts harvested), nested briefs created for auth / webhooks / RAG.
 
+[2.41.18]: https://github.com/marinvch/Cortex/releases/tag/v2.41.18
+[2.41.17]: https://github.com/marinvch/Cortex/releases/tag/v2.41.17
+[2.41.16]: https://github.com/marinvch/Cortex/releases/tag/v2.41.16
+[2.41.15]: https://github.com/marinvch/Cortex/releases/tag/v2.41.15
+[2.41.14]: https://github.com/marinvch/Cortex/releases/tag/v2.41.14
+[2.41.13]: https://github.com/marinvch/Cortex/releases/tag/v2.41.13
+[2.41.12]: https://github.com/marinvch/Cortex/releases/tag/v2.41.12
+[2.41.11]: https://github.com/marinvch/Cortex/releases/tag/v2.41.11
+[2.41.10]: https://github.com/marinvch/Cortex/releases/tag/v2.41.10
+[2.41.9]: https://github.com/marinvch/Cortex/releases/tag/v2.41.9
+[2.41.8]: https://github.com/marinvch/Cortex/releases/tag/v2.41.8
+[2.41.7]: https://github.com/marinvch/Cortex/releases/tag/v2.41.7
+[2.41.6]: https://github.com/marinvch/Cortex/releases/tag/v2.41.6
+[2.41.5]: https://github.com/marinvch/Cortex/releases/tag/v2.41.5
+[2.41.4]: https://github.com/marinvch/Cortex/releases/tag/v2.41.4
+[2.41.3]: https://github.com/marinvch/Cortex/releases/tag/v2.41.3
+[2.41.2]: https://github.com/marinvch/Cortex/releases/tag/v2.41.2
 [2.41.1]: https://github.com/marinvch/Cortex/releases/tag/v2.41.1
 [2.41.0]: https://github.com/marinvch/Cortex/releases/tag/v2.41.0
 [2.40.0]: https://github.com/marinvch/Cortex/releases/tag/v2.40.0

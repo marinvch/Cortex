@@ -1,6 +1,6 @@
 # 🧠 Cortex — a context manager for new and legacy codebases
 
-**v2.41.1** · installable as a Claude plugin · docs at [marinvch.github.io/cortex-site](https://marinvch.github.io/cortex-site/) · see [CHANGELOG.md](CHANGELOG.md)
+**v2.41.18** · installable as a Claude plugin · docs at [marinvch.github.io/cortex-site](https://marinvch.github.io/cortex-site/) · see [CHANGELOG.md](CHANGELOG.md)
 
 Point Cortex at a repository — new or legacy, yours alone or one a whole team shares — and it
 builds real knowledge of it: what is there, how it is wired, where it is changing, and what is
@@ -174,6 +174,8 @@ intent/            where a change starts: intent → spec → plan
   memory/          COMMITTED — shared context, secrets refused at the gate
   stamps.json      COMMITTED — which loop files Cortex stamped, from which release, so a re-run
                    updates the untouched ones and asks about the ones your team edited
+  sections.json    COMMITTED — a CLAUDE.md section your team edited and chose to keep, so it
+                   is asked about once, and again only when a release changes its text
 ```
 
 ### The agent team
@@ -288,7 +290,9 @@ bash tools/cortex-vault-extract.sh --to ~/cortex-brain --apply  # copy it out
 ```
 
 An optional **personal vault** — notes, decisions, a daily log — is served by the same
-rituals, and lives in its own private repo, never in this one.
+rituals, and lives in its own private repo, never in this one. Those rituals ship in the same plugin
+as the codebase ones. Their descriptions cost a codebase-only user about 720 tokens a session, and
+[ADR 0020](docs/adr/0020-the-vault-rituals-stay-in-the-one-plugin.md) records why that is kept.
 
 > One rule: capture first, organize later. Nothing lives only in your head.
 
@@ -455,8 +459,9 @@ committed with that code. `core/scrub.js` refuses any memory write carrying a cr
 - **The indexer, findings, View and every `index/` script** read the repo on disk and write only
   under its `.cortex/` (the first index run also appends three lines to `.gitignore`). They make no
   network calls and install nothing — Cortex has no runtime dependencies. Two things there are
-  meant to be committed: `.cortex/memory/`, and `.cortex/stamps.json`, the record of which files
-  Cortex stamped into the repo and from which release. Three scripts write outside `.cortex/`, and
+  meant to be committed: `.cortex/memory/`; `.cortex/stamps.json`, the record of which files
+  Cortex stamped into the repo and from which release; and `.cortex/sections.json`, which
+  `CLAUDE.md` sections your team edited and kept. Three scripts write outside `.cortex/`, and
   `/cortex` runs each only on what you confirmed:
   - `cortex-stamps.mjs update` rewrites only a file Cortex stamped that nobody has touched since,
     and never when `.cortex/stamps.json` names a newer Cortex than the one running. That check
@@ -541,8 +546,9 @@ none.
 | `cortex-skill-graph.mjs` | Which ritual reaches which; `--check` fails on one stranded in both directions |
 | `cortex-skill-usage.mjs` | Which rituals your sessions have actually reached |
 | `cortex-placeholders.mjs` | Did a file Cortex stamped keep a placeholder from its template; exit 1 if so |
-| `cortex-claude-docs.mjs` | Are the Claude Code rules Cortex ships still stated on Anthropic's pages; `--check` exits 1 on a stale one |
+| `cortex-claude-docs.mjs` | Are the Claude Code rules Cortex ships still stated on Anthropic's pages, and has Anthropic published a page Cortex has not seen; `--check` exits 1 on a stale rule, 3 on a new page |
 | `cortex-site-facts.mjs` | The facts the public site states, read from source; `--check` names each one that drifted |
+| `cortex-site-demo.mjs` | What a `/cortex` run prints on a new repo, a working project and a team's repo, captured for the site's walkthrough |
 | `server/server-setup.sh` | Set up a team brain: the bare repo on a server, a clone on each machine, the cron lines |
 | `server/cortex-cron.sh` | Run by cron on the server: pull the team brain, write a daily digest or weekly audit, push it |
 | `server/homelab-health.sh` | Local to this clone: print this Pi's health block that `cortex-cron.sh` splices into the daily digest |

@@ -1,6 +1,6 @@
 ---
 name: optimize-prompt
-description: Use when a prompt is vague, short, or missing its target — "fix it", "make it faster", "add the booking stuff" — or when the UserPromptSubmit hook reports a vagueness score of 4 or higher. Also use when the user says "optimize this prompt", "sharpen this", "what should I have asked".
+description: Sharpen a vague or short prompt ("fix it", "make it faster") before work starts, or when the prompt hook scores its vagueness 4 or higher. Triggers — "optimize this prompt", "what should I have asked".
 effort: low
 metadata:
   capability: mechanical
@@ -37,13 +37,24 @@ ritual.
    directive) when the prompt:
    - is empty, starts with `/`, is over 2000 characters, or is over 60 words;
    - is a steer of two words or fewer (`yes`, `ok`, `go ahead`, `stop`, …);
+   - is a word of approval alone, or in front of a go-ahead phrase: super, great, perfect, nice,
+     cool, awesome, excellent (`super do it`, `great, go ahead`). In front of anything else
+     (`great work on the graph`) the prompt still scores;
    - is a go-ahead of eight words or fewer — `go ahead`, `carry on`, `sounds good`, `agreed`,
      `lgtm`, `yes please`, `ok`/`yes`/`sure` + any action verb above (or do/go/proceed), or
      `do it/all/them/both/the rest` — followed by anything (`go ahead do all of them`,
-     `ok merge it`, `yes write the spec`). It points at a proposal already on the table. A bare
-     `continue` + task is a task and still scores;
+     `ok merge it`, `yes write the spec`). It points at a proposal already on the table.
+     `let's` may sit before the verb (`ok lets go by the recommendations`). A bare `continue` +
+     task is a task and still scores;
+   - opens with `yes` and is eight words or fewer, whatever follows (`yes, dream then the hook`).
+     Nobody opens a new task with `yes`. `ok` and `sure` still need the verb: `okay so the graph is
+     broken` reports a problem and scores;
    - is a status check of eight words or fewer opening with is/are/was/were/did/does/do/has/have
      + it/this/that/we/they/everything/all (`is it done`, `did it work`);
+   - is a report of four words or fewer that work landed: merged, landed, closed, approved,
+     deployed or done, alone or after `all`, `both` or PR numbers (`16 merged`, `#541 is merged`, `542 its merged`);
+   - asks only what is next, left or remaining (`what is next`, `ok so what is left`). It asks you
+     to choose, so there is nothing to sharpen;
    - contains `just`, `quickly`, `only`, `typo`, or `rename`;
    - names an exact file path or `file:line`.
 

@@ -5,6 +5,83 @@ this project now versions independently of any package manager (see `VERSION`).
 
 ## [Unreleased]
 
+## [2.41.21] — 2026-10-08
+
+An answer about an agent already in the repo is asked once. Third fix from the field report in
+#548.
+
+### Fixed
+
+- **"Not a role" is remembered (#548, item 3).** `--as <agent>=none` lasted for one call, so a repo
+  with five area-owner agents was asked the same five questions on every `/cortex` run.
+  `cortex-loop.mjs . --as <agent path>=<role|none> --remember` now writes the answer to
+  `.cortex/agents.json`, which is committed, so a teammate is not asked either. A role answer is
+  kept the same way. `--as <agent path>=ask --remember` takes one back.
+- **`cortex-loop.mjs . --as <agent>=none` no longer crashes the plain report.** It printed
+  through a table with no entry for an answered agent. The line now reads "not a role — answered".
+
+### Added
+
+- **`state.agentTeam.answered`** in `cortex-loop.mjs . --json`: the agents a developer placed, in
+  this run or an earlier one. `unmapped` is now only the agents still to ask about.
+
+### Changed
+
+- **`/cortex` asks about several unmapped agents in one question** and records the answer
+  (`skills/cortex/TEAM.md`).
+- A file that cannot be read as answers asks again and maps nothing. A write refuses to replace
+  such a file, because it may hold a teammate's answers.
+
+## [2.41.20] — 2026-10-04
+
+A team role's values follow the repo after the role is stamped. Second fix from the field report
+in #548.
+
+### Fixed
+
+- **The Architect's brief list is read off disk (#548, item 2).** `SCOPED_BRIEFS` came from the
+  index, so a pass that wrote scoped briefs and the team stamped the Architect with the briefs of
+  the last index run. The index now says which folders belong to the repo and the disk says which
+  of them hold an `AGENTS.md`, with no reindex in between.
+- **A role Cortex stamped can be picked again.** `cortex-loop.mjs . --team architect` refused a
+  stamped role as "covered by `architect`", so there was no way to fresh values short of editing
+  the values JSON by hand. A role the stamp record holds now comes back with `refresh: true` and
+  today's values. An answer given on the first pass is taken from the record, not asked again. A
+  file the team edited since is a conflict to ask about. An agent the team wrote itself is in no
+  record and is still refused.
+- **A stamped role keeps its name on the roster.** A later pick wrote a role stamped earlier as
+  `` `architect` (architect) ``; it stays `` `architect` ``.
+
+### Added
+
+- **`state.agentTeam.stamped`** in `cortex-loop.mjs . --json`: each role Cortex wrote, whether its
+  file was edited, and `changed`, the values that differ today from the ones it was rendered with.
+  `/cortex` names such a role in the *Update* row.
+
+### Changed
+
+- **`/cortex` calls `--team` after the pass's scoped briefs are written**, whatever the worklist
+  order says (`skills/cortex/TEAM.md`).
+
+## [2.41.19] — 2026-10-04
+
+The placeholder check reads the agent team's files. First fix from the field report in #548.
+
+### Fixed
+
+- **`cortex-placeholders.mjs` checks the files stamped from `team/` templates (#548, item 1).** Its
+  table of stamped files had no rows for the five role agents, the Tester's fence or the team
+  skill, so on a pass that had just stamped them it printed "not stamped from a template, nothing
+  to check" for each. A leftover `{{TEST_CMD}}` in an agent file went unreported. The rows are
+  there now, and `CLAUDE.md` is checked against the team playbook as well as the verification
+  block.
+- **The check asks the stamp record first.** A file that `.cortex/stamps.json` lists is checked
+  against the template the record names, wherever the file lives. The path table still covers a
+  repo with no record. A record that does not parse is left to `cortex-stamps.mjs` to report.
+- **The prompt gate reads `ок` as a steer.** It fired at 5 of 5 on a one-word Cyrillic reply. The
+  short steers are matched in Cyrillic too (`ок`, `да`, `добре`, `давай`, `продължи`), with the
+  same two-word cap.
+
 ## [2.41.18] — 2026-10-04
 
 The import graph on Cortex View's Overview zooms.
@@ -4396,6 +4473,9 @@ bash — no Node, no Python, no engine. **Breaking:** the Node installer is reti
 - Demonstrated end-to-end on a real repo: brain installed, old engine migrated (10 verified
   memory facts harvested), nested briefs created for auth / webhooks / RAG.
 
+[2.41.21]: https://github.com/marinvch/Cortex/releases/tag/v2.41.21
+[2.41.20]: https://github.com/marinvch/Cortex/releases/tag/v2.41.20
+[2.41.19]: https://github.com/marinvch/Cortex/releases/tag/v2.41.19
 [2.41.18]: https://github.com/marinvch/Cortex/releases/tag/v2.41.18
 [2.41.17]: https://github.com/marinvch/Cortex/releases/tag/v2.41.17
 [2.41.16]: https://github.com/marinvch/Cortex/releases/tag/v2.41.16

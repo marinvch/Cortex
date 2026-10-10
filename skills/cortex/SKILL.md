@@ -172,11 +172,19 @@ anything — it leaves the user with their file *plus* an `AGENTS.generated.md` 
 which is the double-file a single install exists to avoid. The first version of this skill left
 the step out and produced exactly that.
 
+A `reconcile` step with `optional: true` is a different case: the layer is already written, and the
+files in its `docs` (today only `.github/copilot-instructions.md`) still hold rules of their own
+beside `AGENTS.md`. Add it to the worklist as one ordinary row that offers `/optimize-context` for
+those files. It is not asked first, and a no is a full answer: a team may keep rules for one tool
+on purpose.
+
 **Skills an earlier pass wrote are checked on every re-run.** A `skill-drift` step in the same
 `--json` output lists each skill the repo now contradicts, with its lines in `drift[].findings` —
 a path that is gone, "no tests" beside a test suite, a script no manifest declares. Every line is
 provable from disk. Add each drifted skill to the merged worklist as one row naming its lines, so
-the single confirmation in step 6 covers exactly what the user saw. `present` in the loop means the
+the single confirmation in step 6 covers exactly what the user saw. When `drift[].editedNote` is
+set, a person worked on that skill after it was written: put the note on the row, word for word.
+The confirmation then covers the edit too, and nothing is asked about that skill afterwards. `present` in the loop means the
 file exists; it never meant the file is still true.
 
 **Loop files an earlier pass stamped are checked against this release's templates.**
@@ -186,9 +194,12 @@ node "${CLAUDE_PLUGIN_ROOT}/index/cortex-stamps.mjs" . --json
 ```
 
 It writes nothing. **When `olderPlugin` is not null**, a newer Cortex stamped this repo: say its
-`advice` and offer no stamp row. Every state below is measured against this plugin's older templates,
-so none of them is what the updated plugin will find. Do not list them, not even as what the pass
-after the update will offer or ask. That pass reads them again.
+`advice` and offer no stamp row. This pass then updates no file and asks about none. Every state
+below is measured against this plugin's older templates, so none of them is what the updated plugin
+will find: a file that reads `update` here may read `current` there. So do not list the files or
+their states, not even as a preview of what the pass after the update will offer or ask. A preview
+is a promise about a comparison nobody has made yet, and that pass reads them again. A user who says
+to just update everything gets the same answer. Updating the plugin is how everything gets updated.
 
 `files` is `null` when there is no `.cortex/stamps.json` yet. Otherwise each file has a `state`, and
 the state decides the row:
@@ -200,7 +211,7 @@ the state decides the row:
 | `missing` | ask whether to stamp it again or drop it (`cortex-stamps.mjs forget . <path>`) |
 | `retired` | name it; nothing to update it from. Drop it with `forget` if they agree |
 | `edited` | nothing. The team changed it and the template did not, so it is theirs |
-| `adopt` is non-empty | one row, *Adopt N loop files an earlier Cortex stamped*. It covers a repo installed before the record existed. On yes, run `node "${CLAUDE_PLUGIN_ROOT}/index/cortex-stamps.mjs" adopt .`. That writes the record only; each file then reads `conflict` and is asked about file by file on the next run |
+| `adopt` is non-empty | one row, *Adopt N loop files an earlier Cortex stamped*. It covers a repo installed before the record existed. On yes, run `node "${CLAUDE_PLUGIN_ROOT}/index/cortex-stamps.mjs" adopt .`. That writes the record only. The playback lists this one row and no file under it, because no diff exists before the record does. Each file then reads `conflict`, and step 7 offers to go through them once the record is written |
 
 Get each diff from the CLI. It compares the file now with this release's template, filled with the
 recorded values: `node "${CLAUDE_PLUGIN_ROOT}/index/cortex-stamps.mjs" diff . <path>`.
@@ -217,8 +228,15 @@ would never share it. That can be true before any record exists. Add one row tha
 one more yes/no, and each agent's `proposals` are asked one agent at a time with the diff, never
 under `[a]ll`. Read [TEAM.md](TEAM.md) before asking; it holds the questions and the writing.
 
-Two rules survive the merge intact:
+Three rules survive the merge intact:
 
+- **`bundle` is asked only about tiers this machine lacks.** The worklist comes from the index, and
+  the index never reads the machine, so a tier in `targets` may already be installed. Before the
+  question, run `node "${CLAUDE_PLUGIN_ROOT}/mcp/ai-os.js" setup-plugins --status --json`. It reads
+  Claude Code's plugin registry and writes nothing. Drop each target whose tier has `state`
+  `installed`, and for a `partial` tier name the plugins it still lacks. When no target is left,
+  leave the row out and say in one line which tiers were already installed. `unknown` means there
+  was no registry to read: ask about every target.
 - **`enrich` states its token cost before the question, not after.** It is the only offer that
   spends real money, and a user who says yes and then learns the price has been sold something.
 - **`triage-secrets` shows and stops.** Present the possible secrets, say some will be fixtures,
@@ -238,9 +256,12 @@ Cortex will write, in one pass:
   Test      CLAUDE.md § Verifying your work, .claude/agents/verifier.md
   Team      [x] architect  [x] tester (+ .claude/hooks/test-paths.sh)  [ ] implementer
             .claude/skills/team/SKILL.md, CLAUDE.md § Working as a team
+            changes: every later session here stops before a code task and asks
+            "Single agent or team?", and plans or edits nothing until you answer
   Deploy    REVIEW.md, .github/workflows/cortex-review.yml,
             .claude/settings.json, .claude/hooks/protected-paths.sh
-  Refresh   .claude/skills/type-check/SKILL.md — lines 8, 55 (no tests; a moved path)
+  Refresh   .claude/skills/type-check/SKILL.md — lines 8, 55 (no tests; a moved path);
+            edited since it was written, 2 commits
   Update    .claude/hooks/protected-paths.sh, CLAUDE.md § Working as a team (templates changed)
   Ask each  REVIEW.md — you edited it and its template changed (diff shown above)
 
@@ -251,6 +272,11 @@ Cortex will write, in one pass:
 
   [a]ll   [p]ick a subset   [n]one
 ```
+
+**A row that changes more than its files says so.** A worklist row with an `effect` gets that
+sentence under its paths, as the Team row above shows. A path does not tell the user that the
+playbook changes how every later session starts, and a yes to something they were not told is not
+consent.
 
 Name the ADR directory the scaffold will use. It is `docs/adr/`, or `adr/` when `docs/` is a
 published site ([`/cortex-scaffold`](../cortex-scaffold/SKILL.md) step 3).
@@ -333,7 +359,11 @@ lets a later release update the file safely.
 
 `verification.md`, `playbook.md` and `settings.hooks.json` are **not recorded**: two are appended to
 `CLAUDE.md` and one merged into `settings.json`. Each is a block inside a file the team also writes.
-Write them as before; `cortex-section.mjs` tracks the playbook by its shipped texts instead. The
+Append a block with the CLI, never by hand: save the filled block to a file outside the repo and run
+`node "${CLAUDE_PLUGIN_ROOT}/index/cortex-section.mjs" . --append CLAUDE.md --from <that file>`. It
+gives the block the line endings `CLAUDE.md` already has, so a CRLF checkout is not left with both
+kinds, and it refuses a block whose heading is already there.
+`cortex-section.mjs` tracks the playbook by its shipped texts instead. The
 `team-plugin` entries are such a block too, and the CLI above writes them. Every other team file in
 the table above is recorded.
 
@@ -344,7 +374,8 @@ the repo's test script ran `prettier --list-different`, and ten files Cortex had
 failed it. The format hook stamped in this pass only takes effect in the *next* session, so this
 session has to format by hand.
 
-1. **Write LF line endings**, whatever your checkout of the templates has.
+1. **Write LF line endings** in every file you create, whatever your checkout of the templates has.
+   A block added to a file that is already there takes that file's endings, which is what `--append` does.
 2. **Run the repo's formatter on exactly the files you wrote.** `state.formatters` in the step 4
    `--json` output lists what this repo declares, as `{ glob, command }`. Run
    `<command> <file>` for each file you wrote that matches a glob. Never run it on `.`: that
@@ -383,6 +414,13 @@ state `update`. Never re-render a stamped file yourself. A section in the row go
 
 For each `review` or `conflict` file the user answered, apply their choice by hand, then `record`
 it again.
+
+**After an `Adopt` row, offer the adopted files in this pass.** Once everything else confirmed is
+written, read `cortex-stamps.mjs . --json` again: the adopted files now read `conflict`. Say how
+many there are and ask one question: go through them now, or leave them for the next run. On
+"now", ask about each file by itself with its diff, as for any `conflict` file, and change only
+what the user answers. On "later", name them under what was deferred in step 8. Either way no
+adopted file is changed without its own answer.
 
 ## 8. Close
 

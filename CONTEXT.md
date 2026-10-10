@@ -31,8 +31,15 @@ _Avoid_: "issues" (implies a tracker), "problems" (some findings are opportuniti
 
 ## Memory
 
-`<repo>/.cortex/memory/` — **committed**, append-only, one file per day. What a team and its agents
-know about the codebase, travelling with the code, synced by git and nothing else.
+`<repo>/.cortex/memory/` — **committed**, append-only, one file per author per day:
+`<date>/<author>.md`. What a team and its agents know about the codebase, travelling with the code,
+synced by git and nothing else.
+
+An **author** is a slug (`a-z`, `0-9`, `-`) of `CORTEX_AUTHOR`, or of git `user.name` when that is
+not set. Never an email address. A **day file**, `<date>.md`, holds every author's entries for a
+day and names none of them. It is what Cortex wrote before 2.41.48 and what it still writes when
+there is no usable name. Both layouts are read, a day file is never moved, and one date can hold
+both. [ADR 0002](docs/adr/0002-committed-repo-memory.md), amended 2026-10-09.
 
 _Avoid_: "the vault" (that is the personal second brain, now a separate repo), "cache" (memory is
 authored, not derived, and is never regenerated).
@@ -77,6 +84,40 @@ invoked, not what it is).
 Which world the MCP server is serving, decided by the root it is given. A `.cortex/` directory
 means **repo mode** (`recall`, `remember`, `recall_memory`); anything else means **vault mode**
 (the personal-brain tools). Detected, never configured.
+
+## Project file
+
+`projects/<slug>.md` at the top of a team-brain: flat frontmatter naming one project's repo, its
+outside links and the projects it relates to, then free prose. **Its links are shown and never
+fetched.** Written by `/team-add`, parsed and validated by `core/project-file.js`, and refused on a
+`home` profile when a link is employer-shaped.
+
+The same filename exists in a personal vault and is a different thing: a **project stub**, written
+by `/scan-projects`, which carries a path on one machine. A stub is never part of a workspace. The
+folder `projects/<slug>/` beside a project file is that project's captured notes, not the file.
+
+_Avoid_: "project stub" for this (that is the vault's), "manifest" or "registry entry" (there is no
+registry, only the files), "connector" (that is `.cortex/connector.json` in the product repo, which
+names the project and holds no link).
+
+## Workspace
+
+The set of project files in one team-brain. **Not a store, a database or a directory**: adding a
+project is adding a file, and removing one is deleting it.
+[ADR 0024](docs/adr/0024-a-workspace-is-project-files.md).
+
+The word had an earlier, narrower use that still shows in a flag. The route map called a directory
+of repo checkouts a workspace, and `cortex-routes.mjs --workspace` takes such a directory. That
+directory is **the checkouts**: how one machine reaches the workspace's projects, different for
+every developer. Where there is no team-brain, the checkouts stand in for the workspace. A single
+repo with no team-brain is a workspace of one and is rendered as a repo.
+
+The project file is built: `ai-os team add` writes it, `list_projects` lists it and
+`ai-os project remove` deletes it (roadmap step 3.1). The page that shows a workspace is ahead of
+the code: steps 3.2 and 3.3 build to this entry, and it is the definition they are held to.
+
+_Avoid_: "workspace" for a JS monorepo's packages (say "workspace package", as
+`index/lib/resolvers.mjs` does) or for Claude Code's folder trust; "portfolio", "registry".
 
 ## Layer
 

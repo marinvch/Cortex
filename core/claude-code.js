@@ -19,7 +19,7 @@
 // opinion, and the point of this file is that none of it is.
 
 /** The date every rule below was last confirmed against its page. */
-export const CHECKED = "2026-10-03";
+export const CHECKED = "2026-10-08";
 
 const SKILLS = "https://code.claude.com/docs/en/skills";
 const SUBAGENTS = "https://code.claude.com/docs/en/sub-agents";
@@ -29,6 +29,9 @@ const MEMORY = "https://code.claude.com/docs/en/memory";
 const BEST = "https://code.claude.com/docs/en/best-practices";
 const MODES = "https://code.claude.com/docs/en/permission-modes";
 const HEADLESS = "https://code.claude.com/docs/en/headless";
+const AUTHORING = "https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices";
+const PLUGINS_REF = "https://code.claude.com/docs/en/plugins-reference";
+const MARKETPLACES = "https://code.claude.com/docs/en/plugin-marketplaces";
 const MODS = "https://code.claude.com/docs/en/plugins/mods/overview";
 const MODS_REF = "https://code.claude.com/docs/en/plugins/mods/reference";
 const MODS_ADMIN = "https://code.claude.com/docs/en/plugins/mods/admin";
@@ -97,6 +100,43 @@ export const RULES = Object.freeze([
       "If the frontmatter YAML is malformed, Claude Code loads the skill body with empty metadata, so `/skill-name` still works but Claude can't match against your `description`.",
   },
 
+  // --- skills: the Agent Skills format, from the platform's authoring page ------------------------
+  //
+  // These are limits of the format a skill is uploaded in (the API, claude.ai), not of Claude Code,
+  // which loads a skill that breaks them. So they are a second, lower bar: what a skill has to meet
+  // to be moved between the two. The description limit is the clearest case. Claude Code truncates
+  // at 1,536 characters (`skill.description.max-chars`); the format stops at 1,024.
+  {
+    id: "skill.name.max-chars",
+    value: 64,
+    source: AUTHORING,
+    evidence: "Maximum 64 characters",
+  },
+  {
+    id: "skill.name.charset",
+    value: "lowercase letters, numbers and hyphens",
+    source: AUTHORING,
+    evidence: "Must contain only lowercase letters, numbers, and hyphens",
+  },
+  {
+    id: "skill.name.reserved-words",
+    value: ["anthropic", "claude"],
+    source: AUTHORING,
+    evidence: 'Cannot contain reserved words: "anthropic", "claude"',
+  },
+  {
+    id: "skill.description.portable-max-chars",
+    value: 1024,
+    source: AUTHORING,
+    evidence: "Maximum 1,024 characters",
+  },
+  {
+    id: "skill.reference.contents-over-lines",
+    value: 100,
+    source: AUTHORING,
+    evidence: "For reference files longer than 100 lines, include a table of contents at the top.",
+  },
+
   // --- subagents ---------------------------------------------------------------------------------
   {
     id: "subagent.frontmatter.keys",
@@ -141,7 +181,7 @@ export const RULES = Object.freeze([
     value: ":",
     source: SUBAGENTS,
     evidence:
-      "Names can't contain `:`, which is reserved for plugin-scoped identifiers such as `my-plugin:reviewer`.",
+      "Names can't contain `:`, which is reserved for plugin-scoped identifiers such as `my-plugin:reviewer`",
   },
   {
     id: "subagent.descriptions.max-tokens",
@@ -279,6 +319,20 @@ export const RULES = Object.freeze([
     evidence: "Reading `AGENTS.md` directly requires Claude Code v2.1.277 or later.",
   },
 
+  // --- plugins: which folders are a plugin ---------------------------------------------------------
+  {
+    id: "plugin.manifest.optional",
+    value: true,
+    source: PLUGINS_REF,
+    evidence:
+      "The manifest is optional. Without it, Claude Code loads the components it finds in the standard layout.",
+  },
+  {
+    id: "marketplace.source.relative-root",
+    value: ".claude-plugin",
+    source: MARKETPLACES,
+    evidence: "The marketplace root is the directory that contains `.claude-plugin/`.",
+  },
   // --- mods: a plugin whose handlers run inside Claude Code ---------------------------------------
   //
   // The docs call the older kind "settings hooks" and use "hook" for a mod's handler. The `hook.*`
@@ -287,7 +341,9 @@ export const RULES = Object.freeze([
     id: "mod.min-version",
     value: "2.1.287",
     source: MODS,
-    evidence: "Mods require Claude Code v2.1.287 or later, and they're on by default.",
+    // The terminal's floor. The same paragraph says the Desktop app carries its own copy of Claude
+    // Code and runs mods from v2.1.286; Cortex states the terminal's, the higher of the two.
+    evidence: "In the terminal, use Claude Code v2.1.287 or later.",
   },
   {
     id: "mod.not-sandboxed",
@@ -319,13 +375,19 @@ export const RULES = Object.freeze([
   // --- permissions: why an unattended /cortex cannot write under .claude/ ------------------------
   //
   // /cortex stamps .claude/agents/, .claude/hooks/ and .claude/settings.json. Headless (`claude -p`)
-  // those writes are refused, and no allow rule changes that — the four rules below are the chain
+  // those writes are refused, and no allow rule changes that — the five rules below are the chain
   // of sentences that says so, and `protectedClaudePath()` is the one place the directory test lives.
   {
     id: "permission.protected-path.claude-dir",
     value: ".claude",
     source: MODES,
-    evidence: "`.claude`, except for `.claude/worktrees` where Claude stores its own git worktrees",
+    evidence: "`.claude`, with a few exceptions, such as:",
+  },
+  {
+    id: "permission.protected-path.claude-dir.worktrees",
+    value: ".claude/worktrees",
+    source: MODES,
+    evidence: "Claude's own git worktrees under `.claude/worktrees/`",
   },
   {
     id: "permission.protected-path.never-auto-approved",
@@ -428,14 +490,19 @@ export function limit(id) {
  * Is a write to this repo-relative path one Claude Code treats as a protected-path write under
  * `.claude/`? Those are never auto-approved outside `bypassPermissions`, an allow rule does not
  * change that, and in a `claude -p` run nobody is there to answer the prompt — so the write is
- * refused. `.claude/worktrees` is the one documented exception. Cortex stamps no other protected
- * directory, so this answers only for `.claude`; widen it from the rule's page, not from memory.
+ * refused. `.claude/worktrees` is the one exception applied here. The page lists others (the
+ * session's plan files and a background session's scratch directory, both under `~/.claude`, and
+ * markdown in an auto-memory or `.claude/agent-memory/` directory when the session was not started
+ * with `--restricted`). Cortex stamps into none of them and cannot see that flag, so they stay
+ * protected here: the answer errs toward "this write may be refused". Cortex stamps no other
+ * protected directory, so this answers only for `.claude`; widen it from the rule's page, not from
+ * memory.
  */
 export function protectedClaudePath(rel) {
   const dir = limit("permission.protected-path.claude-dir");
   const p = String(rel).replace(/\\/g, "/").replace(/^(\.\/)+/, "");
   const inside = p === dir || p.startsWith(`${dir}/`);
-  const worktrees = `${dir}/worktrees`;
+  const worktrees = limit("permission.protected-path.claude-dir.worktrees");
   return inside && p !== worktrees && !p.startsWith(`${worktrees}/`);
 }
 

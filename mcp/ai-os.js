@@ -2,8 +2,12 @@
 import { spawnSync } from "node:child_process";
 import { basename, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadManifest, buildPlan, formatCommands } from "./lib/setup-plugins.js";
-import { initTeamBrain, cloneTeamBrain, writeConnector } from "./lib/team.js";
+import { loadManifest, buildPlan, formatCommands, formatStatus, tierStatus } from "./lib/setup-plugins.js";
+import { pluginsDir, readRegistry } from "../core/plugin-registry.js";
+import { initTeamBrain, writeConnector } from "./lib/team.js";
+import { addProject, listTeamProjects, removeProject } from "./lib/project-files.js";
+import { listProjects } from "./lib/projects.js";
+import { stamp } from "../core/date.js";
 import { digest } from "./lib/digest.js";
 import { catchMeUp, catchUpRepo } from "./lib/catchup.js";
 import { repoTop } from "./lib/gitsync.js";
@@ -29,7 +33,26 @@ function claudeAvailable() {
   return r.status === 0;
 }
 
+/**
+ * `setup-plugins --status` — which tiers are already installed. Read-only: it reads the bundle
+ * manifest and Claude Code's plugin registry, starts no `claude` and installs nothing. The findings
+ * offer a tier from the index alone (the index may not read the machine), so this is what a ritual
+ * asks before it offers one (#548). `--plugins-dir` is where the registry is looked for.
+ */
+function cmdPluginStatus(args) {
+  // A flag with no value must not fall back to the real registry: a caller that meant another
+  // directory would be answered about this machine and never know.
+  if (args["plugins-dir"] === true) throw new Error("--plugins-dir needs a directory");
+  const dir = args["plugins-dir"] ?? pluginsDir();
+  const tier = typeof args.tier === "string" ? args.tier : null;
+  const status = tierStatus(loadManifest(REPO_ROOT), readRegistry(dir), { tier, cwd: process.cwd() });
+  if (args.json) console.log(JSON.stringify(status, null, 2));
+  else for (const line of formatStatus(status, dir)) console.log(line);
+  return 0;
+}
+
 function cmdSetupPlugins(args) {
+  if (args.status) return cmdPluginStatus(args);
   const tier = args.tier || "core";
   const scope = args.scope || "user";
   if (!["user", "project", "local"].includes(scope)) throw new Error(`invalid scope: ${scope} (use user|project|local)`);
@@ -73,16 +96,103 @@ function cmdTeam(teamSub, args, brain) {
     // It always meant the project; the connector it wrote was read as the team, which is the bug the
     // two named fields close (lib/team.js).
     const project = args.project ?? args.slug;
-    if (!args.name || !args.repo || !project || project === true) {
-      throw new Error("usage: ai-os team add --name <team> --repo <git-url> --project <project-slug>");
+    if (!args.name || !args.repo || !project || project === true) throw new Error(TEAM_ADD_USAGE);
+    // The project file first, the connector last. A refusal — an invalid field, an employer-shaped
+    // link on a profile that refuses it, a credential — throws out of here, so a repo that may not
+    // be registered is not half-joined either.
+    const fields = {};
+    for (const [flag, key] of Object.entries(PROJECT_FIELD_FLAGS)) {
+      if (args[flag] === undefined) continue;
+      if (args[flag] === true) throw new Error(`--${flag} needs a value\n${TEAM_ADD_USAGE}`);
+      fields[key] = args[flag];
     }
-    const { dir, cloned } = cloneTeamBrain(root, args.name, args.repo);
+    const { dir, cloned, file } = addProject(root, {
+      team: args.name, teamRepo: args.repo, project, cwd: process.cwd(), today: stamp(), policy: brain.policy, fields,
+    });
+    console.log(describeProjectFile(file, brain));
+    for (const w of file.warnings) console.log(`  warning: ${w.msg}`);
     const conn = writeConnector(process.cwd(), { team: args.name, project, teamBrainRepo: args.repo });
     console.log(`Team-brain ${cloned ? "cloned to" : "already at"} ${dir}. Wrote ${conn}.`);
     console.log("Next: commit the connector into THIS repo →  git add .cortex/connector.json");
     return 0;
   }
   throw new Error("usage: ai-os team init|add ...");
+}
+
+const TEAM_ADD_USAGE =
+  "usage: ai-os team add --name <team> --repo <git-url> --project <project-slug>\n" +
+  "         [--title <text>] [--project-repo <url>] [--tracker <url>] [--design <url>] [--docs <url>] [--related <slug,slug>]";
+
+// The flags that fill a project file, and the frontmatter key each one sets. `--repo` was already
+// the team-brain's URL, so the project's own repository is `--project-repo`.
+const PROJECT_FIELD_FLAGS = { title: "title", "project-repo": "repo", tracker: "tracker", design: "design", docs: "docs", related: "related" };
+
+/** One line saying what happened to the project file, including the push that did not happen. */
+function describeProjectFile(file, brain) {
+  if (file.action === "skipped") return `No project file written: ${file.reason}`;
+  if (file.action === "unchanged") return `Project file already at ${file.path}${file.status ? ` (${file.status})` : ""}; left as it is.`;
+  const did = `Project file ${file.action}: ${file.path}`;
+  if (file.pushed) return `${did}, committed and pushed.`;
+  if (file.committed) return `${did}, committed, but NOT pushed: ${file.error} (profile ${brain.profile}).`;
+  return `${did}, but NOT committed: ${file.error}`;
+}
+
+const PROJECT_USAGE =
+  "usage: ai-os project list|check|remove ...\n" +
+  "  ai-os project list [--team <name>]             every project the brain knows, as JSON\n" +
+  "  ai-os project check [--team <name>]            validate the team's project files; exit 1 on any error\n" +
+  "  ai-os project remove --project <slug> [--team <name>]\n" +
+  "                                                 delete a project file (git rm, commit, push)";
+
+// A workspace is the project files in one team-brain (docs/adr/0024), and the clone lives under
+// the vault — so none of this exists in repo mode, where the root is a product repo's `.cortex/`.
+// The team is the connector's, exactly as it is for capture and catch-up; `--team` is the override
+// for a person standing outside any joined repo.
+function cmdProject(projectSub, args, brain) {
+  if (!["list", "check", "remove"].includes(projectSub)) throw new Error(PROJECT_USAGE);
+  if (brain.isRepo) {
+    // The variable that was set, as MissingRootError names it: CORTEX_ROOT, or AI_OS_ROOT on an
+    // older registration. That is the line in the user's config to change.
+    const v = brain.sources.root;
+    throw new Error(`\`ai-os project\` reads the team-brain clone under a vault, and ${v} points at a repo's .cortex/. Set ${v} to your vault.`);
+  }
+  const team = (typeof args.team === "string" ? args.team : null) ?? brain.team;
+
+  if (projectSub === "list") {
+    console.log(JSON.stringify(listProjects(brain.root, { team, policy: brain.policy }), null, 2));
+    const skipped = team ? listTeamProjects(brain.root, { team, policy: brain.policy }).skipped : 0;
+    if (skipped) console.error(`${skipped} other .md file${skipped === 1 ? "" : "s"} under the team-brain's projects/ ${skipped === 1 ? "is" : "are"} not project files and ${skipped === 1 ? "was" : "were"} skipped.`);
+    return 0;
+  }
+
+  if (!team) throw new Error(`no team: run this inside a repo joined with \`ai-os team add\`, or pass --team <name>\n${PROJECT_USAGE}`);
+
+  if (projectSub === "check") {
+    const { projects, skipped } = listTeamProjects(brain.root, { team, policy: brain.policy });
+    let failed = 0;
+    for (const p of projects) {
+      if (p.unregistered) { console.log(`${p.slug}: unregistered — a notes folder with no project file`); continue; }
+      if (p.withheld) { failed++; console.log(`${p.slug}: withheld on profile ${brain.profile} — ${p.withheld}. It belongs in a work install; nothing was changed.`); continue; }
+      console.log(`${p.slug}: ${p.errors.length ? "INVALID" : "ok"}`);
+      for (const e of p.errors) { failed++; console.log(`  error ${p.slug}.md:${e.line}: ${e.msg}`); }
+      for (const w of p.warnings) console.log(`  warning ${p.slug}.md:${w.line}: ${w.msg}`);
+    }
+    console.log(`${projects.length} listed, ${skipped} other .md skipped, ${failed} problem${failed === 1 ? "" : "s"}.`);
+    return failed ? 1 : 0;
+  }
+
+  const project = args.project;
+  if (!project || project === true) throw new Error("usage: ai-os project remove --project <slug> [--team <name>]");
+  const res = removeProject(brain.root, { team, project, policy: brain.policy });
+  const how = res.pushed ? "committed and pushed"
+    : res.committed ? `committed, but NOT pushed: ${res.error} (profile ${brain.profile})`
+    : `NOT committed: ${res.error ?? "the file was never tracked"}`;
+  console.log(`Removed ${res.path} — ${how}.`);
+  console.log("Left as it was:");
+  console.log(res.left.notes ? `  - ${res.left.notes} — the project's notes. Memory is never deleted.` : "  - no notes folder for this project");
+  for (const slug of res.left.relatedIn) console.log(`  - projects/${slug}.md still names '${project}' in related:. It was not edited; it now validates with a warning.`);
+  console.log(`  - ${res.left.connector}`);
+  return 0;
 }
 
 function cmdDigest(args) {
@@ -98,7 +208,7 @@ const CATCH_UP_USAGE = "usage: ai-os catch-up --since <YYYY-MM-DD> [--project <s
 
 // Two sources, and either may be absent. The REPO — the git work tree the cwd sits in, its
 // committed `.cortex/memory/` and its log — is what a plugin install has, because a plugin install
-// has no vault. The VAULT — notes and a team-brain clone — is what AI_OS_ROOT points at, when it is
+// has no vault. The VAULT — notes and a team-brain clone — is what CORTEX_ROOT points at, when it is
 // set to one. This command used to demand the vault and read no repo at all, so on a plugin install
 // `/catch-me-up` failed on its first command in exactly the place it is most often run.
 //
@@ -118,13 +228,13 @@ function cmdCatchUp(args, brain) {
   if (!brain) {
     if (!repo) {
       throw new Error(
-        "catch-up found nothing to read: the current directory is not inside a git repository and AI_OS_ROOT is not set. " +
-        "Run it from the repo to catch up on, or set AI_OS_ROOT to your vault.",
+        "catch-up found nothing to read: the current directory is not inside a git repository and CORTEX_ROOT is not set. " +
+        "Run it from the repo to catch up on, or set CORTEX_ROOT to your vault.",
       );
     }
     console.log(JSON.stringify({
       repo, notes: [], commits: [],
-      skipped: "vault notes and team-brain history — AI_OS_ROOT is not set, so only this repo was read",
+      skipped: "vault notes and team-brain history — CORTEX_ROOT is not set, so only this repo was read",
     }, null, 2));
     return 0;
   }
@@ -154,17 +264,20 @@ function samePath(a, b) {
  * two adapters cannot resolve the same inputs differently (lib/brain.js).
  *
  * `setup-plugins` and `digest` are deliberately not here: neither reads the brain, and demanding
- * AI_OS_ROOT to install plugins would be a new requirement, not a fix.
+ * a root to install plugins would be a new requirement, not a fix.
  */
 function open(what, { rootOptional = false } = {}) {
   try {
-    return openBrain({ cwd: process.cwd(), env: process.env });
+    const brain = openBrain({ cwd: process.cwd(), env: process.env });
+    // stderr, as the server does: stdout is what a caller parses.
+    for (const line of brain.notices) console.error(line);
+    return brain;
   } catch (e) {
     // Only a command that writes nothing and reads no vault it was not given may go on without a
     // root — today that is `catch-up` alone. The profile was settled before this error was thrown
     // (lib/brain.js), so a misspelt CORTEX_PROFILE still fails here rather than riding along.
     if (e instanceof NoRootError && rootOptional) return null;
-    if (e instanceof NoRootError) throw new Error(`AI_OS_ROOT is not set (required for ${what})`);
+    if (e instanceof NoRootError) throw new Error(`${e.message} (required for ${what})`);
     throw e; // an unknown CORTEX_PROFILE already says exactly what is wrong
   }
 }
@@ -177,12 +290,14 @@ try {
       process.exit(cmdSetupPlugins(args));
     case "team":
       process.exit(cmdTeam(rest[0], args, open("team operations")));
+    case "project":
+      process.exit(cmdProject(rest[0], args, open("project operations")));
     case "digest":
       process.exit(cmdDigest(args));
     case "catch-up":
       process.exit(cmdCatchUp(args, open("catch-up", { rootOptional: true })));
     default:
-      console.error("usage: ai-os <setup-plugins|team|digest|catch-up> [--flags]");
+      console.error("usage: ai-os <setup-plugins|team|project|digest|catch-up> [--flags]");
       process.exit(sub ? 1 : 2);
   }
 } catch (e) {

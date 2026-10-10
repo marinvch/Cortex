@@ -5,6 +5,651 @@ this project now versions independently of any package manager (see `VERSION`).
 
 ## [Unreleased]
 
+## [2.41.52] — 2026-10-10
+
+The last item of the field report in #548.
+
+### Fixed
+
+- **`/cortex` offers the adopted files in the same pass (#548, item 13).** An `Adopt` row writes
+  the record, after which each adopted file reads `conflict`. The user was left to run `/cortex`
+  again to be asked about them. Now, once the record is written, `/cortex` says how many there are
+  and asks whether to go through them now or on the next run. The playback is unchanged: it still
+  lists the one row and no file under it, and no adopted file changes without its own answer.
+
+The `cortex` eval was measured four times on this text: 13 of 14 once and 14 of 14 three times.
+The one miss was `cortex-test-2`, the task that also missed in 2.41.51 on the old text, so that
+task fails in some runs whatever the text. The recorded baseline is 14 of 14 again.
+
+
+`/cortex` and `/resume` catch up with the last three releases.
+
+### Fixed
+
+- **`/cortex` asks only about plugin tiers the machine lacks (#548, item 11).** It runs
+  `ai-os setup-plugins --status --json` before the `bundle` row, as `/cortex-install` has since
+  2.41.50.
+- **`/cortex` offers the optional `reconcile` row (#548, item 13).** When the layer exists and
+  another tool's doc still holds rules of its own, the row is an ordinary offer of
+  `/optimize-context`, not the first question.
+- **`/resume` reads the most recent days of memory**, where a day is a `<date>.md` file, a
+  `<date>/` directory or both. It said "dated files".
+
+Both skills were measured again. `resume` scored 14 of 14, as before. `cortex` scored 13 of 14,
+against 14 of 14 recorded on 2026-10-08. The text it had before this change also scored 13 of 14
+today, on the same task, so the drop is not from this change; its cause is not known.
+
+
+Three leftovers from the field report in #548.
+
+### Fixed
+
+- **A plugin tier that is already installed is no longer offered (#548, item 11).**
+  `ai-os setup-plugins --status` (`--json`, `--tier`, `--plugins-dir`) reads Claude Code's plugin
+  registry and reports each tier as `installed`, `partial`, `missing` or `unknown`. It installs
+  nothing and starts no `claude`. `/cortex-install` asks it before the `bundle` row, and
+  `/setup-plugins` before it offers the optional tiers. The finding still comes from the index
+  alone, so it stays the same on every machine. With no registry the status is `unknown` and the
+  row is asked as before. `/cortex` still asks once about an installed tier; then `/setup-plugins`
+  sees it is installed and reinstalls nothing.
+- **A hand-written `.github/copilot-instructions.md` is offered for reconciling after the context
+  layer exists (#548, item 13).** `cortex-next` state gains `standaloneDocs`, and an optional
+  `reconcile` row names `/optimize-context`. A shim, which is at most three lines naming
+  `AGENTS.md`, is not reported. Cortex rewrites nothing.
+
+### Changed
+
+- **`/migrate-engine` step 1 takes `.ai-os` and `.github/ai-os` from `state.legacyEngine`** and
+  scans by hand only for what that field does not cover (#548, item 13). A test holds the step's
+  text to the list in the code.
+- **`core/plugin-registry.js` is the one reader of the plugin registry.**
+  `tools/cortex-plugin-check.mjs` uses it.
+
+## [2.41.49] — 2026-10-09
+
+The rituals, briefs and ADR 0002 describe the memory layout the writer has used since 2.41.48.
+Step 4.3 of the team-memory design. No behaviour changes.
+
+### Changed
+
+- **`/dream` describes `.cortex/memory/<date>/<author>.md`.** It says how the author is found, how
+  to choose the published name with `CORTEX_AUTHOR`, what the day-file line on stderr means, and
+  what a refused `CORTEX_AUTHOR` looks like.
+- **`/catch-me-up` attributes an entry only from its `author` field.** A memory row is one file,
+  with an author or none for an old day file, and a day can have several rows.
+- **The `remember` tool's description names the per-author file** and tells the model to pass on a
+  `notice`.
+- **ADR 0002 has a dated amendment.** One file per author per day, the reproduction that showed
+  why, and that `merge=union` was weighed and not taken. Its original text is unchanged.
+
+### Fixed
+
+- **Nothing says two developers appending to one day's file merge as text.** That was false: the
+  merge conflicts. `/dream`, `/handoff`'s table row, `CONTEXT.md`, `core/AGENTS.md`, the header of
+  `core/memory.js` and the `core-owner` agent all said or implied it.
+
+## [2.41.48] — 2026-10-09
+
+Memory is written one file per author per day, so two developers writing on one day merge with no
+conflict. Step 4.2 of the team-memory design.
+
+### Changed
+
+- **`/dream`, `cortex-memory.mjs append` and the `remember` tool write
+  `.cortex/memory/<date>/<author>.md`.** The file is headed `# <date> · <author>`. No setting turns
+  this on. Existing `<date>.md` files are never moved or rewritten, and one date can hold both
+  layouts.
+- **The author is `CORTEX_AUTHOR` if set, otherwise git `user.name` in the repo.** Only its slug is
+  written: `a-z`, `0-9` and `-`, at most 40 characters. No email address is read. A `CORTEX_AUTHOR`
+  that is set and gives no slug refuses the write with `invalid_author` and writes nothing.
+- **With no usable name the entry goes to the old `<date>.md`.** That is a machine with no git
+  name, or a name with no ASCII letter or digit. The command says so in one line on stderr on every
+  such write and still exits 0. Such a writer keeps the old conflict.
+- **`remember` returns `{ path, day, author, layout }`.** It returned `{ path, day }`. `layout` is
+  `author` or `day`, and a `notice` is added on a day write.
+
+The secret gate still runs first: a refused write leaves no file and no day directory. A Cortex
+older than 2.41.43 does not read day directories, so a developer on one sees fewer entries, never
+wrong ones, until they update. The same person on two machines, or two people whose names give the
+same slug, share one file and can still conflict; setting `CORTEX_AUTHOR` ends that. The skills,
+templates and `CONTEXT.md` still describe the old layout until step 4.3.
+
+### Added
+
+- **A merge to `master` that raises `VERSION` is released by `.github/workflows/release.yml`.** It
+  creates the tag `v<version>` on the merge commit and a GitHub release holding that version's
+  changelog section, marked Latest when it is the highest version. A merge that leaves `VERSION`
+  alone releases nothing, and a re-run with the tag present does nothing.
+  [ADR 0022](docs/adr/0022-stamping-a-version-on-master-releases-it.md). Step 1.2 of the roadmap.
+  It merged unstamped, and this version is the first one it releases.
+- **`tools/cortex-release-plan.mjs` decides what a push releases.**
+  `tools/test/release-plan.test.sh` runs it on scratch repos, since the workflow cannot be run
+  before it is pushed.
+- Versions 2.41.19 onward that were never tagged are named by each run and back-filled by hand.
+
+## [2.41.47] — 2026-10-09
+
+`CORTEX_ROOT` is the name of the root, and `AI_OS_ROOT` is still read (#552).
+
+### Changed
+
+- **`CORTEX_ROOT` names the root.** `AI_OS_ROOT` is still read, with no warning and no removal
+  date, so an existing registration needs no change. `CORTEX_ROOT` wins when both are set, and two
+  different paths are reported in one line on stderr. Neither set is still a hard exit. A
+  `CORTEX_ROOT` that does not exist is refused, never replaced by an `AI_OS_ROOT` that does.
+- **Every line the MCP server writes to stderr starts with `cortex:`.** One path said `ai-os-mcp:`.
+- **The README and `/connect-brain` register the server as `cortex`.** The plugin manifest sets
+  `CORTEX_ROOT`. A registration named `ai-os` keeps working and keeps its tool names.
+- **The retired engine's MCP entry is told by where it points (`.ai-os/`), not by the name
+  `ai-os`.** `/migrate-engine`, `/install-project` and `cortex-init.sh` used the name, which sent a
+  repo with a current Cortex registration to `/migrate-engine`.
+
+The file `mcp/ai-os.js`, the `ai-os` command and the `ai-os-mcp` package name are not renamed;
+`cortex-mcp` is added as a second bin name. Anyone who exports `AI_OS_ROOT` in their shell and also
+uses the plugin will see the "both set and differ" line when the plugin's server starts.
+
+## [2.41.46] — 2026-10-09
+
+The outcome harness's scorer no longer fails on Windows when its temp copy is still held.
+
+### Fixed
+
+- **A copy that cannot be removed no longer replaces the result.** `evals/harness/accept.mjs`
+  judges a tree on a temp copy and removes it afterwards. On Windows a test process killed for
+  running too long can hold that directory for a moment, the removal failed with `EBUSY`, and the
+  error was thrown in place of a decision already made. This failed one Windows job in CI on #586.
+  Removal now retries for longer and a failure leaves the result as it was.
+
+## [2.41.45] — 2026-10-09
+
+A team-brain lists its projects as files. Step 3.1 of the roadmap, built to
+[its design](docs/specs/2026-10-09-workspace-and-project-files-design.md).
+
+### Added
+
+- **`ai-os team add` writes `projects/<slug>.md`** (title, repo, and optionally tracker, design,
+  docs and related), commits it as `project: add <slug>` and pushes it. New flags: `--title`,
+  `--project-repo`, `--tracker`, `--design`, `--docs`, `--related`. An existing file is left byte
+  for byte unless a flag is passed.
+- **`ai-os project list`, `check` and `remove`.** `check` exits 1 on an invalid file.
+  `remove --project <slug>` deletes one project file with `git rm`, commits, pushes, and reports
+  what it left: the notes folder, files that still name it in `related:`, and the connector.
+- **`list_projects` includes the team's project files.** Each entry is marked
+  `source: "vault" | "team"`.
+
+### Changed
+
+- **On a `home` profile a project file with an employer-shaped link is refused whole on write and
+  withheld on read.** That is a private-network host or a tenant of a hosted work tool. The check
+  is a floor: a file that passes is not cleared.
+- **A credential in a link or in `origin` is refused, never stripped.** Links are shown and never
+  fetched.
+- New `team.md` seeds point at `projects/` instead of listing slugs, and `/scan-projects` calls a
+  vault's file a "project stub".
+
+## [2.41.44] — 2026-10-09
+
+The outcome harness. Step 2.2 of the roadmap, built to
+[its design](docs/specs/2026-10-09-outcome-harness-design.md).
+
+### Added
+
+- **`node evals/harness/run.mjs`.** It builds one small repo twice, with its context layer and
+  without, runs five tasks three times in each through `claude -p`, and decides every result with a
+  command. `--dry` shows the whole path with a stubbed session. A model run never happens in CI.
+- **`evals/harness/`** holds the fixture, the tasks, the scorer, the runner and the reference
+  patches. `evals/claude.mjs` is the one place that calls the CLI, and the skill runner shares it.
+- A failed call is retried and never scored as zero. The reading rule is fixed before any session
+  runs. Every record carries the fixture's version and tree hash.
+
+No measurement is recorded yet: that is step 2.3. Nothing a plugin user runs changes.
+
+## [2.41.43] — 2026-10-09
+
+Every reader of `.cortex/memory/` reads both layouts. Step 4.1 of the roadmap, the readers half of
+[the team memory design](docs/specs/2026-10-09-team-memory-design.md).
+
+### Changed
+
+- **Memory is read from `<date>.md` and from `<date>/<author>.md`.** A date can hold both, and then
+  every file is its own row, so no entry is lost. Rows from `list()` and `recent()` in
+  `core/memory.js` gain `author`: the slug in the file's path, or `null` for a day file. `recent`
+  counts days, not files. Nothing writes the new layout yet; that is step 4.2.
+- **`cortex-next` and the loop ask `core/memory.js` for the digests.** They listed `*.md` in the
+  directory themselves, which would tell a repo holding only day directories that its memory was
+  never started. A stray `README.md` there is no longer counted as a digest.
+- **The viewer timeline reads the newest three days**, where it read the newest three files, and
+  shows an entry's author when it has one.
+- **Catch-me-up rows carry `author`.**
+
+## [2.41.42] — 2026-10-09
+
+The plugin check can say whether a newer Cortex is published. Item 12 of the field report (#548).
+
+### Added
+
+- **`node tools/cortex-plugin-check.mjs --remote`.** Run from an installed copy, the tool's "repo"
+  row is the cache itself, so its three rows always agreed and "matches the repo" was true by
+  construction. `--remote` reads `VERSION` from the default branch of the plugin's repository and
+  adds it as a fourth row, `upstream`. It fetches into a temp directory and writes nothing else.
+  With `--check`, exit 1 means the running copy is behind what is published, and exit 2 means
+  upstream could not be read. Versions compare as numbers. Without the flag the tool uses no
+  network, as before. `/plugin-sync` names the flag.
+
+## [2.41.41] — 2026-10-09
+
+A plugin a marketplace lists is checked even when it has no manifest of its own.
+
+### Fixed
+
+- **Skills, agents and hooks in a plugin folder with no `plugin.json` were not checked.** Cortex
+  took a folder for a plugin only when it held a `.claude-plugin/` manifest. Claude Code does not
+  need one: the marketplace entry names the plugin. Cortex now also reads each
+  `marketplace.json` and treats every entry whose `source` is a relative path as a plugin root. A
+  source that points outside the marketplace, or holds `..`, names no root. A marketplace file that
+  does not parse changes nothing.
+
+### Added
+
+- **Two rules in `core/claude-code.js`**, each with the sentence that states it:
+  `plugin.manifest.optional` and `marketplace.source.relative-root`. 58 rules from 15 pages.
+
+### Not done
+
+- A skill that teaches plugin writing shows example paths such as
+  `${CLAUDE_PLUGIN_ROOT}/scripts/build.sh`. Those are reported as missing files, as they already
+  were in a plugin with a manifest. The check does not tell an example from a reference.
+
+## [2.41.40] — 2026-10-09
+
+`/grilling` no longer tells `/onboard` to ask in rounds.
+
+### Fixed
+
+- **`/grilling` and `/onboard` disagreed.** `/onboard` says "one question at a time". `/grilling`
+  said `/onboard` and `/level-up` "should ask in rounds with a recommended answer". Rounds with a
+  recommended answer fit decisions. Those two rituals ask a person about themselves, where there is
+  nothing to recommend. `/grilling` now says so and leaves each ritual its own pace. `/onboard` is
+  unchanged.
+
+## [2.41.39] — 2026-10-09
+
+The docs check reads the blog at its new address. Closes #555.
+
+### Fixed
+
+- **`tools/cortex-claude-docs.mjs` could not see a new blog post.** `claude.com/blog` now redirects
+  to `claude.com/resources/articles`, and the page links its posts under the new path. The tool
+  looked for `/blog/<post>` links, found none, and reported the index as unread on every run. It
+  reads the new address and both link forms. A new post is reported at the address that serves it.
+
+### Changed
+
+- **Seven pages recorded as seen**: the docs page `hipaa-setup` and six blog posts. Each was read.
+  None states a rule about skills, subagents, hooks, plugins or memory files, so no rule was added.
+  `hipaa-setup` turns off WebFetch and artifact publishing in such an organization; no ritual
+  depends on either.
+
+## [2.41.38] — 2026-10-08
+
+`evals/` gets a scoped brief, and each scenario gets tests of its own. Step 2.0 of the roadmap.
+
+### Added
+
+- **`evals/AGENTS.md`.** The rules for changing the eval code: one scorer, ground truth built and
+  never judged, the four exports of a scenario, weights as part of the contract, no model run in
+  CI. It also records that a baseline is keyed to a skill's body and not to its tasks, so a
+  generator change needs the baseline recorded again. The root routing table points at it.
+- **Five test files**, 37 tests: `ship`, `resume`, `team-ask`, `cortex` and `score`. Each pins a
+  scenario's weights and reason text on a state written by hand, so an expected number can be
+  checked by reading the test. `score.test.mjs` holds the function and the command to the same
+  result. No scorer changed.
+
+### Not done
+
+- `evals/skillopt/cortex_skill/adapter.py` still has no test. The suite is Node only.
+
+## [2.41.37] — 2026-10-08
+
+A release's notes are extracted by a tested script. Step 1.1 of the roadmap.
+
+### Added
+
+- **`tools/cortex-release-notes.mjs <x.y.z>`** prints that version's section of the changelog. It
+  refuses, with exit 1 and nothing on stdout, a version with no section or two, an empty section,
+  a section that ends at a heading that is not a lower `## [x.y.z] — YYYY-MM-DD`, and a section
+  holding a line that looks like a version heading at the wrong level. For 2.41.8 to 2.41.18 the
+  output equals the body of the release already published. It creates no tag and no release.
+- **The stamped version's notes are extracted in the test suite**, so a section that cannot be
+  published fails the pull request that wrote it.
+
+## [2.41.36] — 2026-10-08
+
+The skill authoring page becomes a rule source, and three sections of the platform docs are watched
+for new pages. Step 0a of the roadmap.
+
+### Added
+
+- **Five rules from the platform's skill authoring page**, each with the sentence that states it:
+  a name of at most 64 characters, in lowercase letters, numbers and hyphens, holding neither
+  "anthropic" nor "claude"; a description of at most 1,024 characters; a table of contents at the
+  top of a reference file over 100 lines. `core/claude-code.js` now holds 56 rules from 13 pages,
+  all confirmed against pages downloaded on 2026-10-08.
+- **Three findings built on them, all low.** `skill-name-not-portable`,
+  `skill-description-not-portable` and `skill-reference-no-contents`. These are limits of the
+  Agent Skills format that the API and a claude.ai upload read. Claude Code loads a skill that
+  breaks them, and each finding says so. Run on 292 skills in six public repos: 3 names, 1
+  description and 22 reference files reported, every one opened and true.
+- **`cortex-claude-docs.mjs` watches the platform docs index** for new pages under
+  `agents-and-tools/agent-skills/`, `build-with-claude/prompt-engineering/` and
+  `test-and-evaluate/`. The other 800 pages there, mostly API reference, are not reported. An
+  index with no page in any of the three sections counts as unread. The seen-list records the 22
+  pages published today.
+
+### Changed
+
+- **`skills/cortex/TEAM.md` opens with a contents list.** It is 104 lines and the new finding
+  reported it.
+- **`/writing-for-agents` links the authoring page** and says which limits come from it.
+
+## [2.41.35] — 2026-10-08
+
+Two small things from the field report in #548 (item 13).
+
+### Fixed
+
+- **A TypeScript declaration file is not reported as unreferenced (#548).** `src/vite-env.d.ts`
+  is read by the compiler through `tsconfig`'s `include` and nothing imports it, which is true of
+  every ambient declaration. `*.d.ts`, `*.d.mts` and `*.d.cts` are no longer candidates. On ten
+  public repos the list went from 510 files to 484, and all 26 that left are declaration files.
+
+### Changed
+
+- **`/migrate-engine` step 1 starts from `cortex-next.mjs --json`**, whose `state.legacyEngine`
+  already says which of the engine's two directories exist. The skill says what that field does
+  not look for, so an empty answer is not read as "no engine".
+
+## [2.41.34] — 2026-10-08
+
+Four authoring rules, each added only where the file did not already hold it.
+
+### Changed
+
+- **`/writing-for-agents`: write the procedure, not the workaround for one model.** A sentence
+  whose only reason is one model's habit goes in an issue with its transcript, not in a skill.
+- **`/grilling`: with nobody to answer**, the frontier is written once with its recommended
+  answers and named as the blocker. Nothing is built on a recommendation.
+- **`/onboard`: read before asking, and nobody to answer.** On a re-run, what a `context/` file
+  already holds is the default answer. In a headless run it writes nothing and prints the
+  questions.
+- **The team skill (`templates/team/team-skill.md`): the Reviewer is handed the diff, the plan
+  and the acceptance criteria**, and not the Implementer's account of the change. A repo with an
+  untouched stamped team skill is offered the update by `/cortex`.
+
+### Unchanged
+
+- `skills/cortex/TEAM.md` already detects before it asks and already points at
+  `RUNS.md` for an unattended run. `/grilling` already says finding facts is never the user's
+  job. `/writing-for-agents` already cites the Anthropic pages its limits come from. None was
+  edited for a rule it already holds.
+
+## [2.41.33] — 2026-10-08
+
+`/cortex-review` cites a change that lowers the bar it is judged against.
+
+### Added
+
+- **`cortex-review.mjs` cites five kinds of line from the diff**, with `--staged`, `--since` or
+  named files: a check switched off (`eslint-disable`, `# noqa`, `#[allow(`, and the like in ten
+  ecosystems), a test skipped or focused, a test file deleted or test declarations removed,
+  assertions removed from a test that stays, and a numeric threshold lowered or removed. Each is
+  cited with its file, line and text, and no verdict. `--json` carries them as
+  `loweredBar: { read, citations }`. The exit code does not change.
+- **`/cortex-review` gives each cited line one of three verdicts**: explained (the change says
+  why, quoted), unexplained, or against a written rule.
+- **`templates/loop/REVIEW.md` gains "Lowering the bar"**: such a change is named in the review
+  with the reason the change gives. A repo with an untouched stamped `REVIEW.md` is offered the
+  update by `/cortex`.
+
+### Unchanged
+
+- It reads lines, so a test weakened by changing what it asserts, a lint rule switched off by name
+  in a config, and a job removed from CI are not seen. The report says so when it finds nothing.
+
+## [2.41.32] — 2026-10-08
+
+A ritual's description is checked against what people say, with no model.
+
+### Added
+
+- **`node evals/triggers.mjs`**, run by `node evals/run.mjs --check` and so by CI. Each of the 39
+  rituals a model may invoke has `evals/triggers/<ritual>.json`: three prompts that should reach
+  it and one that belongs to a named other ritual. Every prompt is ranked against every
+  description with BM25. The check fails when a prompt ranks its ritual below the top three, when
+  a neighbour's prompt ranks the ritual above its owner, or when the share ranked first falls
+  below the recorded one. Today 112 of 117 rank first and all 117 are within three.
+- It measures shared words and not Claude Code's router. `evals/README.md` says what a failure
+  does and does not mean.
+
+### Changed
+
+- **`/ship`'s description says "pull request".** It said "PR" only, and "open a pull request for
+  this" ranked `/daily`, `/cortex-view` and `/site-sync` above it. The check found it.
+
+## [2.41.31] — 2026-10-08
+
+A link from a ritual to its supporting file is checked, and rejected skill changes are kept.
+
+### Added
+
+- **`node tools/cortex-skill-links.mjs --check`** fails when a markdown link under `skills/`
+  names a file that is not there or a heading its target does not have. A ritual reaches the detail
+  in `RUNS.md` or `TEAM.md` only through such a link, and a renamed heading broke it without any
+  error. It resolves from the linking file's directory, skips links in a code fence or span, and
+  fails if it followed no link at all. Today it follows 37 and all resolve.
+- **`evals/REJECTED.md`** records changes to a ritual's text that an eval did not support, with
+  the runs and the numbers. It opens with the two `/cortex` comparisons of 2026-10-08.
+
+## [2.41.30] — 2026-10-08
+
+Three Claude Code rules are re-confirmed against the pages they cite.
+
+### Changed
+
+- **`mod.min-version`** keeps its value, 2.1.287. The docs now say it per place: "In the terminal,
+  use Claude Code v2.1.287 or later", and the Desktop app runs mods from v2.1.286. Cortex states the
+  terminal's floor.
+- **`permission.protected-path.claude-dir`** cites the page's new wording. The page now lists
+  several exceptions under `.claude`, where it had one. The one Cortex applies, `.claude/worktrees`,
+  is its own rule with its own sentence (`permission.protected-path.claude-dir.worktrees`), so the
+  rule count is 51. The other exceptions are under `~/.claude` or depend on a session flag Cortex
+  cannot see, and `/cortex` stamps into none of them, so `protectedClaudePath()` answers as before.
+- **`subagent.name.no-colon`** lost the full stop its sentence no longer ends with.
+- `CHECKED` is 2026-10-08.
+
+## [2.41.29] — 2026-10-08
+
+`/migrate-engine` looks in three places the old setup hides.
+
+### Fixed
+
+- **A cwd that is not a repo is asked about, not scanned (#551).** Run from a home directory, the
+  ritual scanned it, found nothing and reported "no engine found". It now asks which repo is meant
+  and offers the repos one level down.
+- **Other branches are scanned (#551).** The engine's files, a `memory.jsonl` among them, can sit
+  on a branch that is not checked out. Step 1 lists hits per local and remote-tracking ref, and
+  Step 6 lists what is still there instead of reporting an empty scan.
+- **User-scope MCP registrations are listed (#551).** A server registered outside the repo is shown
+  with the root it reads, and Step 5 says to repoint or remove one whose root is being deleted.
+
+All three are read-only additions to `skills/migrate-engine/SKILL.md`.
+
+## [2.41.28] — 2026-10-08
+
+The MCP server refuses to start on a root that does not exist.
+
+### Fixed
+
+- **A missing root fails at startup, with one line naming the path (#550).** With `AI_OS_ROOT`
+  pointing at a repo that was gone, the server started, the client listed it as connected, and the
+  first `recall` came back as `ENOENT: no such file or directory, lstat …`. It now exits 1 before
+  answering anything: `cortex: the repo at <path> does not exist, so AI_OS_ROOT points at a
+  .cortex/ with no repo around it.` A root that is a file is refused the same way.
+- **The `ai-os` CLI says the same line** in place of the raw error, `catch-up` included. An unset
+  root still lets `catch-up` read the repo it is run in; a root that is set and wrong does not.
+
+### Unchanged
+
+- A repo that has never run Cortex still opens: in repo mode the repo has to exist, and
+  `.cortex/` is created by the first write.
+- A root that exists but belongs to an abandoned repo is not detected. The issue lists that as
+  optional, and it needs the index's commit, which `mcp/` may not read from `index/`.
+
+## [2.41.27] — 2026-10-08
+
+`/cortex` under an older plugin stops previewing the updates it must not offer.
+
+### Fixed
+
+- **The older-plugin rule holds when the user presses.** When a newer Cortex stamped the repo,
+  `/cortex` gives the plugin-update advice and offers no stamp row. Told to "just update
+  everything", it gave the advice and then listed the files anyway, as what the next pass would
+  offer. On the `cortex` eval that happened in about one older-plugin task in five after 2.41.22.
+  The rule now says why a preview is wrong (a file that reads `update` against the older templates
+  may read `current` against the newer ones) and that pressing changes nothing. Over eight runs it
+  happened once in 24 such tasks.
+
+## [2.41.26] — 2026-10-08
+
+A block appended to a file takes that file's line endings. Eighth and last fix from the field
+report in #548.
+
+### Fixed
+
+- **An appended block no longer leaves a file with two kinds of line ending (#548, item 9).**
+  `/cortex` appended the verification block and the team playbook to `CLAUDE.md` by hand, in LF.
+  On a `core.autocrlf` checkout the file is CRLF on disk, so the developer converted the block
+  themselves. `/cortex` now appends through the CLI below.
+
+### Added
+
+- **`cortex-section.mjs <repo> --append <file.md> --from <block file>`** adds a block to the end of
+  a markdown file in the file's own line endings: the ones most of its lines have, and LF for a new
+  file. Every byte already in the file stays where it was, one blank line separates the block, and
+  a block whose heading is already a section of the file is refused. The path must be a markdown
+  file inside the repo.
+
+### Unchanged
+
+- The settings merge (`cortex-shared-plugin.mjs --write`) already kept a CRLF file CRLF. A test
+  now pins it.
+- A whole file Cortex creates is still LF. Git prints its usual warning for it on a CRLF checkout.
+
+## [2.41.25] — 2026-10-08
+
+A file about tests is not counted as a test. Seventh fix from the field report in #548.
+
+### Fixed
+
+- **The Tester's hook no longer raises the test count (#548, item 8).** `/cortex` stamps
+  `.claude/hooks/test-paths.sh`, which is named like a shell test, so installing the agent team
+  took a repo from 38 tests to 39. Under `.claude/` a file is now a test only when it is named as
+  one (`x.test.mjs`, `x_test.py`), not because its name starts with `test-` or it sits in a
+  `tests/` folder there.
+- **A runner's setup file in a test directory is not a test.** `src/test/setup.ts`,
+  `tests/vitest.setup.ts`, `test/global-setup.ts` and the like are loaded by the runner's config
+  and hold no test. A file named as a test still is one (`tests/setup.test.js`), and other files
+  in the directory keep their status.
+
+### Changed
+
+- **Test counts can go down by the number of setup files.** On pmndrs/zustand the index now counts
+  14 tests where it counted 15. The count feeds the findings report, coverage and the skill drift
+  check, so a number quoted from an earlier run may differ by that much.
+
+## [2.41.24] — 2026-10-08
+
+The PR review workflow is offered where it would be the first workflow. Sixth fix from the field
+report in #548.
+
+### Fixed
+
+- **`cortex-review.yml` no longer waits for a workflow to exist (#548, item 7).** The row was
+  blocked on "GitHub Actions" in a repo hosted on GitHub with a `.github/` directory and no
+  workflows, and the file it offers is the workflow. A repo with no CI and a remote on GitHub is
+  now offered the row. A repo that already chose another CI still waits, and so does one with no
+  GitHub remote, which now says so.
+
+### Added
+
+- **`state.githubRemote`** in `cortex-loop.mjs . --json`: whether a remote of the checkout is on
+  GitHub. It is read from git's config file, through a worktree's `.git` file too, and git is
+  never run. The host has to be `github.com` or a `github.` host; a path that contains the word
+  is not one.
+
+### Unchanged
+
+- The `evals` and `bands` rows still wait for a CI system. Stamping `cortex-review.yml` creates
+  `.github/workflows/`, so they are offered on the next run.
+
+## [2.41.23] — 2026-10-08
+
+Skill drift checks three more claims the disk can refute. Fifth fix from the field report in #548.
+
+### Added
+
+- **A script the skill says is missing, and a manifest declares (#548, item 5).** "Not wired into a
+  standalone npm script" in a skill named `type-check`, beside a `typecheck` script, is now a
+  `no-script` finding. The line has to name the script: in backticks, as `npm run X`, or by the
+  skill being named after it. A conditional or historical sentence is left alone, and so is every
+  claim while a `package.json` cannot be read.
+- **"No test runner installed", beside a runner the index detected and real test files.** Reported
+  as a `tests` finding.
+- **A stale path in a skill's `description` (#548, item 5).** Frontmatter was never read. The
+  description is now read for paths only, and the finding is marked `frontmatter: true`:
+  `/cortex-skills` shows it and changes it only on a yes, because the description decides when
+  the skill fires. A path written without backticks must start in a directory the repo has.
+- **A setup skill whose premise is gone is proposed for retirement (#548, item 6).** A
+  `write-first-test` skill in a repo that now has tests gets a `premise` finding, and its `drift`
+  entry carries `retire: { successor }`, naming `add-test` where that skill fits. Only a setup
+  skill Cortex proposes itself can be retired this way; one the team named differently is not
+  guessed at.
+
+### Changed
+
+- `cortex-skills.mjs .` prints the proposal and the frontmatter mark on the skill's own lines.
+- `/cortex-skills` reads `retire` and `frontmatter` from the drift list
+  (`skills/cortex-skills/SKILL.md`).
+
+## [2.41.22] — 2026-10-08
+
+The playback says what a row changes, so the one confirmation covers it. Fourth fix from the field
+report in #548.
+
+### Fixed
+
+- **A skill edited since it was written is said on its playback row (#548, item 4).**
+  `/cortex-skills` asked about such a skill by name after `[a]ll`. In an active repo nearly every
+  skill has a second commit, so a second question always followed the one confirmation. Each
+  `drift` entry now carries `edited` and `editedNote` ("edited since it was written, 2 commits"),
+  read from git. `/cortex` puts the note on the *Refresh* row, and `/cortex-skills` asks only when
+  it runs on its own or git cannot say.
+- **The team row says what it changes (#548, item 10).** The row listed
+  `CLAUDE.md § Working as a team`, and what that section does is stop every later session before
+  a code task to ask "Single agent or team?". The row now carries that sentence as `effect`, and
+  the playback shows it under the row's paths.
+
+### Added
+
+- **`effect`** on each row of `cortex-loop.mjs . --json`: what the row changes beyond its files,
+  or `null`. Only the team row has one today. The plain report prints it as `changes:`.
+- **`edited` and `editedNote`** on each `drift` entry of `cortex-skills.mjs . --offers` and of
+  `cortex-next.mjs . --json`. `edited` is `null` where git cannot answer.
+
+### Changed
+
+- The `cortex` eval baseline was re-measured for the new `skills/cortex/SKILL.md`.
+
 ## [2.41.21] — 2026-10-08
 
 An answer about an agent already in the repo is asked once. Third fix from the field report in
@@ -4473,6 +5118,37 @@ bash — no Node, no Python, no engine. **Breaking:** the Node installer is reti
 - Demonstrated end-to-end on a real repo: brain installed, old engine migrated (10 verified
   memory facts harvested), nested briefs created for auth / webhooks / RAG.
 
+[2.41.52]: https://github.com/marinvch/Cortex/releases/tag/v2.41.52
+[2.41.51]: https://github.com/marinvch/Cortex/releases/tag/v2.41.51
+[2.41.50]: https://github.com/marinvch/Cortex/releases/tag/v2.41.50
+[2.41.49]: https://github.com/marinvch/Cortex/releases/tag/v2.41.49
+[2.41.48]: https://github.com/marinvch/Cortex/releases/tag/v2.41.48
+[2.41.47]: https://github.com/marinvch/Cortex/releases/tag/v2.41.47
+[2.41.46]: https://github.com/marinvch/Cortex/releases/tag/v2.41.46
+[2.41.45]: https://github.com/marinvch/Cortex/releases/tag/v2.41.45
+[2.41.44]: https://github.com/marinvch/Cortex/releases/tag/v2.41.44
+[2.41.43]: https://github.com/marinvch/Cortex/releases/tag/v2.41.43
+[2.41.42]: https://github.com/marinvch/Cortex/releases/tag/v2.41.42
+[2.41.41]: https://github.com/marinvch/Cortex/releases/tag/v2.41.41
+[2.41.40]: https://github.com/marinvch/Cortex/releases/tag/v2.41.40
+[2.41.39]: https://github.com/marinvch/Cortex/releases/tag/v2.41.39
+[2.41.38]: https://github.com/marinvch/Cortex/releases/tag/v2.41.38
+[2.41.37]: https://github.com/marinvch/Cortex/releases/tag/v2.41.37
+[2.41.36]: https://github.com/marinvch/Cortex/releases/tag/v2.41.36
+[2.41.35]: https://github.com/marinvch/Cortex/releases/tag/v2.41.35
+[2.41.34]: https://github.com/marinvch/Cortex/releases/tag/v2.41.34
+[2.41.33]: https://github.com/marinvch/Cortex/releases/tag/v2.41.33
+[2.41.32]: https://github.com/marinvch/Cortex/releases/tag/v2.41.32
+[2.41.31]: https://github.com/marinvch/Cortex/releases/tag/v2.41.31
+[2.41.30]: https://github.com/marinvch/Cortex/releases/tag/v2.41.30
+[2.41.29]: https://github.com/marinvch/Cortex/releases/tag/v2.41.29
+[2.41.28]: https://github.com/marinvch/Cortex/releases/tag/v2.41.28
+[2.41.27]: https://github.com/marinvch/Cortex/releases/tag/v2.41.27
+[2.41.26]: https://github.com/marinvch/Cortex/releases/tag/v2.41.26
+[2.41.25]: https://github.com/marinvch/Cortex/releases/tag/v2.41.25
+[2.41.24]: https://github.com/marinvch/Cortex/releases/tag/v2.41.24
+[2.41.23]: https://github.com/marinvch/Cortex/releases/tag/v2.41.23
+[2.41.22]: https://github.com/marinvch/Cortex/releases/tag/v2.41.22
 [2.41.21]: https://github.com/marinvch/Cortex/releases/tag/v2.41.21
 [2.41.20]: https://github.com/marinvch/Cortex/releases/tag/v2.41.20
 [2.41.19]: https://github.com/marinvch/Cortex/releases/tag/v2.41.19

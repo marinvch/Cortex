@@ -3,6 +3,20 @@
 An optional Node MCP server exposing Cortex over stdio, plus the `ai-os` CLI. The busiest part of
 the repo by commit count, and — like every other part — **dependency-free**.
 
+## The `ai-os` CLI
+
+| Command | Does | Needs |
+|---|---|---|
+| `ai-os setup-plugins` | install the Cortex Core plugin bundle | nothing |
+| `ai-os setup-plugins --status` | per tier, which plugins are installed; `--json`, `--tier`, `--plugins-dir`. Read-only | nothing |
+| `ai-os team init` | seed and push a team-brain | a vault |
+| `ai-os team add` | write this repo's project file into the team-brain, then the connector | a vault |
+| `ai-os project list` | every project the brain knows, as JSON; the same as `list_projects` | a vault |
+| `ai-os project check` | validate the team's project files; exit 1 on an error or a withheld file | a vault, a team |
+| `ai-os project remove` | delete one project file with `git rm`, commit, push | a vault, a team |
+| `ai-os digest` | append a git digest to a file | nothing |
+| `ai-os catch-up` | notes and history since a date | a repo or a vault |
+
 ## Invariants
 
 - **No runtime dependencies, ever.** A plugin install clones the repo and never runs
@@ -11,19 +25,47 @@ the repo by commit count, and — like every other part — **dependency-free**.
   reason. `core/test/install.test.js` fails the build if an import creeps back in. See
   [ADR 0004](../docs/adr/0004-no-runtime-dependencies.md).
 - **Only protocol messages go to stdout.** A stray `console.log` corrupts the JSON-RPC stream and
-  the client reports something unrelated. Diagnostics go to stderr.
+  the client reports something unrelated. Diagnostics go to stderr, and **every stderr line the
+  server writes starts with `cortex:`**. One path printed `ai-os-mcp:` until #552, so one process
+  read in a client's log as two programs. `test/root-name.test.js` starts the server every way it
+  can start or refuse to and checks each line.
 - **Every tool result is capped in the transport, never per tool.** `capResult()` in
   `lib/stdio.js` holds a result to `MAX_RESULT_CHARS` (40,000 — about 10k tokens, under 14k even
   at 3 characters per token) and replaces an oversized one with a parseable document marked
   `truncated: true` plus a hint to narrow the request. Claude Code cuts MCP output at 25,000 tokens
   by default; `recall_memory` returned 272,000 characters on a year of memory before this. Do not
   raise the cap to fit a tool — give the tool a way to return less.
+- **Memory is read through `core/memory.js`, in both layouts.** `recall_memory` and the repo half
+  of a catch-up call `recent()` and hand on its rows: one per file, a day file (`<date>.md`,
+  `author: null`) or one author's file of a day (`<date>/<author>.md`, `author` the slug from the
+  path). `days` and `since` count days, so every file of a day comes back together. Do not list
+  `.cortex/memory/` here. `recall` in repo mode needs no rule of its own: it searches every `.md`
+  under `.cortex/` through the Vault, and the path of a hit names the author. More authors mean
+  more text for the same `days`; the transport cap below is what stops it, and it says so.
+- **`remember` passes no author; `core/memory.js` finds it** (`CORTEX_AUTHOR`, then git
+  `user.name` in the repo). The result is `{ path, day, author, layout }`. `layout` is `"author"`
+  for `<date>/<author>.md` and `"day"` when no name was usable and the entry went to `<date>.md`;
+  only then is there a `notice`, which is how the model learns to tell the person. Do not drop it.
+  A test that spawns the server sets `CORTEX_AUTHOR` (`serverEnv` in `test/mode.test.js`), so it
+  never reads the machine's git name.
 - **`server.js` stays a thin switch.** All logic lives in `lib/`; the transport layer is a
   dispatch over tool names and nothing more.
-- **Two modes, decided by the root — never configured.** `AI_OS_ROOT` ending in `.cortex` is
+- **Two modes, decided by the root — never configured.** A root ending in `.cortex` is
   **repo mode** (`recall`, `remember`, `recall_memory`); anything else is **vault mode** (the
   personal-brain tools). Detection keeps the plugin manifest to one env var and makes a
   misconfiguration visible as a changed tool list.
+- **The root has two names, and `rootFromEnv` in `core/paths.js` is the only code that orders
+  them.** `CORTEX_ROOT` is the name to set. `AI_OS_ROOT` is what a registration made before #552
+  carries: it is read with no warning and has no removal date, because that line lives in a user's
+  config. `CORTEX_ROOT` wins when both are set, an empty value counts as unset, and two different
+  paths produce one `cortex:` line on stderr from whichever adapter opened the brain
+  (`brain.notices`). In `mcp/`, `lib/resolve.js` is the one caller; `brain.sources.root` says which
+  variable answered, and `MissingRootError` names that one. A set `CORTEX_ROOT` that does not exist
+  is refused and never swapped for a good `AI_OS_ROOT`. The plugin manifest sets `CORTEX_ROOT`
+  alone, so a vault path in the user's own environment cannot take over the repo's server
+  (`core/test/plugin.test.js`). **Not renamed, each because a command or a config a user already
+  has would break:** the file `ai-os.js`, the CLI command name `ai-os`, the package name
+  `ai-os-mcp`. Its `bin` map also answers to `cortex-mcp`.
 - **Vault tools are hidden *and* refused in repo mode.** Offering `capture` or `catch_me_up` there
   invites an agent to write `inbox/` and `daily/` into someone's product repository — and a client
   that already knows the name never reads `tools/list`, so hiding is not refusing. Which mode a tool
@@ -56,7 +98,13 @@ the repo by commit count, and — like every other part — **dependency-free**.
   see that it is off. `tools.test.js` drives the property off the table and `mode.test.js` proves
   it over a spawned server — the unit test alone passes happily when the dispatch never calls it.
   The refusal stays in `core/scrub.js`: it refuses rather than sanitises and names only the kind.
-- **`AI_OS_ROOT` unset is a hard exit**, not a default. Guessing a vault path would write someone's
+- **A root that does not exist is a hard exit too** (`MissingRootError`, `lib/brain.js`, #550). The
+  server used to start on it and fail in the first tool an agent called, with a raw `ENOENT`. In repo
+  mode the directory that must exist is the repo, not `.cortex/`: the first write creates that. This
+  holds for `ai-os catch-up` as well. A root that is set and wrong is not the unset root it may
+  degrade on.
+- **A root that is not set is a hard exit**, not a default: neither `CORTEX_ROOT` nor `AI_OS_ROOT`
+  holds a non-blank value. Guessing a vault path would write someone's
   notes into the wrong place. `lib/resolve.js` upholds this — it throws `NoRootError` rather than
   falling back, and the three-mode spec's fallback chain was rejected on exactly these grounds
   ([ADR 0008](../docs/adr/0008-three-audiences-one-seam.md)). **One CLI command degrades instead:
@@ -84,8 +132,10 @@ the repo by commit count, and — like every other part — **dependency-free**.
   is the only module here that joins onto a vault root or calls `node:fs` on one; it wraps
   `core/paths.js` so the guard is unavoidable rather than remembered. If you need an operation it
   does not have, add it to the Vault — do not reach around it.
-  The full surface is `list` · `entries` · `read` · `append` · `write` · `abs` · `exists` ·
-  `isFile` · `isDirectory` · `mtimeMs`, all taking root-relative paths.
+  The full surface is `list` · `entries` · `read` · `append` · `write` · `remove` · `abs` ·
+  `exists` · `isFile` · `isDirectory` · `mtimeMs`, all taking root-relative paths. `remove` deletes
+  one regular file and refuses a directory, a link and a missing file; there is no recursive form,
+  because notes live in folders.
   `test/vault-is-the-only-door.test.js` fails the build otherwise, and it checks **twice**: a scan
   for `join(root, …)`, plus an assertion that the converted modules import no `node:fs` at all —
   because `recall` once bypassed the guard through a closure variable without ever writing that
@@ -103,8 +153,9 @@ the repo by commit count, and — like every other part — **dependency-free**.
 - **Every adapter opens the brain at entry, through `lib/brain.js`.** `server.js` and `ai-os.js` are
   two adapters over the same operations, so the seam between them is real and therefore a module:
   `openBrain({ cwd, env })` returns `root · mode · isRepo · audience · team · teamClone · project ·
-  profile · policy · sources · describe()`, and throws `NoRootError` / `UnknownProfileError` **before** a
-  command picks a branch. Neither adapter may read `env.AI_OS_ROOT` or call `resolve.js`,
+  profile · policy · sources · notices · describe()`, and throws `NoRootError` /
+  `UnknownProfileError` **before** a command picks a branch. Neither adapter may read
+  `env.CORTEX_ROOT` or `env.AI_OS_ROOT`, or call `resolve.js`,
   `mode.js` or `core/profile.js` itself — `brain.test.js` scans both for that, because the way this
   rule broke was a second adapter re-deriving the answer by hand: `ai-os catch-up` read the root raw
   and passed `args.team` alone, so inside a repo with a `.cortex/connector.json` it consulted no
@@ -128,6 +179,49 @@ the repo by commit count, and — like every other part — **dependency-free**.
   `lib/brain.js` opens at entry, which is where the profile is resolved once. A new publish
   path that does not is the same bug again — write locally, decline the push, and tell the caller
   which, the way `capture()` does.
+- **A project file is written, listed and removed by `lib/project-files.js`, and judged by
+  `core/project-file.js`.** A project file is `projects/<slug>.md` at the top of a team-brain, and
+  a workspace is the set of them ([ADR 0024](../docs/adr/0024-a-workspace-is-project-files.md)).
+  The rules that hold for every caller:
+  - **The gates run before the write, in one order: valid, allowed by the profile, free of
+    secrets.** `judge()` is the only way to a write. The first refusal throws `ProjectFileRefused`
+    and leaves both repositories as they were. `ai-os team add` writes the connector last, so a repo
+    whose project is refused has not joined.
+  - **The profile check takes the policy object, never a profile name.** `profileRefusal(data,
+    policy)` reads `policy.refuses`, and both adapters pass `brain.policy`. Do not write
+    `brain.profile === "home"` at a call site. On a profile that refuses employer material, the
+    writer refuses the whole file and `list_projects` returns `{ slug, path, source, withheld }` for
+    it: title, links and relations are withheld, and the file is never deleted or moved.
+  - **The check is a floor.** It recognises a private-network host and a tenant of a few hosted
+    work tools. Never describe a file that passed as cleared, in a message or in a skill.
+  - **A credential is refused, not stripped.** An `origin` carrying one stops `team add` with a
+    request for `--project-repo`. The text is also passed through `core/scrub.js` before the write,
+    because it is about to be pushed.
+  - **An existing file is left byte for byte** unless a field flag is passed. Then
+    `setFrontmatter` changes those lines only and the whole file is judged again.
+  - **No repo, no file.** A checkout with no usable `origin` and no `--project-repo` still joins;
+    its project is listed as `unregistered`. A project file with no `repo` is never written.
+  - **Removal resolves the slug against the team's `projects/` directory, through the Vault's
+    `remove`.** That root is what makes `../x` an `OutsideRootError` and not a string check. After
+    the guard the target must be a slug, exist, and parse as `type: project`. Removal runs `git rm`
+    and commits `project: remove <slug>`. It never deletes the notes folder and never edits another
+    file's `related:` line; it reports both in `left`.
+  - **Every commit is pushed only when `policy.outwardSync` allows.** On `lab` the commit stays
+    local and the result says `outward_sync_disabled`, for a write and for a removal.
+  - **`list_projects` grew fields, not a tool.** Each entry has `source: "vault" | "team"`. A vault
+    entry is a project stub or a notes folder; a team entry is a project file. The two share a
+    filename and are never merged. A `.md` under the team's `projects/` with no `type: project` is
+    skipped and counted. `ai-os project list|check|remove` are the CLI's half and are refused in
+    repo mode, because the clone lives under the vault.
+  - **A link is never fetched**, here or in `core/`. No title lookup and no reachability check.
+- **`setup-plugins --status` reads and never installs** (#548). It starts no `claude` and writes
+  nothing; `test/rituals-on-a-plugin-install.test.js` compares the whole tree. The registry is read
+  by `core/plugin-registry.js`, and `tierStatus` (`lib/setup-plugins.js`) is handed the result, so
+  it has no path of its own. A registry that was not read makes every tier `unknown` and every
+  plugin's `installed` `null`: do not turn that into `false`, which reads as "offer it". The
+  findings offer a tier from the index alone, because the index may not read the machine
+  ([`index/AGENTS.md`](../index/AGENTS.md)); this is the machine's half, and
+  `/cortex-install` and `/setup-plugins` ask it before they offer one.
 - **`mcp/` never imports from `index/`.**
 
 ## Gotchas

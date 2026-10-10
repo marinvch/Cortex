@@ -23,10 +23,11 @@
 // failure a deterministic module cannot detect in itself.
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 import { labelsFor } from "./stack.mjs";
 import { categoryOf, detectLanguage } from "./langs.mjs";
 import { protectedClaudePath } from "../../core/claude-code.js";
+import { list as listMemory } from "../../core/memory.js";
 import { sharedPluginStatus, teamServed } from "./shared-plugin.mjs";
 import { TEAM_STAMPS, teamState } from "./team.mjs";
 
@@ -38,6 +39,29 @@ const VERIFIER_AT = ".claude/agents/verifier.md";
 export const STAGES = ["plan", "design", "build", "test", "deploy", "maintain"];
 
 const has = (root, rel) => existsSync(join(root, rel));
+
+// Whether a remote of this checkout is on GitHub, read from git's own config file. A file fact like
+// every other in this module: git is not run, so the answer is the same in CI, in a sandbox and on a
+// machine with no git on its PATH. `.git` is a directory in a clone and a one-line file in a
+// worktree or a submodule, whose `commondir` names the directory that holds the config.
+// The host has to be GitHub's: `github.com`, or a `github.` host of a company's own server. A
+// path that merely contains the word is some other host's mirror. Anything unreadable is "no".
+const GITHUB_REMOTE = /^\s*url\s*=\s*(?:[a-z+]+:\/\/)?(?:[^@\/\s]+@)?github\.[\w.-]+[:\/]/im;
+function githubRemote(root) {
+  try {
+    let dir = join(root, ".git");
+    if (statSync(dir).isFile()) {
+      const m = /^gitdir:\s*(.+)$/m.exec(readFileSync(dir, "utf8"));
+      if (!m) return false;
+      dir = isAbsolute(m[1].trim()) ? m[1].trim() : resolve(root, m[1].trim());
+      const common = join(dir, "commondir");
+      if (existsSync(common)) dir = resolve(dir, readFileSync(common, "utf8").trim());
+    }
+    return GITHUB_REMOTE.test(readFileSync(join(dir, "config"), "utf8"));
+  } catch {
+    return false;
+  }
+}
 
 const read = (root, rel) => {
   try {
@@ -67,6 +91,21 @@ function filesIn(root, rel, ext = ".md") {
   }
 }
 
+/**
+ * Every digest in `.cortex/memory/`, as its path under that directory, oldest day first:
+ * `2026-08-15.md` for a day file, `2026-08-15/dev-a.md` for one author's file of that day.
+ *
+ * core/memory.js owns the layout and this asks it. Listing `*.md` in the directory, as this did,
+ * misses every digest in a day directory, so a repo that only ever wrote one file per author read as
+ * having no memory. It also counted a stray README as a digest, which this no longer does.
+ * `next.mjs` reads the same list, so the loop and the sequence cannot disagree about it.
+ */
+export function memoryFiles(root) {
+  return listMemory(join(root, ".cortex"))
+    .map((f) => (f.author === null ? `${f.day}.md` : `${f.day}/${f.author}.md`))
+    .sort();
+}
+
 /** Whether any GitHub workflow in this repo names `needle` — a command it runs, not a file it is. */
 function workflowsRunning(root, needle) {
   return filesIn(root, ".github/workflows", ".yml")
@@ -75,6 +114,10 @@ function workflowsRunning(root, needle) {
 }
 
 const named = (ids) => labelsFor(ids ?? []).join(", ");
+
+// Where a GitHub workflow would run: the repo has workflows, or it has no CI at all and is hosted on
+// GitHub. Never beside another CI the repo already chose.
+const onGitHubActions = (s) => s.ci === ".github/workflows" || (!s.ci && Boolean(s.githubRemote));
 
 // Whether either hook template would do anything here: protected-paths.sh needs a path to block,
 // format-changed.sh a formatter to run. Nothing else — a test command is not hook work, because no
@@ -618,6 +661,9 @@ export function readLoopState(root, index = null, overrides = {}) {
     formatters: detectFormatters(root),
     protectedPaths: protectedPaths(root, index),
     ci: has(root, ciDir) ? ciDir : has(root, ".gitlab-ci.yml") ? ".gitlab-ci.yml" : null,
+    // Hosted on GitHub, whether or not a workflow exists yet. `ci` says a CI runs here; this says
+    // where one would, which is what the first workflow needs to know (#548).
+    githubRemote: githubRemote(root),
     frontend: (stack.frameworks ?? []).some((f) => /next|react|vue|svelte|angular|remix|astro/i.test(f)),
 
     // Artifact presence. Each is a file fact — "does this repo have it" — never a judgment about
@@ -639,7 +685,7 @@ export function readLoopState(root, index = null, overrides = {}) {
     hooks: /"hooks"\s*:/.test(read(root, ".claude/settings.json") ?? ""),
     evals: nonEmptyDir(root, "evals"),
     bands: has(root, "bands.yaml") || has(root, ".cortex/bands.yaml"),
-    memory: filesIn(root, ".cortex/memory"),
+    memory: memoryFiles(root),
     // Whether this repo is served for a team (the `work` profile or a team-brain connector), and
     // what its settings.json already says about the shared plugin. The profile is this machine's
     // environment; `overrides.team` is how a test states it instead.
@@ -778,6 +824,13 @@ export const LOOP_ARTIFACTS = [
       s.greenfield && "code in the repo — a team has nothing yet to plan, test or review",
     ],
     why: (s) => teamWhy(s.agentTeam),
+    // The largest behaviour change in the pass, and a path cannot show it (#548): the playbook is
+    // loaded by every session, and it stops each one before a code task. The words are the
+    // playbook's own (templates/team/playbook.md), and loop.test.mjs fails if they part.
+    effect:
+      'Every later session in this repo stops before a task that changes code, says what ' +
+      '`/cortex-impact --size` recommends, asks "Single agent or team?", and plans or edits nothing ' +
+      "until you answer. Deleting the CLAUDE.md section undoes it.",
     brief:
       "Ask per role, never as one bundle: every role in state.agentTeam.offer is its own yes/no (T4). " +
       "A covered role is not offered; say which agent covers it. The verifier's upgrade to the Reviewer " +
@@ -815,11 +868,13 @@ export const LOOP_ARTIFACTS = [
     stamps: [{ path: ".github/workflows/cortex-review.yml", template: "loop/cortex-review.yml" }],
     present: (s) => s.reviewCi,
     // A review against no documents has nothing to say, and the template is a GitHub workflow — on
-    // any other CI it is a file nothing runs.
-    when: (s) => s.ci === ".github/workflows" && s.rootBrief,
+    // any other CI it is a file nothing runs. A repo hosted on GitHub with no workflow yet is not
+    // "no CI": this file would be its first, and waiting for a workflow to exist before offering
+    // the workflow is a circle (#548). A repo that already chose another CI keeps waiting.
+    when: (s) => onGitHubActions(s) && s.rootBrief,
     needs: (s) => [
-      s.ci !== ".github/workflows" &&
-        `GitHub Actions — the template is a GitHub workflow${s.ci ? `, and this repo's CI is ${s.ci}` : ""}`,
+      !onGitHubActions(s) &&
+        `GitHub Actions — the template is a GitHub workflow${s.ci ? `, and this repo's CI is ${s.ci}` : ", and no remote of this repo is on GitHub"}`,
       !s.rootBrief && "AGENTS.md — the documents a pull request is reviewed against",
     ],
     why: (s) => {
@@ -828,6 +883,11 @@ export const LOOP_ARTIFACTS = [
         return s.rootBrief
           ? "AGENTS.md and .github/workflows are both here, so every PR can be read against the documents it may have made wrong — deterministic, no API key"
           : ".github/workflows is here, but there is no AGENTS.md yet for a PR to be read against";
+      }
+      if (onGitHubActions(s)) {
+        return s.rootBrief
+          ? "the repo is hosted on GitHub and has no workflow yet, so this would be its first workflow — every PR read against AGENTS.md, deterministic, no API key"
+          : "the repo is hosted on GitHub, but there is no AGENTS.md yet for a PR to be read against";
       }
       return s.ci
         ? `this repo's CI is ${s.ci}, and the template is a GitHub workflow`
@@ -1016,6 +1076,9 @@ export function loopPlan(root, index = null, overrides = {}) {
       paths: row.paths,
       template: row.template,
       why: row.why(s),
+      // What the row changes beyond the files in `paths`, or null. A playback lists paths, and a
+      // path does not say that a file changes how every later session behaves.
+      effect: row.effect ?? null,
       brief: row.brief,
       // Carried on every entry, not only the blocked ones, so a caller rendering a blocked row
       // never has to reach back into LOOP_ARTIFACTS to find out what it is waiting on. "Waiting on

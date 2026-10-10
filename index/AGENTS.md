@@ -9,7 +9,7 @@ holds the rules for that module alone — read it before editing the module.
 - **Nothing here may modify a target repository**, except by writing under `.cortex/`. `findings`
   returns data; `/cortex-scaffold` is the separate skill that applies changes. This separation is
   what makes "the user decides" structural rather than a promise a model has to keep — if you add
-  a write to a source file here, you have broken the product's central claim. **Four named
+  a write to a source file here, you have broken the product's central claim. **Five named
   exceptions.** The first, `cortex-stamps.mjs update`, rewrites a file Cortex itself stamped, and only in state
   `update` — untouched since it was recorded, re-renderable, template changed. `/cortex` runs it
   only for the paths the user confirmed. The rule lives in the code (`planUpdates`), not in the
@@ -34,6 +34,10 @@ holds the rules for that module alone — read it before editing the module.
   `edited`. The fourth, **`ensureGitignored`** (`lib/generated.mjs`), appends the generated
   directories a target's `.gitignore` lacks when a CLI writes under that repo's `.cortex/` — append
   only, never `.cortex/memory/` (it is committed), and nothing at all when `--out` points elsewhere.
+  The fifth, **`cortex-section.mjs --append`**, adds a block to the end of a markdown file inside the
+  repo, in that file's own line endings (`appendBlock`, `lib/section.mjs`). Every byte already there
+  stays where it was, a block whose heading is already a section is refused, and the path goes
+  through `resolveInRoot`. Never let it take a file that is not markdown.
 - **Tests that count loop rows delete `CORTEX_PROFILE` at the top of the file**, because a developer
   on a work profile must get CI's answers. Which repo is a team's is `teamServed`
   (`lib/shared-plugin.mjs`).
@@ -65,6 +69,22 @@ holds the rules for that module alone — read it before editing the module.
 - `findings.mjs` and `next.mjs` ask `has(ENRICHED_REL)` and that is correct — "was this step ever
   run" is a question about a file existing, and `next.mjs` may only tick a step on the strength of
   one. Do not route them through the content reader to make the caller count come out at one.
+- **Every reader of `.cortex/memory/` here asks `core/memory.js`, which reads both layouts** — a
+  day file `<date>.md`, and one file per author in a day directory, `<date>/<author>.md`. That is
+  `cortex-memory.mjs recent`, the viewer's timeline (`readMemory` in `lib/overview.mjs`, drawn by
+  `lib/view-html.mjs`), and the memory row of `cortex-next` and the loop state (`memoryFiles` in
+  `lib/loop.mjs`, which `lib/next.mjs` shares). `next.mjs` and `loop.mjs` listed `*.md` in the
+  directory themselves, which tells a repo holding only day directories that its memory was never
+  started. The timeline reads the newest three **days**, and orders a day's entries by time, then
+  no-author before author, then slug: keys read off the files, so the same tree draws the same
+  page. An entry's `author` is the slug from its path, or `null`, and the page shows nothing for
+  `null`.
+- **`cortex-memory.mjs append` passes no author; `core/memory.js` finds it.** The entry lands in
+  `<date>/<author>.md`. With no usable name it lands in `<date>.md`, the exit is still 0, stdout is
+  still the one `wrote` line, and one line on stderr says so on every such write. A
+  `CORTEX_AUTHOR` that is set and unusable writes nothing and exits 1. A test that runs the CLI
+  sets `CORTEX_AUTHOR` or isolates git (`isolatedGit` in `test/cli.test.mjs`), so it never reads
+  the machine's git name.
 - **Validate everything a model produced, but only drop what is actually wrong.** Never let an
   unreported drop happen — a silently incomplete enrichment looks exactly like a complete one. How
   `enrich.mjs` tells a hallucinated path from a renumbered batch is in `validateBatch`.
@@ -119,6 +139,10 @@ holds the rules for that module alone — read it before editing the module.
   validated on the Harbor workspace (7/7 calls, 3/3 gateway routes, each to one repo), the RealWorld
   React + Spring pair (22/22 calls, 19/19 handlers) and spring-petclinic; every cited `file:line`
   was opened and checked.
+- **A file about tests is not a test** (`isTestPath`, `lib/langs.mjs`): a runner's setup file in a
+  test directory, and anything under `.claude/` that is not named as a test. Compared with the old
+  rule over 5,581 files in ten public repos: four files changed, all setup files with no test in
+  them (zustand, three-flatland, create-react-app), and none became a test. Six guards mutated, six failures.
 - **Coverage uses three signals** — name, import, and a quoted string mention — and lives in
   `lib/coverage.mjs`, shared by `findings.mjs` and `impact.mjs`. Each alone misreports: naming
   alone called `mcp/lib` untested when its tests live in `mcp/test`; a CLI spawned as a subprocess
@@ -126,12 +150,22 @@ holds the rules for that module alone — read it before editing the module.
   heuristic into a third caller — two copies would agree today and disagree in a month, with
   nothing to say which is right.
 - **A skill Cortex wrote is checked against the repo it describes, by `lib/skill-drift.mjs`.**
-  Validated on the first upgraded repo (#462): 12 findings, all real.
+  Validated on the first upgraded repo (#462): 12 findings, all real. The `no-script`, description
+  and `premise` checks were run on 13 public repos holding 116 skills: one description finding,
+  real (emanote), after a first pass called "canvas/WebGL/Three.js" a path (three-flatland).
+  Mutation-checked: 15 guards, each breaking a test.
 - **`cortex-impact.mjs` reads the graph backwards** — who imports me, not what do I import — and
   every count it returns is a floor, named `atLeast` so a caller cannot print it as a total.
 - **`--size` recommends and never decides** (`lib/sizing.mjs`). A finer sizing-local area key was
   tried and rejected: zustand's `vanilla.ts`, `react.ts` and `traditional.ts` share one directory,
   so no directory key sees that refactor as spread.
+- **`cortex-review` cites the lines where a change may have lowered the bar, and never judges them**
+  (`lib/lowered-bar.mjs`; its header lists the five kinds and what it cannot see). It reads the text
+  of the same change set the file list comes from (`changedDiff`, `lib/changed.mjs`), and a diff git
+  could not read is reported as unread, never as nothing found. The exit code does not move. Run
+  over 2,990 commits of ten public repos: an import of an assertion library, a runner hook counted
+  as a test, and `@ts-expect-error` in a type test were the false positives, and each is a test now.
+  Change a pattern only with a run over real history; the fixtures agreed with every one of those.
 - **Every path two change sets compare goes through `normalizeChangedPath`** (`lib/changed.mjs`).
   `--against` itself is `lib/overlap.mjs`'s header.
 - **Where ADRs live is `lib/adr.mjs`'s one answer** (`isAdrPath`, `adrLocation`); no reader keeps
@@ -151,7 +185,9 @@ Its rules are in its comments and `loop.test.mjs`; the second-round rows are `SE
 - Validated on `got` (npm), `fzf` (Make, Go) and `flask` (Python, nested example manifests), and
   mutation-tested: nine guards broken one at a time, nine test failures. The watcher, lockfile and
   hooks rules were validated on bulletproof-react, vitest (root and examples), zustand, the Nest
-  starter, a CRA app, ripgrep and fzf, with nineteen more guards mutated. Do both again when a row
+  starter, a CRA app, ripgrep and fzf, with nineteen more guards mutated. `githubRemote` was read
+  off four GitHub clones (kapi-sprints has no workflows and now waits on its brief alone), with
+  seven guards mutated. Do both again when a row
   or a detector changes — fixtures here share the author's blind spots.
 
 ### The Claude-setup checker — `lib/claude-setup.mjs`
@@ -160,6 +196,16 @@ Validated on superpowers, anthropics/skills and anthropics/claude-code; each fal
 there (a negated "not read-only", `[Title](URL)`, "explain the reasoning", unindented prose in a
 description) has a test.
 
+- **Two bars for a skill, and the finding says which.** A rule from the Claude Code skills page is
+  about what Claude Code does with the file, and its finding is medium. A rule from the platform's
+  skill authoring page is a limit of the Agent Skills format that the API and a claude.ai upload
+  read: Claude Code loads a skill that breaks it. Those three findings (`skill-name-not-portable`,
+  `skill-description-not-portable`, `skill-reference-no-contents`) are low and their text says
+  Claude Code still loads the skill. Do not raise them. The description limit shows why: the format
+  stops at 1,024 characters and Claude Code truncates at 1,536. "At the top" of a reference file
+  is the first 40 lines, which is Cortex's number and stated in the finding. Run on 292 skills in
+  six public repos: 3 names, 1 description and 22 reference files reported, each opened and each
+  true.
 - **A mod is judged by its files, never by its code.** A plugin's `hooks/hooks.json` with a
   `modules` key is a mod. The checker reads the shape of `modules`, whether the path (relative to
   `hooks.json`) names a file, and its extension. Which events the module handles and which calls it

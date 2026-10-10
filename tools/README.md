@@ -21,8 +21,8 @@ Run one command inside a target repo and it scaffolds an `AGENTS.md` + agent shi
 (Claude/Gemini/Copilot/Cursor) + dev-cycle skills + `docs/decisions.md`.
 
 ```bash
-# from a clone of the vault, inside the target repo:
-bash /path/to/ai-os/tools/cortex-init.sh
+# from a clone of Cortex, inside the target repo:
+bash /path/to/cortex/tools/cortex-init.sh
 
 # or one-liner, no clone:
 curl -fsSL https://raw.githubusercontent.com/marinvch/Cortex/master/tools/cortex-init.sh | bash
@@ -52,8 +52,9 @@ bash tools/cortex-init.sh --yes
 1. **Detects** (does not read your source): `package.json` deps + scripts, lockfile → package
    manager, `tsconfig` (strict + `@/*` alias), eslint/prettier/CI presence, README first line,
    source dirs. Maps deps → framework (Next.js, Nuxt, Remix, Vue, Svelte, React, Express).
-2. **Detects an old engine** (`.ai-os/`, `.github/ai-os/`, ai-os MCP entry) and tells you to run
-   `/migrate-engine` first so its memory isn't lost.
+2. **Detects an old engine** (`.ai-os/`, `.github/ai-os/`, an MCP entry whose command points into
+   `.ai-os/`) and tells you to run `/migrate-engine` first so its memory isn't lost. An entry named
+   `ai-os` that runs Cortex's own `mcp/server.js` is a current registration, not the engine.
 3. **Suggests skills** for the stack (e.g. React → `vercel-react-best-practices`).
 4. **Scaffolds** into the current repo only (existing files → `*.bak`): `AGENTS.md` (source of
    truth), shims, `.claude/skills/plan-feature` + `investigate-bug`, `docs/decisions.md`.
@@ -153,7 +154,15 @@ repo VERSION  →  marketplace clone  →  installed cache  →  this session
 ```bash
 node tools/cortex-plugin-check.mjs           # all three stages, and where they diverge
 node tools/cortex-plugin-check.mjs --check   # exit 1 if the running copy is behind
+node tools/cortex-plugin-check.mjs --remote  # also: is a newer Cortex published?
 ```
+
+Run from an installed copy, the "repo" is the cache itself, so the three rows always agree and say
+nothing about upstream. `--remote` reads `VERSION` from the default branch of the plugin's
+repository, through a shallow fetch into a temp directory, and adds it as a fourth row. It is the
+only part that uses the network, so it is opt-in. With `--check`, exit 1 means the running copy is
+behind what is published and exit 2 means upstream could not be read. Pass a url after the flag to
+read another repository.
 
 Nothing announces a mismatch: every command is present, every skill loads, and the model follows last
 week's instructions against this week's code — so a fix that was correct looks broken. Updating the
@@ -167,10 +176,11 @@ that states it. This re-reads those pages and confirms every sentence is still t
 
 ```bash
 node tools/cortex-claude-docs.mjs --check          # exit 1 if a rule went stale, 2 if a page could not be read,
-                                                   #      3 if the docs or the blog have a page not seen before
+                                                   #      3 if an index lists a page not seen before
 node tools/cortex-claude-docs.mjs --json
 node tools/cortex-claude-docs.mjs --accept         # record every page now published as seen
-node tools/cortex-claude-docs.mjs --pages <dir>    # read <dir>/<page>.md, llms.txt and blog.html instead of the network
+node tools/cortex-claude-docs.mjs --pages <dir>    # read <dir>/<page>.md, llms.txt, platform-llms.txt and blog.html
+                                                   #      instead of the network
 node tools/cortex-claude-docs.mjs --seen <file>    # the seen-list to read and write
 ```
 
@@ -178,13 +188,80 @@ A page it could not fetch is reported as unchecked, never as ok — an offline r
 would be the silent pass this exists to prevent. For the frontmatter key lists it also reports keys
 the docs list that Cortex does not know, which is informational.
 
-It also reads the docs index (`llms.txt`) and the front page of `claude.com/blog`, and reports each
+It also reads the docs index (`llms.txt`) and the blog's front page (`claude.com/resources/articles`, which
+`claude.com/blog` redirects to since 2026-10), and reports each
 page missing from `tools/claude-docs-seen.json`. The rule check cannot see a page no rule cites,
 which is how Claude Code mods shipped with ten pages of docs and nothing here noticed. The blog's
 front page lists customer stories beside product posts and the tool does not tell them apart; read
-the titles and `--accept`. Maintainer-only: the daily
+the titles and `--accept`.
+
+A third index is the platform docs' `llms.txt`. It lists about 800 pages, most of them API
+reference, so three sections are watched and the rest ignored: `agents-and-tools/agent-skills/`,
+`build-with-claude/prompt-engineering/` and `test-and-evaluate/`. Those are the pages Cortex's
+skills and authoring rules rest on. If the index reads but holds no page in any of the three, the
+sections were renamed, and that is reported as unread instead of as nothing new.
+
+Maintainer-only: the daily
 `claude-docs.yml` workflow runs it and opens a `docs-drift` issue. [ADR
 0017](../docs/adr/0017-anthropic-docs-are-the-authoring-source.md).
+
+## `cortex-release-notes.mjs` — one version's section of the changelog
+
+A release's notes are that version's section of `CHANGELOG.md`. This prints the section's body and
+nothing else, so it can be piped into whatever cuts the release.
+
+```bash
+node tools/cortex-release-notes.mjs 2.41.36                 # the body, on stdout
+node tools/cortex-release-notes.mjs v2.41.36                # a tag name works too
+node tools/cortex-release-notes.mjs 2.41.36 --changelog <file>
+```
+
+It exits 1 and prints nothing on stdout when the section cannot be bounded exactly: the version has
+no section or two, the section is empty, it ends at a `## ` heading that is not
+`## [x.y.z] — YYYY-MM-DD` or at a version that is not lower, or a line inside it looks like a
+version heading at the wrong level. Each of those is a heading that is nearly right, which is how a
+hand-copied section runs on into the version below it. Exit 2 is a usage error.
+
+Code fences are not tracked. The changelog has a prose line that begins with four backticks, and a
+fence tracker reads it as an opening fence and hides eleven version headings after it.
+
+For 2.41.8 to 2.41.18 its output equals the body of the release already published. One old
+section is refused: 2.0.0 ends at a second `## [Unreleased]` heading further down the file.
+
+## `cortex-release-plan.mjs` — what one push to master releases
+
+`.github/workflows/release.yml` cuts a release when a merge raises `VERSION`
+([ADR 0022](../docs/adr/0022-stamping-a-version-on-master-releases-it.md)). A workflow cannot be
+run before it is pushed, so what it decides is here, where a test runs it on scratch repos.
+
+```bash
+node tools/cortex-release-plan.mjs --before <sha>                # the plan, as key=value lines
+node tools/cortex-release-plan.mjs --before <sha> --sha <sha>    # refuse unless <sha> is checked out
+node tools/cortex-release-plan.mjs --before <sha> --notes-out <file> --repo <dir> --remote <name>
+node tools/cortex-release-plan.mjs --highest < tag-names         # the highest v<x.y.z> on stdin
+```
+
+`--before` is the commit the branch was on before the push. The plan is one of three:
+
+| `action=` | Means | Also printed |
+|---|---|---|
+| `none` | `VERSION` is the same before and after the push. Nothing else is checked | `reason` |
+| `exists` | the tag `v<version>` is already on the remote | `tag`, `points`, `untagged` |
+| `release` | create `v<version>` on the checked-out commit | `tag`, `target`, `previous`, `latest`, `untagged` |
+
+It exits 1 and prints nothing on stdout when the push must not be released: there is no commit
+before it or that commit is not an ancestor, `VERSION` was lowered or is not `x.y.z`, a version
+site disagrees (`cortex-version.mjs`), the notes do not extract (`cortex-release-notes.mjs`), or
+the remote's tags cannot be listed. The tree is judged before the remote is asked for the tag.
+Exit 2 is a usage error.
+
+The workflow appends stdout to `$GITHUB_OUTPUT` whole, so every value printed has been matched
+first: a version is `x.y.z`, a commit is hex. Keep it that way when adding a key.
+
+`latest` is `true` when the version is above every `v<x.y.z>` tag on the remote. `untagged` lists
+every other version with a changelog section and no tag. The notes file is written only for
+`release`. It creates no tag and no release, and reads tags with `git ls-remote`, so a tag that
+exists only in the checkout decides nothing.
 
 ## `cortex-site-facts.mjs` — the facts a public page states, read from source
 

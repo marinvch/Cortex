@@ -6,6 +6,7 @@ import { join } from "node:path";
 
 import { detectCommands, detectFormatters, readLoopState, loopPlan, LOOP_ARTIFACTS, STAGES } from "../lib/loop.mjs";
 import { mergeSharedPlugin, teamServed } from "../lib/shared-plugin.mjs";
+import { bothLayouts, newLayoutOnly } from "../../core/test/memory-fixture.js";
 
 // The loop reads this machine's CORTEX_PROFILE for its team-plugin row. These tests describe a repo,
 // not a machine, so a developer on a work profile must get the same answers as CI. A test that is
@@ -29,6 +30,39 @@ const indexOf = (paths, extra = {}) => ({
   files: paths.map((p) => ({ path: p })),
   stats: { files: paths.length, tests: 0 },
   ...extra,
+});
+
+// ---------------------------------------------------------------------------
+// memory — both layouts (plan step 4.1)
+// ---------------------------------------------------------------------------
+//
+// The loop state listed `*.md` directly in `.cortex/memory/`, so a repo whose digests are all
+// `<date>/<author>.md` read as having no memory. core/memory.js owns the layout; the state asks it.
+
+test("the loop state sees memory written one file per author", () => {
+  const root = repo(({ root: r }) => newLayoutOnly(join(r, ".cortex")));
+  assert.deepEqual(readLoopState(root, null).memory, ["2026-08-16/dev-a.md"]);
+  rmSync(root, { recursive: true, force: true });
+});
+
+test("the loop state lists every digest of a date held by both layouts, and no stray file", () => {
+  const root = repo(({ root: r }) => bothLayouts(join(r, ".cortex")));
+  assert.deepEqual(readLoopState(root, null).memory, [
+    "2026-08-14.md",
+    "2026-08-15.md",
+    "2026-08-15/dev-a.md",
+    "2026-08-15/dev-b.md",
+  ]);
+  rmSync(root, { recursive: true, force: true });
+});
+
+test("a repo with no memory has an empty list, with or without a .cortex directory", () => {
+  const bare = repo(() => {});
+  assert.deepEqual(readLoopState(bare, null).memory, []);
+  rmSync(bare, { recursive: true, force: true });
+  const indexed = repo(({ put }) => put(".cortex/index/index.json", "{}"));
+  assert.deepEqual(readLoopState(indexed, null).memory, []);
+  rmSync(indexed, { recursive: true, force: true });
 });
 
 // ---------------------------------------------------------------------------
@@ -1075,6 +1109,64 @@ test("review-ci is offered on GitHub Actions with a brief, and names what it wai
   rmSync(noBrief, { recursive: true, force: true });
 });
 
+// #548, item 7: the row waited on "GitHub Actions" in a repo hosted on GitHub with no workflow yet —
+// and cortex-review.yml is itself the workflow that would be the first one.
+const gitConfig = (url) => `[core]\n\tbare = false\n[remote "origin"]\n\turl = ${url}\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n`;
+const reviewCiRow = (root) => {
+  const plan = loopPlan(root, indexOf(["src/a.js"]));
+  for (const bucket of ["present", "missing", "blocked"]) {
+    const e = plan[bucket].find((x) => x.id === "review-ci");
+    if (e) return { bucket, ...e };
+  }
+  return null;
+};
+
+test("review-ci is offered on a repo with a GitHub remote and no workflows, since it would be the first", () => {
+  for (const url of ["https://github.com/acme/app.git", "git@github.com:acme/app.git", "ssh://git@github.com/acme/app"]) {
+    const root = repo(({ put }) => { put("AGENTS.md"); put(".github/CODEOWNERS"); put(".git/config", gitConfig(url)); });
+    const row = reviewCiRow(root);
+    assert.equal(row.bucket, "missing", url);
+    assert.deepEqual(row.needs, []);
+    assert.match(row.why, /hosted on GitHub.*first workflow/);
+    assert.equal(loopPlan(root, indexOf(["src/a.js"])).state.githubRemote, true);
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("review-ci still waits where nothing says GitHub runs this repo's CI", () => {
+  const cases = {
+    "no remote at all": ({ put }) => { put("AGENTS.md"); put(".git/config", "[core]\n\tbare = false\n"); },
+    "no git directory": ({ put }) => put("AGENTS.md"),
+    "a remote on another host": ({ put }) => { put("AGENTS.md"); put(".git/config", gitConfig("https://gitlab.com/acme/app.git")); },
+    // A path that merely contains the word is not the host.
+    "github in the path, not the host": ({ put }) => { put("AGENTS.md"); put(".git/config", gitConfig("https://example.org/mirrors/github.com/app.git")); },
+    // The repo already chose a CI, and a GitHub workflow beside it is a file nothing was asked to run.
+    "a GitHub remote beside GitLab CI": ({ put }) => { put("AGENTS.md"); put(".gitlab-ci.yml"); put(".git/config", gitConfig("https://github.com/acme/app.git")); },
+  };
+  for (const [name, build] of Object.entries(cases)) {
+    const root = repo(build);
+    const row = reviewCiRow(root);
+    assert.equal(row.bucket, "blocked", name);
+    assert.ok(row.needs.some((n) => /GitHub Actions/.test(n)), `${name}: ${row.needs.join("; ")}`);
+    rmSync(root, { recursive: true, force: true });
+  }
+  // The brief is still required: a review against no documents has nothing to say.
+  const noBrief = repo(({ put }) => put(".git/config", gitConfig("https://github.com/acme/app.git")));
+  assert.deepEqual(reviewCiRow(noBrief).needs, ["AGENTS.md — the documents a pull request is reviewed against"]);
+  rmSync(noBrief, { recursive: true, force: true });
+});
+
+test("a GitHub remote is read through a worktree's .git file, and never by running git", () => {
+  const main = repo(({ put }) => put(".git/config", gitConfig("https://github.com/acme/app.git")));
+  mkdirSync(join(main, ".git", "worktrees", "wt"), { recursive: true });
+  writeFileSync(join(main, ".git", "worktrees", "wt", "commondir"), "../..\n");
+  const wt = repo(({ put }) => put("AGENTS.md"));
+  writeFileSync(join(wt, ".git"), `gitdir: ${join(main, ".git", "worktrees", "wt")}\n`);
+  assert.equal(reviewCiRow(wt).bucket, "missing");
+  rmSync(main, { recursive: true, force: true });
+  rmSync(wt, { recursive: true, force: true });
+});
+
 test("cortex-review.yml, stamped, is a PR workflow that needs no secret and blocks only on opt-in", async () => {
   const { parseYaml } = await import("./yaml-lite.mjs");
   const stamped = fsRead(REVIEW_TEMPLATE, "utf8").replaceAll("{{CORTEX_REF}}", "v2.38.0");
@@ -1309,4 +1401,24 @@ test("LOOP_STAMPS carries every team file, none of them adoptable, beside the lo
   assert.ok(team.every((s) => s.adopt === false));
   assert.ok(LOOP_STAMPS.filter((s) => s.row !== "team").every((s) => s.adopt !== false), "the loop's own files are still adopted");
   for (const s of team) assert.ok(fsExists(new URL(`../../templates/${s.template}`, import.meta.url)), s.template);
+});
+
+// --- what a row changes beyond its files (#548, item 10) ---------------------------------------------
+
+test("the team row says what it changes for every later session, not only which files it writes", () => {
+  const root = repo(({ put }) => put("src/a.js"));
+  const plan = loopPlan(root, indexOf(["src/a.js"]));
+  rmSync(root, { recursive: true, force: true });
+  const team = [...plan.missing, ...plan.present, ...plan.blocked].find((e) => e.id === "team");
+  assert.match(team.effect, /every later session/i);
+  assert.match(team.effect, /until you answer/);
+  // The sentence describes the playbook, so both must name the same question and the same command.
+  const playbook = fsRead(new URL("../../templates/team/playbook.md", import.meta.url), "utf8");
+  for (const said of ['"Single agent or team?"', "`/cortex-impact --size`"]) {
+    assert.ok(team.effect.includes(said), `the row names ${said}`);
+    assert.ok(playbook.includes(said), `and the playbook still says ${said}`);
+  }
+  // Rows that only add files say nothing, so the one that changes behaviour stands out.
+  const others = [...plan.missing, ...plan.present, ...plan.blocked].filter((e) => e.id !== "team");
+  assert.ok(others.length > 5 && others.every((e) => e.effect === null));
 });

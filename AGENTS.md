@@ -23,7 +23,7 @@ security boundary. That covers personal notes, employer or client names, work ti
 names, and any team's internal architecture. Examples in docs and fixtures stay generic.
 
 A **vault** — the optional personal second brain the capture rituals serve — lives in its own
-private repository and is reached through `AI_OS_ROOT`. Its operating manual, including the
+private repository and is reached through `CORTEX_ROOT`. Its operating manual, including the
 firewall that keeps a `home` vault and a `work` vault apart, is
 [`templates/vault-AGENTS.md`](templates/vault-AGENTS.md); a vault carries a copy as its own
 `AGENTS.md`. When a ritual says "the firewall", that file holds the rule and
@@ -172,7 +172,7 @@ through, what a ritual must declare. Read it once before your first change here.
 | `mcp/` — the live brain, the `ai-os` CLI | [`mcp/AGENTS.md`](mcp/AGENTS.md) |
 | `tools/` — the scripts a person runs, and the repo's self-checks | [`tools/AGENTS.md`](tools/AGENTS.md) |
 | `homelab/` — this Pi's server code: watchdogs, cron tables, system snapshots (local, not upstream) | [`homelab/AGENTS.md`](homelab/AGENTS.md) |
-| `evals/` — scored tasks for skills, and training them with SkillOpt | [`evals/README.md`](evals/README.md) |
+| `evals/` — scored tasks for skills, training them with SkillOpt, and the outcome harness | [`evals/AGENTS.md`](evals/AGENTS.md), then [`evals/README.md`](evals/README.md) for how to run them |
 | `skills/`, `templates/`, `references/` | this file is enough |
 
 Domain terms are defined once in [`CONTEXT.md`](CONTEXT.md); decisions and their rejected

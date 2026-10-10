@@ -29,7 +29,7 @@ that does not exist in the repo it was printed to.
 
 ## The copies that are deliberate, and the tests that pin them
 
-Four rules exist in more than one place **on purpose**, because the files needing them cannot share
+Five rules exist in more than one place **on purpose**, because the files needing them cannot share
 code. `cortex-init.sh` is a zero-dependency installer copied into other repos and parses no JSON.
 `tools/server/cortex-cron.sh` lands on a server beside only `server-setup.sh`. The viewer's slug runs
 in a browser. Each hook template is stamped alone into a repo that has no library to source.
@@ -38,6 +38,7 @@ in a browser. Each hook template is stamped alone into a repo that has no librar
 |---|---|---|
 | the slug | `mcp/lib/slug.js` (canonical), `_cortex-lib.sh`, `cortex-init.sh`, the browser-side `slug()` in `cortex.sh` | `mcp/test/slug-parity.test.js` |
 | the clock | `_cortex-lib.sh`, `cortex-init.sh`, `cortex-cron.sh` | `tools/test/date-parity.test.sh` |
+| the root's two names (`CORTEX_ROOT`, then `AI_OS_ROOT`) | `rootFromEnv` in `core/paths.js` (canonical), `cortex_root` in `_cortex-lib.sh`, its copy in `cortex-cron.sh` | `tools/test/cortex-root.test.sh` — the two shell copies by text, shell against JS by running both over every pairing |
 | the Core plugin tier | `CORE_PLUGINS` in `cortex-init.sh`, `plugins/cortex-core-plugins.json` | `mcp/test/manifest-parity.test.js` |
 | the hook-input reader | `templates/loop/protected-paths.sh`, `templates/loop/format-changed.sh`, `templates/team/test-paths.sh` | `tools/test/test-paths.test.sh` |
 
@@ -116,8 +117,11 @@ about itself, so nothing surfaces until a reader is misled.
 | Run | Fails when |
 |---|---|
 | `cortex-version.mjs --check` | the seven version sites disagree. Never hand-edit one; `--set` writes them all |
+| `cortex-release-notes.mjs <x.y.z>` | that version's changelog section is missing, empty, written twice, or does not end at a lower `## [x.y.z] — date` heading. `test/release-notes.test.sh` runs it on the stamped version, so a section that cannot be published is found in the PR and not while cutting the release |
+| `cortex-release-plan.mjs --before <sha>` | the push must not be released: no usable commit before it, `VERSION` lowered or not `x.y.z`, a version site that disagrees, notes that do not extract, or a remote whose tags cannot be listed. It then prints nothing on stdout. `release.yml` runs it and acts on `action=none`, `exists` or `release`; `test/release-plan.test.sh` is the only place that logic runs before a real push ([ADR 0022](../docs/adr/0022-stamping-a-version-on-master-releases-it.md)) |
 | `cortex-capability.mjs` | a ritual declares no capability floor |
 | `cortex-frontmatter.mjs --check` | a ritual's frontmatter is not flat `key: value` — the one exception is a `metadata:` map holding only `capability` and `reached-by` — lacks `name`/`description`, or holds a value YAML would misread — a block-scalar description parses to `\|` and the skill is never suggested. Strict, with no warn mode. The one frontmatter parser here; `cortex-capability.mjs` and `cortex-skill-graph.mjs` import it |
+| `cortex-skill-links.mjs --check` | a markdown link under `skills/` names a file that is not there, or a `#heading` its target does not have. Resolved from the linking file's directory. Links in a code fence or span are examples and are not followed; a run that followed no link at all fails too |
 | `cortex-skill-graph.mjs --check` | a ritual has no edges at all, in either direction, and declares no `metadata:` `reached-by:` |
 | `test/cortex-follows-its-own-rules.test.sh` | the `claude-setup/` findings Cortex reports on other repos find anything in this one. Fix the repo, not the checker |
 | `cortex-skill-usage.mjs --unused` | (reports, does not fail) which skills the session record shows nobody ever reached |

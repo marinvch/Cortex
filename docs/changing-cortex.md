@@ -71,6 +71,12 @@ before overturning one; the line here is the trigger, not the case.
   read one `SITES` list. The `## [x.y.z]` changelog entry is the one thing the tool will not write.
   [ADR 0013](adr/0013-the-version-has-one-home.md), and
   [ADR 0014](adr/0014-the-package-split-stays-rejected.md) before proposing a package split.
+- **Stamping a version on `master` is releasing it.** `.github/workflows/release.yml` tags the merge
+  commit and publishes that version's changelog section minutes after a merge that raises `VERSION`.
+  Nothing sits between the merge and the release, so stamp only what is ready to be public, and
+  never lower `VERSION`. What the workflow does is decided by `tools/cortex-release-plan.mjs` and
+  tested in `tools/test/release-plan.test.sh`; change the rule there, not in the workflow's shell.
+  [ADR 0022](adr/0022-stamping-a-version-on-master-releases-it.md) says how to undo a release.
 - **Every ritual declares a `capability:` floor — `mechanical` · `judgment` · `strong` — under
   its frontmatter's `metadata:` map.** `node tools/cortex-capability.mjs` prints the table from the
   frontmatter, so it cannot drift. The failure it prevents is not a crash: a weak model runs
@@ -94,6 +100,14 @@ before overturning one; the line here is the trigger, not the case.
   `CORTEX_PROFILE` — nothing about the root, the connector or the cwd may move it, and a test
   asserts that. [ADR 0015](adr/0015-a-profile-is-the-world-an-install-serves.md),
   [ADR 0008](adr/0008-three-audiences-one-seam.md).
+- **The root has two names, and one function per language orders them.** `CORTEX_ROOT` is the name;
+  `AI_OS_ROOT` is what an install made before #552 carries, and it stays read with no warning.
+  `rootFromEnv` (`core/paths.js`) and `cortex_root` (`tools/_cortex-lib.sh`) hold the order: the
+  new name wins, an empty value is unset, neither is fatal. Code that needs the root calls one of
+  them and never reads either variable itself. Docs and examples use `CORTEX_ROOT`. A test that
+  starts the server or the CLI sets or clears **both**, because a contributor's shell may carry
+  either. The amendment to [ADR 0008](adr/0008-three-audiences-one-seam.md) lists what was not
+  renamed and why.
 - **`lab` refusing nothing and publishing nothing is ONE decision, stored as one policy object.** A
   profile that refused nothing locally and still pushed would be a way to switch the firewall off
   and keep leaking. If you add a fourth profile, decide both halves together.
@@ -139,6 +153,12 @@ before overturning one; the line here is the trigger, not the case.
   refuses any memory write carrying a credential, and never sanitises silently.
   [ADR 0002](adr/0002-committed-repo-memory.md) — the gate is mandatory *because* the store is
   committed; the two cannot be reasoned about apart.
+
+- **A ritual a model may invoke has trigger prompts.** `evals/triggers/<ritual>.json` holds what a
+  person would type to reach it, and one prompt that belongs to another ritual. `node evals/run.mjs
+  --check` fails without the file, and when an edit to a `description` drops the words those prompts
+  use. It counts shared words and is not the router: [`evals/README.md`](../evals/README.md) says
+  what a failure means.
 
 - **A ritual must be reachable from another ritual, or say what reaches it.**
   `node tools/cortex-skill-graph.mjs --check` fails when one is isolated in both directions, and

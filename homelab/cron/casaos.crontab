@@ -36,3 +36,8 @@ HOMELAB_RUNTIME=/home/casaos/claude-monitor
 # Сутрешен брифинг → телефона на Marin (HA package morning_brief.yaml), 30.09.2026.
 # Минута 32 не се засича с нищо (qbit :31, raid :33, healthcheck :37).
 32 7 * * * bash /home/casaos/ai-os/homelab/monitor/morning-brief.sh >/dev/null 2>&1
+
+# Държи `main` в огледалото равен на работния клон (11.10.2026) — GitHub показва main, а той
+# стоеше замразен от 31.07. Само fast-forward, без force. Минута 44 е свободна (navigator :41,
+# root :43/:45); 06:44 е след ритуала и dream-cron, 18:44 хваща дневните commit-и.
+44 6,18 * * * bash /home/casaos/ai-os/homelab/scripts/offsite-sync-main.sh >/dev/null 2>&1

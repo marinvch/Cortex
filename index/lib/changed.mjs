@@ -1,0 +1,206 @@
+// What changed, and whether we could tell.
+//
+// `cortex-impact.mjs` and `cortex-review.mjs` each carried their own copy of this: staged first,
+// falling back to the worktree when nothing is staged; `<ref>...HEAD` falling back to a bare ref;
+// dedupe. Twenty lines, line for line the same — except that one of them had `maxBuffer` and the
+// other did not, so a fix landed in one copy and not the other.
+//
+// That divergence is a live bug rather than an untidiness. `execFileSync` throws when git's output
+// exceeds the 1 MB default, both copies turn a throw into `null`, and `null` becomes an empty change
+// set — so a wide `--since` on a long-lived repo made `/cortex-impact` print "nothing to analyse",
+// in the one command whose stated contract is that a confident total tells someone to stop looking.
+//
+// So the module owns three things, and the third is the point:
+//
+//   1. the git invocation, with one buffer size;
+//   2. the fallback chains, in one place;
+//   3. the difference between "git returned nothing" and "git could not answer".
+//
+// Those two are different facts and no caller could previously tell them apart. They are separate
+// fields in the return, not a repaired internal, because the honest report is different in each
+// case: an empty diff means the working tree is clean, and a failure means the change set is
+// unknown — and a floor computed from an unknown change set is not a floor.
+
+import { execFileSync } from "node:child_process";
+import { isAbsolute, relative } from "node:path";
+
+/**
+ * 64 MB. `git log -M --name-status` over the whole history of a long-lived repo runs to tens of
+ * megabytes, and the 1 MB default turns that into a throw — which used to read as "git recorded no
+ * renames". Big enough that the remaining failures are real git errors rather than plumbing.
+ */
+export const GIT_MAX_BUFFER = 64 * 1024 * 1024;
+
+/**
+ * A git runner bound to a root: `argv → { out }` or `{ error }`.
+ *
+ * Never throws, and never returns a bare null — the caller has to look at which field it got, so
+ * "no output" cannot be written in the same shape as "no answer". stderr is captured rather than
+ * discarded so the error can say *why*; `fatal: bad revision 'HEAD~99'` is a sentence the user can
+ * act on, and the previous `stdio: [..., "ignore"]` threw it away.
+ */
+export function gitReader(root) {
+  return (argv) => {
+    try {
+      return {
+        out: execFileSync("git", argv, {
+          cwd: root,
+          encoding: "utf8",
+          stdio: ["ignore", "pipe", "pipe"],
+          maxBuffer: GIT_MAX_BUFFER,
+        }),
+      };
+    } catch (e) {
+      const stderr = String(e.stderr ?? "").trim();
+      return { error: (stderr || String(e.message ?? "git failed")).split("\n")[0] };
+    }
+  };
+}
+
+/**
+ * The set of paths a caller asked about.
+ *
+ * `{ paths, staged, since }` are additive: explicit paths, plus the staged/worktree diff, plus the
+ * diff since a ref. Returns `{ files, failures }` where `failures` names the SOURCE that could not
+ * be resolved, not every attempt — a first probe that the fallback recovers from is not a failure,
+ * and reporting it would cry wolf on every ordinary run.
+ *
+ * `git` is injectable so this stays testable without building a repository for every branch. The
+ * real behaviour still earns a test against a real git fixture; a stub agrees with whatever the
+ * person who wrote it believed.
+ */
+export function changedFiles(root, { paths = [], staged = false, since = null, git = null } = {}) {
+  const run = git ?? gitReader(root);
+  const files = [...paths];
+  const failures = [];
+  const push = (out) => files.push(...out.split("\n").filter(Boolean));
+
+  if (staged) {
+    // Staged first, falling back to the worktree when nothing is staged: someone mid-edit asking
+    // "what does this touch" means their working tree, and an empty answer would read as
+    // "nothing depends on this".
+    const cached = run(["diff", "--cached", "--name-only"]);
+    if (!cached.error && cached.out.trim()) {
+      push(cached.out);
+    } else {
+      const worktree = run(["diff", "--name-only"]);
+      if (worktree.error) failures.push({ source: "--staged", error: cached.error ?? worktree.error });
+      else push(worktree.out);
+    }
+  }
+
+  if (since) {
+    // `a...b` is the merge-base diff and is what a reviewer means by "since"; a bare ref is the
+    // fallback for the cases where three dots has no merge base to work from.
+    const merge = run(["diff", "--name-only", `${since}...HEAD`]);
+    if (!merge.error) {
+      push(merge.out);
+    } else {
+      const direct = run(["diff", "--name-only", since]);
+      if (direct.error) failures.push({ source: `--since ${since}`, error: direct.error });
+      else push(direct.out);
+    }
+  }
+
+  return { files: [...new Set(files)], failures };
+}
+
+// `-U0`: only the changed lines, which is all a reader of added and removed lines needs. `-M`: a
+// renamed test file is a rename, and without it git prints a deletion.
+const DIFF = ["diff", "-U0", "-M", "--no-color", "--no-ext-diff"];
+
+/**
+ * The TEXT of the same change set `changedFiles` names, as one unified diff: `{ diff, failures }`.
+ *
+ * The same sources and the same fallback chains, so the lines read are the lines of the files
+ * listed. Named paths with no `--staged` or `--since` are compared with the last commit, which is
+ * what "review this file" means for a file someone is editing. A source git could not read is a
+ * failure and not an empty diff: "nothing lowered the bar" must not be said about a diff nobody saw.
+ */
+export function changedDiff(root, { paths = [], staged = false, since = null, git = null } = {}) {
+  const run = git ?? gitReader(root);
+  const parts = [];
+  const failures = [];
+
+  if (staged) {
+    const cached = run([...DIFF, "--cached"]);
+    if (!cached.error && cached.out.trim()) {
+      parts.push(cached.out);
+    } else {
+      const worktree = run(DIFF);
+      if (worktree.error) failures.push({ source: "--staged", error: cached.error ?? worktree.error });
+      else parts.push(worktree.out);
+    }
+  }
+
+  if (since) {
+    const merge = run([...DIFF, `${since}...HEAD`]);
+    if (!merge.error) {
+      parts.push(merge.out);
+    } else {
+      const direct = run([...DIFF, since]);
+      if (direct.error) failures.push({ source: `--since ${since}`, error: direct.error });
+      else parts.push(direct.out);
+    }
+  }
+
+  if (paths.length && !staged && !since) {
+    const named = run([...DIFF, "HEAD", "--", ...paths]);
+    if (named.error) failures.push({ source: "the named paths", error: named.error });
+    else parts.push(named.out);
+  }
+
+  return { diff: parts.filter(Boolean).join("\n"), failures };
+}
+
+/**
+ * What another branch changed since it diverged from HEAD — the other half of an overlap check
+ * (#408), for a second session working in its own worktree on its own branch.
+ *
+ * Three dots, and deliberately **no fallback**. `HEAD...ref` is the other side's work alone; a
+ * bare or two-dot diff is everything that differs between the tips, which includes every commit I
+ * made — so it would hand my own files back to me as theirs and report them as overlap. Where there
+ * is no merge base, the honest answer is that git could not say, and the failure carries git's
+ * reason. Committed work only: the other worktree's uncommitted edits are not in any ref, and the
+ * list-file form (`--against <file>`) is how those arrive.
+ */
+export function branchChanges(root, ref, { git = null } = {}) {
+  const run = git ?? gitReader(root);
+  const r = run(["diff", "--name-only", `HEAD...${ref}`]);
+  if (r.error) return { files: [], failures: [{ source: `--against-ref ${ref}`, error: r.error }] };
+  return { files: [...new Set(r.out.split("\n").filter(Boolean))], failures: [] };
+}
+
+/**
+ * One repo-relative, forward-slash form for a changed path, whoever wrote it.
+ *
+ * git prints `src/a.js`; a Windows shell or a hand-written list says `src\a.js` or `.\src\a.js`; a
+ * list lifted out of another session often carries absolute paths. Compared literally, those are
+ * four different files and an overlap check between them reports none — so every caller that
+ * compares change sets goes through this one function. An absolute path outside `root` has no
+ * repo-relative form and is returned as given (slashes normalised), so it surfaces as "not in the
+ * index" and is named there rather than being rewritten into something it is not.
+ *
+ * Case is kept: git tracks paths case-sensitively even on a case-insensitive filesystem.
+ */
+export function normalizeChangedPath(p, root = null) {
+  let s = String(p);
+  if (root && isAbsolute(s)) {
+    const rel = relative(root, s);
+    if (rel && !rel.startsWith("..") && !isAbsolute(rel)) s = rel;
+  }
+  s = s.split("\\").join("/");
+  while (s.startsWith("./")) s = s.slice(2);
+  return s;
+}
+
+/**
+ * The one line a CLI prints when a source could not be resolved.
+ *
+ * Shared because the sentence is the fix. An empty list after a failure must not be reported with
+ * the same words as an empty list after a clean tree, and two commands describing one fault two
+ * ways is how a user learns to distrust both.
+ */
+export function failureLines(failures) {
+  return failures.map((f) => `git could not resolve ${f.source}: ${f.error}`);
+}

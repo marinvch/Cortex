@@ -1,0 +1,146 @@
+# Domain glossary
+
+The words Cortex uses about itself. Several of these are ordinary English elsewhere and mean
+something narrow here — that narrowness is the point.
+
+## Index
+
+The **deterministic** structural map of a repository: files, languages, resolved imports, layers,
+test flags, git hot spots. Built by `index/` with no LLM and no network, so the same tree always
+produces the same output. Lives at `.cortex/index/index.json` and is the source of truth for
+structure.
+
+_Avoid_: "graph" (suggests the semantic knowledge graph that `/understand` builds, which this is
+not), "scan" (that is the act, not the artifact).
+
+## Enrichment
+
+The **optional** prose layer on top of the index — summaries, roles, tags — produced by a model.
+Lives beside the index at `enriched.json` and is strictly additive: it never edits `index.json`,
+and its absence degrades Cortex to deterministic behaviour rather than breaking it.
+
+_Avoid_: "analysis" (too broad — indexing is analysis too).
+
+## Findings
+
+The single ranked markdown report at `.cortex/findings/<date>.md`. **Proposals only.** The module
+that produces findings has no authority to modify a repository.
+
+_Avoid_: "issues" (implies a tracker), "problems" (some findings are opportunities), "audit"
+(that is `/cortex-audit`, a different vault ritual).
+
+## Memory
+
+`<repo>/.cortex/memory/` — **committed**, append-only, one file per author per day:
+`<date>/<author>.md`. What a team and its agents know about the codebase, travelling with the code,
+synced by git and nothing else.
+
+An **author** is a slug (`a-z`, `0-9`, `-`) of `CORTEX_AUTHOR`, or of git `user.name` when that is
+not set. Never an email address. A **day file**, `<date>.md`, holds every author's entries for a
+day and names none of them. It is what Cortex wrote before 2.41.48 and what it still writes when
+there is no usable name. Both layouts are read, a day file is never moved, and one date can hold
+both. [ADR 0002](docs/adr/0002-committed-repo-memory.md), amended 2026-10-09.
+
+_Avoid_: "the vault" (that is the personal second brain, now a separate repo), "cache" (memory is
+authored, not derived, and is never regenerated).
+
+## The gate
+
+`core/scrub.js`. The check every write makes before content is committed, pushed, or otherwise
+leaves this machine. It **refuses** rather than sanitises, because silently rewriting someone's note
+is a worse failure than declining it with a reason.
+
+Two callers apply it, and the pair is the guarantee: `core/memory.js` covers every caller of
+`append()`, and `mcp/server.js` covers every tool whose declaration says it publishes. This entry
+used to read "anything entering memory", which is how the hole stayed invisible — `capture` pushed a
+note to a shared remote without ever entering memory, so the sentence stayed true while the
+guarantee it implied was not. A definition wider than its callers is a claim, not a gate.
+
+_Avoid_: "filter", "sanitiser" — both imply the content is modified and let through.
+
+## Brief
+
+A scoped `AGENTS.md` inside a directory, holding what the root cannot: that area's invariants and
+gotchas. Reached through the routing table, read only when work happens there.
+
+_Avoid_: "docs" (a brief is instructions to an agent, not documentation for a human), "context
+file" (ambiguous — `CONTEXT.md` is a different thing).
+
+## Routing table
+
+The table in the root `AGENTS.md` mapping *where you are working* to *which brief to read*. It is
+prose an agent follows — there is no resolver, no hook, no engine.
+
+## Ritual
+
+A `skills/<name>/SKILL.md`. The markdown **is** the implementation; there is no engine executing
+it. Exposed as a `/slash` command, and equally usable by naming it to any AI tool.
+
+_Avoid_: "script" (rituals are prose; `tools/*.sh` are scripts), "command" (that is how it is
+invoked, not what it is).
+
+## Repo mode / vault mode
+
+Which world the MCP server is serving, decided by the root it is given. A `.cortex/` directory
+means **repo mode** (`recall`, `remember`, `recall_memory`); anything else means **vault mode**
+(the personal-brain tools). Detected, never configured.
+
+## Project file
+
+`projects/<slug>.md` at the top of a team-brain: flat frontmatter naming one project's repo, its
+outside links and the projects it relates to, then free prose. **Its links are shown and never
+fetched.** Written by `/team-add`, parsed and validated by `core/project-file.js`, and refused on a
+`home` profile when a link is employer-shaped.
+
+The same filename exists in a personal vault and is a different thing: a **project stub**, written
+by `/scan-projects`, which carries a path on one machine. A stub is never part of a workspace. The
+folder `projects/<slug>/` beside a project file is that project's captured notes, not the file.
+
+_Avoid_: "project stub" for this (that is the vault's), "manifest" or "registry entry" (there is no
+registry, only the files), "connector" (that is `.cortex/connector.json` in the product repo, which
+names the project and holds no link).
+
+## Workspace
+
+The set of project files in one team-brain. **Not a store, a database or a directory**: adding a
+project is adding a file, and removing one is deleting it.
+[ADR 0024](docs/adr/0024-a-workspace-is-project-files.md).
+
+The word had an earlier, narrower use that still shows in a flag. The route map called a directory
+of repo checkouts a workspace, and `cortex-routes.mjs --workspace` takes such a directory. That
+directory is **the checkouts**: how one machine reaches the workspace's projects, different for
+every developer. Where there is no team-brain, the checkouts stand in for the workspace. A single
+repo with no team-brain is a workspace of one and is rendered as a repo.
+
+The project file is built: `ai-os team add` writes it, `list_projects` lists it and
+`ai-os project remove` deletes it (roadmap step 3.1). The page that shows a workspace is ahead of
+the code: steps 3.2 and 3.3 build to this entry, and it is the definition they are held to.
+
+_Avoid_: "workspace" for a JS monorepo's packages (say "workspace package", as
+`index/lib/resolvers.mjs` does) or for Claude Code's folder trust; "portfolio", "registry".
+
+## Layer
+
+Two unrelated meanings — keep them apart:
+1. **Index layer** — a group of files sharing a top-level directory, inferred from structure.
+2. **Code layer** — `core/` ← `index/` + `mcp/`, the dependency rule enforced by
+   `core/test/architecture.test.js`.
+
+Say "index layer" or "code layer" when it is not obvious which.
+
+---
+
+## Related
+
+- [[codebase-design]] — the vocabulary for how code is *shaped*: module, interface, depth, seam,
+  adapter. This file names the domain; that one names the structure.
+- [[vault-architecture]] — the four layers the knowledge half is built from.
+- [[operating-principles]] — Notice → Decide → Build, which decides what gets built at all.
+
+Until 2026-08-24 this file had no wikilink in or out, so it was an island in `cortex.html` — the
+glossary every other document leans on, reachable only by someone who already knew it was there.
+
+## Notes
+
+- Terms only. Decisions go in `docs/adr/`.
+- When the code and this file disagree, one of them is a bug. Say which.

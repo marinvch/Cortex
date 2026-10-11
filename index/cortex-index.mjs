@@ -1,0 +1,77 @@
+#!/usr/bin/env node
+// Build the deterministic index for a repository.
+//
+//   node index/cortex-index.mjs [repoRoot] [--out <path>] [--json]
+//
+// Writes <repoRoot>/.cortex/index/index.json unless --out says otherwise. No LLM, no network:
+// the same tree always produces the same file, so this is safe to run in CI and on every install.
+
+import { writeFileSync } from "node:fs";
+import { isAbsolute, resolve } from "node:path";
+import { buildIndex } from "./lib/build.mjs";
+import { nextLine } from "./lib/next.mjs";
+import { ensureGeneratedFileDir } from "./lib/generated.mjs";
+import { defaultIndexPath, generatedNotice, openTarget } from "./lib/open.mjs";
+
+// This command WRITES the index, so it never reads one — `index: "none"`. Everything else about
+// opening a target (the flag allowlist, the root check, the default path) is lib/open.mjs's.
+const { root, args } = openTarget(process.argv.slice(2), {
+  usage: "usage: node index/cortex-index.mjs [root] [--out FILE] [--json]",
+  flags: { "--out": "value", "--json": "boolean" },
+  root: "positional",
+  index: "none",
+});
+
+const out = args.out ? (isAbsolute(args.out) ? args.out : resolve(args.out)) : defaultIndexPath(root);
+
+const started = Date.now();
+const index = buildIndex(root);
+
+const gen = ensureGeneratedFileDir(root, out);
+writeFileSync(out, JSON.stringify(index, null, 2));
+
+if (args.json) {
+  process.stdout.write(`${JSON.stringify(index.stats, null, 2)}\n`);
+} else {
+  const s = index.stats;
+  const top = Object.entries(s.languages)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 6)
+    .map(([k, v]) => `${k} ${v}`)
+    .join(", ");
+  // `bin/` and `obj/` are skipped on the strength of their name alone, and the name is sometimes
+  // wrong — bin/ holds the whole program in an ops repo. Printing the count is what stops the
+  // reader from taking an incomplete index for a complete one; without it the guess is invisible.
+  // `vendor/` is left out for another reason and is overruled another way (lib/walk.mjs), so it
+  // gets its own line: telling its reader that tracking a file indexes it would be false.
+  const rows = (keep) =>
+    s.skipped
+      .filter((k) => keep(k.dir === "vendor"))
+      .map((k) => `${k.files} file${k.files === 1 ? "" : "s"} under ${k.dir}/`)
+      .join(", ");
+  const skipped = rows((vendor) => !vendor);
+  const vendor = rows((vendor) => vendor);
+  process.stdout.write(
+    `Indexed ${s.files} files (${s.lines.toLocaleString()} lines), ${s.edges} imports, ${s.tests} tests\n` +
+      (skipped ? `Skipped by name: ${skipped} — git-tracked files there are indexed as source\n` : "") +
+      (vendor ? `Vendored by default: ${vendor} — \`vendor/** -linguist-vendored\` in .gitattributes indexes it as your own\n` : "") +
+      `Languages: ${top}\n` +
+      `Areas: ${index.areas.length}\n` +
+      // Areas are directories; layers come from the import graph. Both are printed because a reader
+      // shown only one will assume it is the other — which is exactly what the old field name did.
+      `Layers: ${index.layers.length} (depth 0 = foundation)` +
+      (index.cycles.length ? `, ${index.cycles.length} files in import cycles` : "") +
+      `\n` +
+      // Only when there is something to join: a repo with no calls and no handlers gains a line of
+      // zeros that says nothing.
+      (index.routes.calls.length || index.routes.handlers.length || index.routes.gateways.length
+        ? `Routes: ${index.routes.calls.length} calls, ${index.routes.gateways.length} gateway routes, ` +
+          `${index.routes.handlers.length} handlers — resolve them with node index/cortex-routes.mjs\n`
+        : "") +
+      `Wrote ${out} in ${Date.now() - started}ms\n` +
+      generatedNotice(gen) +
+      // An index answers nothing a user actually asked. Without this line the sequence is
+      // invisible and they are left holding a menu of eleven commands sorted by nothing.
+      `\n${nextLine(root, index)}\n`,
+  );
+}

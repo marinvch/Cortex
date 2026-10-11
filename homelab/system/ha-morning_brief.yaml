@@ -1,0 +1,20 @@
+# Сутрешен брифинг от Pi-то (30.09.2026). Пуска се от
+# ~/ai-os/homelab/monitor/morning-brief.sh (cron 07:32), който публикува в homeserver/brief.
+# Нарочно само към телефона на Marin и със собствено заглавие: каналът на алармите
+# (homeserver/alerts/last) отива на notify.family като „авто-поправка“, а това не е проблем.
+automation:
+  - id: morning_brief_to_phone
+    alias: "☀️ Сутрешен брифинг → телефона на Marin"
+    description: "Обобщение на Pi-то всяка сутрин от homeserver/brief."
+    triggers:
+      - trigger: mqtt
+        topic: homeserver/brief
+    conditions:
+      - condition: template
+        value_template: "{{ trigger.payload | length > 0 }}"
+    actions:
+      - action: notify.mobile_app_marin_phone
+        data:
+          title: "☀️ Pi — сутрешен брифинг"
+          message: "{{ trigger.payload }}"
+    mode: single

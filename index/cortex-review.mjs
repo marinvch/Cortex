@@ -1,0 +1,281 @@
+#!/usr/bin/env node
+// cortex-review.mjs — which of this repo's own documents govern a change, and which the change
+// just made wrong.
+//
+//   node index/cortex-review.mjs --staged
+//   node index/cortex-review.mjs --since HEAD~3
+//   node index/cortex-review.mjs src/lib/db.ts --json
+//   node index/cortex-review.mjs --citations
+//   node index/cortex-review.mjs --citations --since HEAD~20
+//
+// With a change set it also cites the lines where the change may have lowered the bar it is judged
+// against: a suppression added, a test skipped or removed, an assertion stripped, a threshold edited
+// down (lib/lowered-bar.mjs). Cited, never judged, and the exit code does not move.
+//
+// Read-only in the strongest sense: it writes nothing, not even under .cortex/.
+//
+// It finds and cites. It never judges — deciding whether a change actually violates a documented
+// rule needs a model, and that is `/cortex-review`'s job rather than this file's.
+
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { reviewContext, citationDrift } from "./lib/review.mjs";
+import { changedDiff, changedFiles, failureLines, gitReader } from "./lib/changed.mjs";
+import { loweredBar } from "./lib/lowered-bar.mjs";
+import { openTarget } from "./lib/open.mjs";
+
+// Bare arguments are FILE PATHS, so the root comes from `--root`. The index is required: this
+// command reads the context layer back against the graph, and there is no honest half-answer.
+const { root, args, paths, index } = openTarget(process.argv.slice(2), {
+  usage:
+    "usage: node index/cortex-review.mjs [paths...] [--staged] [--since REF] " +
+    "[--citations] [--fix] [--root DIR] [--index FILE] [--json]",
+  flags: {
+    "--staged": "boolean",
+    "--citations": "boolean",
+    "--fix": "boolean",
+    "--json": "boolean",
+    "--since": "value",
+    "--index": "value",
+    "--root": "value",
+  },
+  root: "flag",
+  index: "require",
+  // --json is walked by a ritual and --fix is a patch someone pipes into `git apply`. Prose on
+  // either stream would be a parse error, not a warning.
+  freshness: (a) => !a.json && !a.fix,
+});
+
+// The rename log below and the change set share one runner, so they share one buffer size. The
+// maxBuffer fix lived here and not in cortex-impact.mjs for exactly as long as there were two
+// copies of this code — see lib/changed.mjs.
+const run = gitReader(root);
+const git = (a) => run(a).out ?? null;
+
+const { files: changed, failures } = changedFiles(root, {
+  paths,
+  staged: args.staged,
+  since: args.since,
+  git: run,
+});
+
+for (const line of failureLines(failures)) console.error(line);
+
+if (!changed.length && !args.citations) {
+  console.error(
+    failures.length
+      // Deliberately not "there is nothing to review": that is the sentence for a clean branch, and
+      // a reader scanning output must not have to parse a clause to tell the two apart.
+      ? "The change set could not be read, so nothing was reviewed. This is git failing, not a branch with no changes."
+      : "nothing to review. Pass file paths, or --staged, or --since <ref>.",
+  );
+  process.exit(2);
+}
+
+const readText = (p) => {
+  try {
+    return readFileSync(join(root, p), "utf8");
+  } catch {
+    return null;
+  }
+};
+if (args.citations) {
+  // Where a deleted path went, from git's own rename record. Deterministic: history is append-only.
+  //
+  // Read once, without a pathspec. Limiting `git log` by the OLD path returns nothing — history
+  // simplification prunes the commit before --diff-filter sees it, and --follow only works forwards
+  // from a path that still exists. Neither is available here: the whole premise is that the cited
+  // path is gone. So take every rename git recorded and look the citation up.
+  let renames = null;
+  const renameMap = () => {
+    if (renames) return renames;
+    renames = new Map();
+    const out = git(["log", "-M", "--diff-filter=R", "--name-status", "--format="]) ?? "";
+    // Newest first, so the first record for a source is its latest destination.
+    for (const line of out.split("\n")) {
+      const m = line.match(/^R\d*\t(.+)\t(.+)$/);
+      if (m && !renames.has(m[1])) renames.set(m[1], m[2]);
+    }
+    return renames;
+  };
+  const findRename = (cited) => {
+    // A file moved twice (a → b → c) leaves two records. Follow the chain, or the answer is a
+    // path that is also gone — which proves nothing and correctly stays `suspected`.
+    const map = renameMap();
+    const seen = new Set();
+    let cur = cited;
+    while (map.has(cur) && !seen.has(cur)) {
+      seen.add(cur);
+      cur = map.get(cur);
+    }
+    return cur === cited ? null : cur;
+  };
+  const c = citationDrift(index, { readText, findRename });
+
+  // --since narrows to citations this range could have broken: only docs or paths it touched. This
+  // was a THIRD copy of the same fallback chain, in the same file as one of the other two.
+  if (args.since) {
+    const touched = new Set(changedFiles(root, { since: args.since, git: run }).files);
+    c.findings = c.findings.filter((f) => touched.has(f.doc) || touched.has(f.cited) || touched.has(f.suggestion));
+    c.counts = { provable: 0, suspected: 0, historical: 0 };
+    for (const f of c.findings) c.counts[f.class]++;
+  }
+
+  if (args.fix) {
+    // A patch, not a write. index/ may not modify a target repo outside .cortex/, and this file
+    // promises in its header that it writes nothing at all — so the heal is proposed in the one
+    // form a human can read, reject, and apply in a single command.
+    const provable = c.findings.filter((f) => f.class === "provable");
+    if (!provable.length) {
+      console.log(`\nNothing to fix — no citation has a destination git can prove.`);
+      process.exit(0);
+    }
+    const byDoc = new Map();
+    for (const f of provable) {
+      if (!byDoc.has(f.doc)) byDoc.set(f.doc, []);
+      byDoc.get(f.doc).push(f);
+    }
+    let patch = "";
+    for (const [doc, group] of [...byDoc].sort((a, b) => a[0].localeCompare(b[0]))) {
+      const lines = (readText(doc) ?? "").split("\n");
+      patch += `--- a/${doc}\n+++ b/${doc}\n`;
+      for (const f of group.sort((a, b) => a.line - b.line)) {
+        const old = lines[f.line - 1];
+        // Replace only the cited token, never the surrounding prose.
+        const next = old.split(f.cited).join(f.suggestion);
+        patch += `@@ -${f.line},1 +${f.line},1 @@\n-${old}\n+${next}\n`;
+      }
+    }
+    process.stdout.write(patch);
+    process.exit(0);
+  }
+
+  if (args.json) {
+    console.log(JSON.stringify(c, null, 2));
+    process.exit(c.counts.provable ? 1 : 0);
+  }
+  if (!c.hasContextLayer) {
+    console.log(`\nThis repo has no context layer — no AGENTS.md, CONTEXT.md or ADRs.`);
+    console.log(`There is nothing whose citations could be checked. Run /cortex-install to add one.`);
+    process.exit(0);
+  }
+  if (!c.findings.length) {
+    console.log(`\nNo unresolved citations. Every path these documents name still exists.`);
+    console.log(`That is not proof they are RIGHT — a claim made in prose, naming no path, is`);
+    console.log(`invisible here. This checks pointers, not sentences.`);
+    process.exit(0);
+  }
+  for (const cls of ["provable", "suspected", "historical"]) {
+    const group = c.findings.filter((f) => f.class === cls);
+    if (!group.length) continue;
+    console.log(`\n${cls} (${group.length}):\n`);
+    for (const f of group) {
+      console.log(`  ${f.doc}:${f.line}  cites ${f.cited}`);
+      console.log(`      ${f.text}`);
+      if (f.suggestion) console.log(`      git says it moved to: ${f.suggestion}`);
+    }
+  }
+  console.log(`\nOnly "provable" fails this check — git recorded where those files went.`);
+  console.log(`"suspected" needs a human; "historical" is an ADR or a stated absence and is correct.`);
+  process.exit(c.counts.provable ? 1 : 0);
+}
+
+const r = reviewContext(index, changed, { readText });
+
+// The text of the same change set. Read after the paths, from the same sources, so a failure here is
+// reported in the same sentence.
+const bar = changedDiff(root, { paths, staged: args.staged, since: args.since, git: run });
+r.loweredBar = { read: bar.failures.length === 0, citations: loweredBar(bar.diff) };
+
+const BAR_TITLES = {
+  suppression: "a check switched off",
+  "skipped-test": "a test skipped",
+  "deleted-test": "a test removed",
+  "stripped-assertion": "assertions removed",
+  threshold: "a threshold lowered or removed",
+};
+const BAR_SHOWN = 8;
+
+function printLoweredBar() {
+  const { read, citations } = r.loweredBar;
+  if (!read) {
+    for (const line of failureLines(bar.failures)) console.error(line);
+    console.log(`\nThe diff could not be read, so nothing was looked for among its lines. This is git`);
+    console.log(`failing, not a change that lowered no bar.`);
+    return;
+  }
+  if (!citations.length) {
+    console.log(`\nNo line of this change switches a check off, skips or removes a test, or lowers a threshold.`);
+    console.log(`That is not proof the bar held — a test weakened by changing what it asserts is invisible here.`);
+    return;
+  }
+  console.log(`\nLines where this change may have lowered the bar it is judged against (${citations.length}) — read these:`);
+  for (const [kind, title] of Object.entries(BAR_TITLES)) {
+    const group = citations.filter((c) => c.kind === kind);
+    if (!group.length) continue;
+    console.log(`\n  ${title} (${group.length}):`);
+    for (const c of group.slice(0, BAR_SHOWN)) {
+      console.log(`      ${c.path}${c.line == null ? "" : `:${c.line}`}${c.side === "removed" && c.line != null ? " (removed)" : ""}  ${c.text}`);
+      console.log(`          ${c.note}`);
+    }
+    if (group.length > BAR_SHOWN) {
+      const rest = group.slice(BAR_SHOWN);
+      console.log(`      ... and ${rest.length} more in ${new Set(rest.map((c) => c.path)).size} file(s) — --json lists every one`);
+    }
+  }
+  console.log(`\nA citation is not a defect. A skip can be right and a suppression can be the honest fix.`);
+  console.log(`It is the line a review of the logic does not look at, so it is the one to ask about.`);
+}
+
+if (args.json) {
+  console.log(JSON.stringify(r, null, 2));
+  process.exit(0);
+}
+
+if (!r.hasContextLayer) {
+  // The honest answer, and an actionable one: there is nothing to review against yet.
+  console.log(`\nThis repo has no context layer — no AGENTS.md, CONTEXT.md or ADRs.`);
+  console.log(`There is nothing to review the change against. Run /cortex-install to add one.`);
+  // The lines below are read from the diff and need no context layer.
+  printLoweredBar();
+  process.exit(0);
+}
+
+console.log(`\nChanged (${r.changed.length}):`);
+for (const c of r.changed.slice(0, 12)) console.log(`  ${c}`);
+if (r.changed.length > 12) console.log(`  ... and ${r.changed.length - 12} more`);
+
+if (r.unknown.length) {
+  console.log(`\nNot in the index (${r.unknown.length}) — new, ignored, or a typo:`);
+  for (const u of r.unknown) console.log(`  ${u}`);
+}
+
+console.log(`\nDocuments governing this change, nearest scope first:\n`);
+for (const b of r.briefs) {
+  console.log(`  ${b.path}`);
+  console.log(`      scope: ${b.scope} · covers ${b.covers.length} changed file${b.covers.length === 1 ? "" : "s"}`);
+}
+if (!r.briefs.length) console.log(`  (none — no AGENTS.md sits at or above these files)`);
+
+if (r.glossary.length) {
+  console.log(`\nGlossary terms this change is working in:`);
+  console.log(`  ${r.glossary.join(" · ")}`);
+}
+
+if (r.stale.length) {
+  console.log(`\nDocuments that NAME something this change touched — re-read these:\n`);
+  for (const s of r.stale) {
+    console.log(`  ${s.path}  (${s.total} mention${s.total === 1 ? "" : "s"})`);
+    for (const m of s.mentions.slice(0, 4)) console.log(`      :${m.line}  ${m.text}`);
+    if (s.total > s.mentions.slice(0, 4).length) console.log(`      ...`);
+  }
+  console.log(`\nA mention is not a defect — it is where one would hide. This repo has shipped`);
+  console.log(`"Coverage uses two signals" while it used three, and a pointer to mcp/lib/scrub.js`);
+  console.log(`months after scrub moved to core/. Neither broke a test; both misled the next reader.`);
+} else {
+  console.log(`\nNo context document names any of these files.`);
+  console.log(`That is not proof the docs are still right — only that none of them says the file's`);
+  console.log(`name. A rule described in prose, without naming a path, is invisible here.`);
+}
+
+printLoweredBar();

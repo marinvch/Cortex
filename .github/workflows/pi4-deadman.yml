@@ -1,0 +1,246 @@
+name: pi4 dead-man's switch
+
+# The Pi pushes refs/heartbeat/pi4 every 15 minutes (claude-monitor/heartbeat.sh).
+# This job watches how OLD that ref is. If the Pi wedges, loses its link, or never
+# comes back from a reboot, the pushes stop and this job raises the alarm — and it
+# can, because it runs somewhere else entirely.
+#
+# The point: every other alert path on that machine is in-band (MQTT via
+# `docker exec mosquitto` into Home Assistant), so it cannot report a total
+# lockup. Neither can Home Assistant power-cycle the Pi — HA *runs on* the Pi.
+#
+# 2026-07-31 — three changes after the 19-hour undetected freeze of 30/31 July:
+#   * every 30 min instead of hourly, threshold 90 -> 45 min. Worst-case
+#     detection drops from ~150 min to ~75 min.
+#   * the alarm opens a GitHub ISSUE assigned to the owner. A failed scheduled
+#     run only sends an email, and GitHub sends that email only on the FIRST
+#     failure of a run of failures — exactly wrong for an outage lasting hours.
+#     An issue pushes through GitHub Mobile and stays visible until closed.
+#   * recovery closes the issue and records the return. Those two comments are
+#     the outage timeline; the Pi's own journal cannot be trusted for it,
+#     because its clock stops during these freezes.
+#
+# Cost: 2 runs/hour ~= 1490 billed minutes/month, inside the 2000 free
+# private-repo minutes but no longer roomy. Check the billing page before
+# raising the frequency again.
+#
+# MEASURED the same evening, and it corrects the ~75 min figure above: GitHub
+# delivered 3 of 9 scheduled slots. The run numbers show it exactly — run 49 at
+# 16:50, run 53 at 20:47, so 4 runs in 4 hours and one of those was a manual
+# dispatch. The ':13' slots almost never fire; ':43' does. Actual worst-case
+# detection is therefore nearer ~105 min, not ~75.
+#
+# Do NOT compensate by raising the frequency: 4/hour is ~2980 minutes against a
+# 2000-minute allowance. And do not read missing reports as Actions being
+# disabled or the allowance being spent — workflow_dispatch fires instantly even
+# after three consecutive slots are skipped. Scheduled runs on free private repos
+# are best-effort, and this is what best-effort actually looks like.
+
+on:
+  schedule:
+    # Offset from :00 to dodge GitHub's scheduling surge (a surge can delay a
+    # run by many minutes, which would otherwise eat into the 45-min threshold).
+    - cron: '13,43 * * * *'
+  workflow_dispatch:
+
+permissions:
+  # write: the last step pushes its own result to refs/deadman/last-check.
+  contents: write
+  issues: write
+
+env:
+  # 45 min = three consecutive missed pushes. One missed push is a blip, not an
+  # incident; three in a row has never happened on this machine while healthy.
+  MAX_AGE_SECONDS: '2700'
+  # Changing this string orphans any alarm issue already open under the old one:
+  # the search below would stop matching it, so it would never be closed and a
+  # later outage would open a second issue beside it. Close the old one by hand
+  # before editing this line.
+  ALARM_TITLE: "pi4 не се обажда — dead-man switch"
+
+jobs:
+  check-heartbeat:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fetch the heartbeat ref
+        run: |
+          git init -q .
+          git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
+          if ! git fetch -q --depth=1 origin '+refs/heartbeat/pi4:refs/heartbeat/pi4'; then
+            echo "::error::No heartbeat ref exists at all. Either the Pi has never"
+            echo "::error::run heartbeat.sh, or the ref was deleted."
+            exit 1
+          fi
+
+      - name: Check freshness
+        id: check
+        run: |
+          ts=$(git log -1 --format=%ct refs/heartbeat/pi4)
+          msg=$(git log -1 --format=%s refs/heartbeat/pi4)
+          now=$(date +%s)
+          age=$(( now - ts ))
+          mins=$(( age / 60 ))
+
+          echo "Last heartbeat: $msg"
+          echo "Age: ${mins} minutes"
+
+          {
+            echo "last_seen_utc=$(date -u -d "@$ts" '+%F %T UTC')"
+            echo "msg=$msg"
+            echo "mins=$mins"
+            if [ "$age" -gt "${MAX_AGE_SECONDS}" ]; then echo "stale=true"; else echo "stale=false"; fi
+          } >> "$GITHUB_OUTPUT"
+
+          {
+            echo "### pi4 heartbeat"
+            echo ""
+            echo '```'
+            echo "$msg"
+            echo '```'
+            echo ""
+            echo "Age: **${mins} minutes**"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Find an already-open alarm issue, so a multi-hour outage produces ONE
+      # issue with comments rather than a new issue every 30 minutes.
+      - name: Look for an open alarm issue
+        id: existing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          num=$(gh issue list --repo "${{ github.repository }}" --state open \
+                  --search "\"${ALARM_TITLE}\" in:title" \
+                  --json number,title \
+                  --jq "[.[] | select(.title == \"${ALARM_TITLE}\")] | first | .number // empty")
+          echo "number=${num}" >> "$GITHUB_OUTPUT"
+          echo "open alarm issue: ${num:-none}"
+
+      - name: Raise the alarm
+        id: alarm
+        if: steps.check.outputs.stale == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MINS: ${{ steps.check.outputs.mins }}
+          LAST_MSG: ${{ steps.check.outputs.msg }}
+          LAST_UTC: ${{ steps.check.outputs.last_seen_utc }}
+          EXISTING: ${{ steps.existing.outputs.number }}
+          REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          if [ -n "$EXISTING" ]; then
+            gh issue comment "$EXISTING" --repo "$REPO" \
+              --body "Все още мълчи — ${MINS} минути без heartbeat."
+            echo "commented on #$EXISTING"
+          else
+            # printf, not a heredoc: a heredoc body would have to start at
+            # column 0, which would terminate this YAML block scalar. The format
+            # string is single-quoted so backticks stay literal.
+            printf '%s\n' \
+              "**pi4 не се е обаждало от ${MINS} минути.**" \
+              '' \
+              "Последен heartbeat: \`${LAST_UTC}\`" \
+              '' \
+              '```' \
+              "${LAST_MSG}" \
+              '```' \
+              '' \
+              'Това е записът точно преди машината да замлъкне — `up=`, `load=` и' \
+              '`temp=` в него са последното известно състояние.' \
+              '' \
+              'Часовникът на самото Pi спира при тези забивания, така че времето' \
+              'по-горе е единственият надежден маркер за началото на дупката.' \
+              '' \
+              '**Какво да проверя:**' \
+              '' \
+              '1. SSH / Tailscale — отговаря ли изобщо.' \
+              '2. Ако не отговаря: издърпай тока за 10 секунди и го върни.' \
+              '3. След като се вдигне: `journalctl --list-boots` — но НЕ вярвай на' \
+              '   продължителностите там, кръстосвай с `/proc/uptime` и PID-ове.' \
+              '' \
+              '_Този issue се затваря автоматично, когато heartbeat-ът се върне._' \
+              > /tmp/alarm.md
+
+            gh issue create --repo "$REPO" \
+              --title "$ALARM_TITLE" \
+              --body-file /tmp/alarm.md \
+              --assignee "$OWNER"
+            echo "opened a new alarm issue"
+          fi
+
+          {
+            echo ""
+            echo "> **ALARM** — no heartbeat for ${MINS} minutes."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Recovery — close the alarm and record the return
+        id: recovery
+        if: steps.check.outputs.stale == 'false' && steps.existing.outputs.number != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXISTING: ${{ steps.existing.outputs.number }}
+          LAST_MSG: ${{ steps.check.outputs.msg }}
+          REPO: ${{ github.repository }}
+        run: |
+          printf '%s\n' \
+            '✅ pi4 се обади отново. Първи heartbeat след дупката:' \
+            '' \
+            '```' \
+            "${LAST_MSG}" \
+            '```' \
+            '' \
+            'Дупката е между последния коментар по-горе и този запис. `up=` показва' \
+            'дали машината е рестартирала, или се е „размразила" със същия боут.' \
+            > /tmp/recovery.md
+
+          gh issue close "$EXISTING" --repo "$REPO" --comment "$(cat /tmp/recovery.md)"
+          echo "closed #$EXISTING"
+
+      # Report the check's own result back into the repo as a ref.
+      #
+      # Why: the Pi authenticates to GitHub with an SSH key and has no API token
+      # and no `gh` installed, so nothing on that machine — or anyone debugging
+      # from it — can see whether this workflow ran, or ran green. A watchdog
+      # nobody can inspect is just a hope. A ref can be read with the SSH key
+      # that is already there:
+      #
+      #   git ls-remote offsite refs/deadman/last-check
+      #   git fetch offsite '+refs/deadman/last-check:refs/deadman/last-check'
+      #   git log -1 --format=%s refs/deadman/last-check
+      #
+      # `if: always()` — this must record failures too, since those are the runs
+      # worth inspecting. Empty tree, force-pushed: the ref never grows history.
+      - name: Report this run back into the repo
+        if: always()
+        env:
+          MINS: ${{ steps.check.outputs.mins }}
+          STALE: ${{ steps.check.outputs.stale }}
+          # issues=failure means the repo has Issues disabled or the token lacks
+          # the scope — the alarm path would be broken while the check itself
+          # looks fine. That distinction is invisible without recording it here.
+          ISSUES_STEP: ${{ steps.existing.outcome }}
+          # 'skipped' when healthy. success/failure is the only way to learn
+          # whether issue CREATION works without being able to read the issues.
+          ALARM_STEP: ${{ steps.alarm.outcome }}
+          # The close is the one step whose result was invisible from the Pi. A
+          # recovery that silently fails leaves a stale alarm issue open, and the
+          # next real outage then only adds a comment to it — no new notification,
+          # no alarm. 'skipped' is the healthy steady state (nothing to close).
+          RECOVERY_STEP: ${{ steps.recovery.outcome }}
+        run: |
+          git config user.name  "pi4-deadman[bot]"
+          git config user.email "pi4-deadman@users.noreply.github.com"
+          msg="deadman check $(date -u '+%F %T UTC') stale=${STALE:-unknown} heartbeat_age_min=${MINS:-unknown} issues=${ISSUES_STEP:-unknown} alarm=${ALARM_STEP:-skipped} recovery=${RECOVERY_STEP:-skipped} run=${{ github.run_number }}"
+          tree=$(git hash-object -t tree /dev/null)
+          commit=$(printf '%s\n' "$msg" | git commit-tree "$tree")
+          git push -q --force \
+            "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" \
+            "$commit:refs/deadman/last-check"
+          echo "reported: $msg"
+
+      # Fail LAST, so the alarm issue is already created before the job dies.
+      # Keeps the failed-run email as a second, independent channel.
+      - name: Fail the run if stale
+        if: steps.check.outputs.stale == 'true'
+        run: |
+          echo "::error::pi4 has not checked in for ${{ steps.check.outputs.mins }} minutes — it is probably down or wedged."
+          exit 1

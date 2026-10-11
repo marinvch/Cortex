@@ -3,7 +3,7 @@
 # qBit accessed via `docker exec sonarr curl` (auth-whitelist 172.16/12); arr via published localhost ports.
 import json, subprocess, urllib.request, urllib.parse
 
-QBIT = "http://172.24.0.2:8091"
+QBIT = "http://qbittorrent:8091"
 import os
 
 

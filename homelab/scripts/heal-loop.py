@@ -4,7 +4,7 @@
 # release exists on the configured indexers) so it never churns forever.
 import json, subprocess, urllib.request, urllib.parse, time
 
-QBIT = "http://172.24.0.2:8091"
+QBIT = "http://qbittorrent:8091"
 import os
 
 

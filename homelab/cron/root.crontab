@@ -22,3 +22,7 @@
 # документацията твърди че върви от 22.08, а не е бил в никой crontab — три
 # седмици дивергенция минаха невидими. Минута 17: 15 се засича с container-watchdog.
 17 5 * * * /home/casaos/ai-os/homelab/tools/homelab-drift.sh 2>&1 | logger -t homelab-drift
+# Nextcloud фонови задачи (режим cron). Добавен 2026-10-24: режимът беше AJAX и
+# задачите не бяха тръгвали от 04.07 — никой не отваря уеб интерфейса. Минута 2,7,…
+# не се засича с mqtt (0,5), container-watchdog (5,15) или raid-watchdog (3,8).
+2-57/5 * * * * timeout -k 30 1200 docker exec -u www-data nextcloud php -f /var/www/html/cron.php 2>&1 | logger -t nextcloud-cron

@@ -25,9 +25,10 @@ import {
   validateProjectFile,
 } from "../../core/project-file.js";
 import { RefusedWriteError, assertWritable } from "../../core/scrub.js";
+import { assertNotDenied } from "../../core/denylist.js";
 import { commitPath, originUrl, pull, pushHead, teamCloneDir } from "./gitsync.js";
 import { slugify } from "./slug.js";
-import { cloneTeamBrain } from "./team.js";
+import { cloneTeamBrain, readTeamSource, writeConnector } from "./team.js";
 import { openVault } from "./vault.js";
 
 /** A project-file operation that was declined, with a `code` a caller can branch on. */
@@ -57,8 +58,12 @@ function judge(text, slug, policy, others) {
   if (refusal) throw new ProjectFileRefused(refusal.code, `projects/${slug}.md: ${refusal.message}`, { links: refusal.links });
   try {
     assertWritable(text);
+    // The employer denylist (home only), the check the link shapes above cannot make. Its message
+    // names the entry's kind and line in the person's own denylist, never the text.
+    assertNotDenied(text, { policy });
   } catch (e) {
     if (!(e instanceof RefusedWriteError)) throw e;
+    if (e.code === "employer_denylist") throw new ProjectFileRefused(e.code, `projects/${slug}.md: ${e.message}`);
     // The gate's own message says "memory"; this is the same refusal for a different file. Only
     // the KIND of secret is named, as there.
     const kinds = [...new Set(e.findings.map((f) => f.kind))].join(", ");
@@ -121,7 +126,8 @@ export function listTeamProjects(root, { team, policy }) {
  *
  * - The file does not exist: it is written from `fields`, with `repo` falling back to the
  *   checkout's `origin`, `title` to the slug, and `created` to `today`.
- * - It exists and no field was passed: it is left byte for byte.
+ * - It exists and no field was passed: it is left byte for byte. Where the profile refuses it, the
+ *   join is refused too, with the file still byte for byte.
  * - It exists and a field was passed: those frontmatter lines change, the prose does not, and the
  *   whole file is judged again.
  *
@@ -132,7 +138,7 @@ export function listTeamProjects(root, { team, policy }) {
  * @param {{ team: string, teamRepo: string, project: string, cwd: string, today: string,
  *           policy: object, fields?: Record<string, string|string[]> }} opts
  */
-export function addProject(root, { team, teamRepo, project, cwd, today, policy, fields = {} }) {
+export function addProject(root, { team, teamRepo, project, cwd, today, policy, env = process.env, fields = {} }) {
   if (!isSlug(project)) {
     throw new ProjectFileRefused("invalid_slug", `--project ${JSON.stringify(String(project).slice(0, 80))} is not a slug: lower-case letters and digits in words joined by single dashes, at most 64 characters`);
   }
@@ -163,10 +169,12 @@ export function addProject(root, { team, teamRepo, project, cwd, today, policy, 
   const early = profileRefusal({ ...given, repo: given.repo ?? origin ?? undefined }, policy);
   if (early) throw new ProjectFileRefused(early.code, `projects/${project}.md: ${early.message}`, { links: early.links });
 
-  const { dir, cloned } = cloneTeamBrain(root, team, teamRepo);
+  // The team-brain's URL is checked against the profile's destinations before it is cloned
+  // (core/destinations.js): on work, a remote that is not approved stops the join here.
+  const { dir, cloned } = cloneTeamBrain(root, team, teamRepo, { policy, env });
   // Best effort and fast-forward only, as `capture` does it. Pulling BEFORE looking for the file is
   // what makes "an existing file is left alone" true for a file a teammate pushed an hour ago.
-  if (policy.outwardSync) pull(dir);
+  if (policy.outwardSync) pull(dir, { policy, env });
 
   const vault = openVault(root);
   const rel = `${projectsDir(team)}/${project}.md`;
@@ -187,6 +195,17 @@ export function addProject(root, { team, teamRepo, project, cwd, today, policy, 
   } else {
     const current = vault.read(rel);
     if (!Object.keys(given).length) {
+      // A file a teammate wrote that this profile withholds is not joined either. Writing the
+      // connector would tie this repo to a project the install may not hold (#586, settled 2026-10-12).
+      const held = validateProjectFile(current, { slug: project });
+      const refusal = held.isProject ? profileRefusal(held.data, policy) : null;
+      if (refusal) {
+        throw new ProjectFileRefused(
+          refusal.code,
+          `projects/${project}.md is already in the team-brain, and joining it is ${refusal.message} This repo was not joined: the file is as it was, and no connector was written.`,
+          { links: refusal.links },
+        );
+      }
       return { dir, cloned, file: { path, action: "unchanged", committed: false, pushed: false, warnings: [], status: existingStatus(current, project, policy) } };
     }
     text = setFrontmatter(current, given);
@@ -197,7 +216,7 @@ export function addProject(root, { team, teamRepo, project, cwd, today, policy, 
   const others = readTeam(vault, team).others;
   const judged = judge(text, project, policy, others);
   vault.write(rel, text);
-  const file = { path, action, warnings: judged.warnings, ...publish(dir, inClone, `project: add ${project}`, policy) };
+  const file = { path, action, warnings: judged.warnings, ...publish(dir, inClone, `project: add ${project}`, policy, { env }) };
   return { dir, cloned, file };
 }
 
@@ -205,16 +224,15 @@ export function addProject(root, { team, teamRepo, project, cwd, today, policy, 
 function existingStatus(text, slug, policy) {
   const v = validateProjectFile(text, { slug });
   if (!v.isProject) return "not a project file";
-  if (profileRefusal(v.data, policy)) return "withheld on this profile";
   return v.ok ? "valid" : `invalid — ${describe(v.errors)}`;
 }
 
 /** Commit one path, then push it unless the profile seals outward sync. */
-function publish(cloneDir, file, message, policy, { remove = false } = {}) {
+function publish(cloneDir, file, message, policy, { remove = false, env = process.env } = {}) {
   const c = commitPath(cloneDir, file, message, { remove });
   if (!c.ok) return { committed: false, pushed: false, error: c.error };
   if (!policy.outwardSync) return { committed: c.committed, pushed: false, error: "outward_sync_disabled" };
-  const p = pushHead(cloneDir);
+  const p = pushHead(cloneDir, { policy, env });
   return p.ok ? { committed: c.committed, pushed: true } : { committed: c.committed, pushed: false, error: p.error };
 }
 
@@ -234,7 +252,7 @@ function publish(cloneDir, file, message, policy, { remove = false } = {}) {
  * @param {string} root  the vault
  * @param {{ team: string, project: string, policy: object }} opts
  */
-export function removeProject(root, { team, project, policy }) {
+export function removeProject(root, { team, project, policy, env = process.env }) {
   const vault = openVault(root);
   const base = projectsDir(team);
   if (!vault.isDirectory(base)) {
@@ -253,12 +271,12 @@ export function removeProject(root, { team, project, policy }) {
 
   const clone = teamCloneDir(root, team);
   if (policy.outwardSync) {
-    pull(clone);
+    pull(clone, { policy, env });
     if (!dir.isFile(rel)) throw new ProjectFileRefused("not_found", `${base}/${rel} was already removed upstream; the pull brought that in`);
   }
 
   const path = dir.remove(rel);
-  const result = publish(clone, `projects/${project}.md`, `project: remove ${project}`, policy, { remove: true });
+  const result = publish(clone, `projects/${project}.md`, `project: remove ${project}`, policy, { remove: true, env });
 
   const relatedIn = readTeam(vault, team).files
     .filter((f) => validateProjectFile(f.text, { slug: f.slug }).data.related?.includes(project))
@@ -273,4 +291,48 @@ export function removeProject(root, { team, project, policy }) {
       connector: `.cortex/connector.json in the product repo still names project '${project}'; edit or delete it there`,
     },
   };
+}
+
+// --- the two decisions the CLI held ---------------------------------------------------------------
+
+/**
+ * Validate a team's project files and count what is wrong. One row per project, in listing order:
+ *
+ *   state `unregistered`  a notes folder with no project file: reported, never a problem
+ *   state `withheld`      a file this profile refuses: one problem, whatever it holds
+ *   state `invalid`       one problem per error; warnings are listed and never counted
+ *   state `ok`
+ *
+ * `problems` is what makes `ai-os project check` exit 1. The CLI prints the rows; the count is
+ * decided here so it can be tested without starting a process.
+ */
+export function checkProjects(root, { team, policy }) {
+  const { projects, skipped } = listTeamProjects(root, { team, policy });
+  let problems = 0;
+  const rows = projects.map((p) => {
+    if (p.unregistered) return { slug: p.slug, state: "unregistered", errors: [], warnings: [] };
+    if (p.withheld) {
+      problems++;
+      return { slug: p.slug, state: "withheld", withheld: p.withheld, errors: [], warnings: [] };
+    }
+    problems += p.errors.length;
+    return { slug: p.slug, state: p.errors.length ? "invalid" : "ok", errors: p.errors, warnings: p.warnings };
+  });
+  return { rows, listed: projects.length, skipped, problems };
+}
+
+/**
+ * Join a repo to a team-brain: the project file first, the connector last. A refusal throws out of
+ * `addProject` (an invalid field, an employer-shaped link on a profile that refuses it, a
+ * credential), so a repo that may not be registered is not half-joined either: no connector is
+ * written for a join that did not happen. Returns `addProject`'s result with `connector`, the path
+ * written, and `source`: the team's Cortex fork from the brain's `team.json`, copied into the
+ * connector, or null when the team runs upstream (#622). A `team.json` source that is unusable
+ * throws before the connector is written.
+ */
+export function joinProject(root, { team, teamRepo, project, cwd, today, policy, env = process.env, fields = {} }) {
+  const added = addProject(root, { team, teamRepo, project, cwd, today, policy, env, fields });
+  const source = readTeamSource(teamCloneDir(root, team));
+  const connector = writeConnector(cwd, { team, project, teamBrainRepo: teamRepo, source });
+  return { ...added, connector, source };
 }

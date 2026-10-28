@@ -6,8 +6,9 @@
 //   node index/cortex-view.mjs . --json     # the view data, for something else to render
 //
 // Seven tabs: Overview (vitals, the import graph as a particle cloud, next steps, timeline), Map
-// (files laid out by import depth), Structure (the context layer as a tree), Files (every file with
-// who imports it), Areas, Gaps (orphans, cycles, untested hot spots), Next steps (the sequence).
+// (files in one box per cluster, area or import depth), Structure (the context layer as a tree),
+// Files (every file with who imports it), Areas, Gaps (orphans, cycles, untested hot spots), Next
+// steps (the sequence).
 // No server, no CDN, no runtime — the data is inlined, so the file works offline and
 // copies anywhere.
 //
@@ -19,7 +20,7 @@ import { execFile } from "node:child_process";
 import { platform } from "node:process";
 import { buildView } from "./lib/view.mjs";
 import { renderHtml } from "./lib/view-html.mjs";
-import { nextSteps, nextLine } from "./lib/next.mjs";
+import { nextSteps, nextLineOf } from "./lib/next.mjs";
 import { readEnrichment } from "./lib/enrich.mjs";
 import { ensureGeneratedFileDir } from "./lib/generated.mjs";
 import { generatedNotice, openTarget, indexFreshness } from "./lib/open.mjs";
@@ -42,7 +43,7 @@ const wantOpen = !args.noOpen && !args.json;
 // it must never do is put prose on a card about a file that has moved.
 //
 // THE POLICY: stale enrichment is DECLINED, not marked. The page is the one Cortex artifact whose
-// whole argument is that a picture beats prose, and /cortex-view's own skill says a stale picture is
+// whole argument is that a picture beats prose, and /repo-map's own skill says a stale picture is
 // worse than no picture *because the reader trusts it*. Three things make a marker the weaker
 // answer here. The page is self-contained and copies anywhere, so the reader who acts on a summary
 // is often not the person who saw the warning in the terminal. And staleness is a property of the
@@ -110,12 +111,14 @@ console.log(
 // exists and was not used, and the user is told which and why — the silent `null` this replaced
 // made "never enriched" and "enriched, then damaged" the same page.
 if (enrich.state === "absent") {
-  console.log("  (no enrichment — run /cortex-enrich to put summaries on the file cards)");
+  console.log("  (no enrichment — run /summarize-files to put summaries on the file cards)");
 } else if (enrich.note) {
   process.stderr.write(enrich.note);
 }
 console.log("");
-console.log(nextLine(root, index));
+// The same sequence the page carries. Its one override, the view step, is optional and so never the
+// next command: the line is what a fresh read would give.
+console.log(nextLineOf(seq));
 
 if (wantOpen) {
   const [cmd, argv] =

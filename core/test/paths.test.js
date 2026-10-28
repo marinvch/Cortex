@@ -7,9 +7,9 @@ import { tempDir } from "./tmp.js";
 
 test("resolves a normal relative path inside root", () => {
   const root = tempDir("jail-");
-  const p = resolveInRoot(root, "projects/unis.md");
+  const p = resolveInRoot(root, "projects/shop.md");
   assert.ok(p.startsWith(root));
-  assert.ok(p.endsWith("unis.md"));
+  assert.ok(p.endsWith("shop.md"));
 });
 
 test("rejects .. escape", () => {

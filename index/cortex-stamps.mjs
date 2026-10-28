@@ -1,6 +1,8 @@
 #!/usr/bin/env node
-// cortex-stamps.mjs — render and record what /cortex stamps into a repo, and bring it up to date.
+// cortex-stamps.mjs — render and record what /setup-repo stamps into a repo, and bring it up to date.
 //
+//   node index/cortex-stamps.mjs stamp <repo> <path> <template> [--value K=V ...] [--values-file F]
+//                                      [--force] [--version X.Y.Z] [--templates DIR]
 //   node index/cortex-stamps.mjs render <template> [--value K=V ...] [--values-file F] [--templates DIR]
 //   node index/cortex-stamps.mjs record <repo> <path> <template> [--version X.Y.Z] [--value K=V ...]
 //                                       [--values-file F] [--templates DIR]
@@ -10,16 +12,22 @@
 //   node index/cortex-stamps.mjs adopt <repo> [<path> ...]
 //   node index/cortex-stamps.mjs forget <repo> <path> ...
 //
-// `adopt` is for a repo an older /cortex stamped before the record existed: loop files at the
+// `adopt` is for a repo an older /setup-repo stamped before the record existed: loop files at the
 // locations `loop.mjs` lists and no `.cortex/stamps.json`. It records them with nothing known, so
 // each reads as `conflict` and is compared with this release's template before anything changes. It
 // writes the record and not one byte of any loop file, and refuses once a record exists. `forget`
 // drops an entry — a file removed on purpose, a retired template — and leaves the file alone.
 //
-// `render` prints a template filled from values (lib/placeholders.mjs), writing nothing. `/cortex`
-// writes a loop file with it, so the file is exactly what the recorded values reproduce.
+// `stamp` is how /setup-repo writes a whole file: it renders the template from the values, writes the
+// file as LF and records it, as one act (`stampFile` in lib/stamps.mjs). It refuses to write over a
+// file Cortex did not record, or one the team edited since, unless `--force` says the developer
+// agreed. Exit 3 is that refusal.
 //
-// `record` is called by /cortex after each file it writes (spec S2): the model never computes a
+// `render` prints a template filled from values (lib/placeholders.mjs), writing nothing. It is for
+// a block that is appended to a shared file, such as the playbook, and for looking at a template.
+//
+// `record` records a file as it is on disk now: after a formatter rewrote a stamped file, or after
+// a `review` or `conflict` file was settled by hand (spec S2). The model never computes a
 // hash, because that is the one step that must never be approximate. It reads the file as written
 // and the template it came from, and writes one entry to `.cortex/stamps.json` — the only file it
 // touches. When the values do not reproduce the file, the entry is still written but marked not
@@ -47,19 +55,19 @@
 // passed as `./record`. Templates and version default to the plugin this file ships in:
 // `../templates/` and `../VERSION`, the same layout in a clone and in an installed plugin.
 
-import { readFileSync, statSync, writeFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { normalizeChangedPath } from "./lib/changed.mjs";
 import { LOOP_STAMPS } from "./lib/loop.mjs";
 import { openTarget, parseArgv } from "./lib/open.mjs";
 import { renderTemplate, unfilledPlaceholders } from "./lib/placeholders.mjs";
 import {
-  STAMPS_REL, STATES, adoptStamp, adoptionCandidates, forgetStamp, ignoreAdvice, olderPlugin, planUpdates, readStamps,
-  recordStamp, runningCortex, stampDiff, stampPathProblem, stampStatus, stampsIgnoreRule, writeStamps,
+  STAMPS_REL, TEMPLATES_DIR, StampRefused, adoptStamp, adoptionCandidates, applyUpdates, forgetStamp, ignoreAdvice, olderPlugin,
+  planUpdates, readStamps, recordStamp, runningCortex, stampDiff, stampFile, stampPathProblem, stampReport, stampsIgnoreRule, writeStamps,
 } from "./lib/stamps.mjs";
 
 const USAGE = {
+  stamp: "usage: node index/cortex-stamps.mjs stamp <repo> <path> <template> [--value KEY=VAL ...] [--values-file FILE] [--force] [--version X.Y.Z] [--templates DIR]",
   render: "usage: node index/cortex-stamps.mjs render <template> [--value KEY=VAL ...] [--values-file FILE] [--templates DIR]",
   record: "usage: node index/cortex-stamps.mjs record <repo> <path> <template> [--version X.Y.Z] [--value KEY=VAL ...] [--values-file FILE] [--templates DIR]",
   status: "usage: node index/cortex-stamps.mjs <repo> [--json] [--all] [--templates DIR]",
@@ -86,7 +94,7 @@ function versionFrom(args, usage) {
 
 /** `--templates DIR`, or the plugin's own `templates/`. A directory that is not there is refused. */
 function templatesDirFrom(args, usage) {
-  const dir = args.templates ? resolve(args.templates) : fileURLToPath(new URL("../templates/", import.meta.url));
+  const dir = args.templates ? resolve(args.templates) : TEMPLATES_DIR;
   if (!isDir(dir)) refuse(`templates directory not found: ${dir}\n${usage}`, 1);
   return dir;
 }
@@ -181,6 +189,42 @@ function render(argv) {
   if (left.length) process.stderr.write(`kept as written, no value given: ${left.map((n) => `{{${n}}}`).join(", ")}\n`);
 }
 
+// --- stamp -------------------------------------------------------------------------------------------
+
+function stamp(argv) {
+  const { root, args, paths } = openTarget(argv, {
+    usage: USAGE.stamp,
+    flags: { "--version": "value", "--value": "multi", "--values-file": "value", "--templates": "value", "--force": "boolean" },
+    root: "first",
+    index: "none",
+  });
+  if (paths.length !== 2) refuse(`stamp needs a repo, a path and a template
+${USAGE.stamp}`, 1);
+  const path = normalizeChangedPath(paths[0], root);
+  const pathIssue = stampPathProblem(path);
+  if (pathIssue) refuse(`path ${pathIssue}, relative to the repo: ${paths[0]}`, 1);
+  const version = versionFrom(args, USAGE.stamp);
+  const values = valuesFrom(args);
+  const templatesDir = templatesDirFrom(args, USAGE.stamp);
+  const { template } = templateFrom(paths[1], templatesDir);
+  const first = !readRecordOrRefuse(root);
+
+  let done;
+  try {
+    done = stampFile({ repoRoot: root, templatesDir, path, template, values, version, force: args.force });
+  } catch (e) {
+    if (e instanceof StampRefused) refuse(`not stamped: ${e.message}
+Nothing was written.`, 3);
+    throw e;
+  }
+  const said = { created: "Stamped", replaced: "Stamped over", unchanged: "Recorded, already as rendered:" }[done.action];
+  console.log(`${said} ${path} (template ${template}, Cortex ${version}), recorded in ${STAMPS_REL}.`);
+  if (done.unfilled.length) process.stderr.write(`kept as written, no value given: ${done.unfilled.map((n) => `{{${n}}}`).join(", ")}
+`);
+  const rule = warnIfIgnored(root);
+  if (first && !rule) console.log(`Commit ${STAMPS_REL}: it is how the next /setup-repo run tells your edits from its own.`);
+}
+
 // --- record ------------------------------------------------------------------------------------------
 
 function record(argv) {
@@ -222,7 +266,7 @@ function record(argv) {
   }
   // "Commit it" is advice only when git would let you; otherwise the warning says why it cannot.
   const rule = warnIfIgnored(root);
-  if (!before && !rule) console.log(`Commit ${STAMPS_REL}: it is how the next /cortex run tells your edits from its own.`);
+  if (!before && !rule) console.log(`Commit ${STAMPS_REL}: it is how the next /setup-repo run tells your edits from its own.`);
 }
 
 // --- status ------------------------------------------------------------------------------------------
@@ -247,34 +291,30 @@ function status(argv) {
     index: "none",
   });
   const templatesDir = templatesDirFrom(args, USAGE.status);
-  const rec = readRecordOrRefuse(root);
-  const files = stampStatus({ repoRoot: root, record: rec, templatesDir });
-  const running = runningCortex();
-  const adopt = adoptionCandidates(root, rec, LOOP_STAMPS);
-  const behind = olderPlugin(rec, running);
+  let report;
+  try {
+    // Asked about the ignore rule with or without a record: a first install reads this BEFORE writing
+    // one, so the fix can be offered inside its one confirmation. git answers for a path not there yet.
+    report = stampReport(root, { sites: LOOP_STAMPS, templatesDir, whenEmpty: true });
+  } catch (e) {
+    refuse(`${e.message}\nNothing was written. Fix the file, or delete it to start the record again.`, 2);
+  }
+  const { files, running, adopt, olderPlugin: behind, ignored: rule } = report;
 
   if (args.json) {
     // The machine form `cortex-next` reads. `files: null` is "no record", never an empty list — an
     // empty list would read as "everything current". Paths are repo-relative, and no absolute path is
     // printed: this is pasted into issues and PRs.
-    let counts = null;
-    if (files) {
-      counts = Object.fromEntries(STATES.map((s) => [s, 0]));
-      for (const f of files) counts[f.state]++;
-    }
-    // Asked with or without a record: a first install reads this BEFORE writing one, so the fix can
-    // be offered inside its one confirmation. git answers for a path that does not exist yet.
-    const rule = stampsIgnoreRule(root);
     console.log(JSON.stringify({
-      record: rec ? STAMPS_REL : null,
-      cortex: rec?.cortex ?? null,
+      record: report.recorded ? STAMPS_REL : null,
+      cortex: report.cortex,
       running,
       // Set when a newer Cortex wrote the record: `{ stamped, running, commands, advice }`. While it is,
       // the states below are measured against this plugin's older templates, and `update` refuses.
       olderPlugin: behind,
-      counts,
+      counts: report.counts,
       files,
-      // Loop files an older /cortex left, with no record to say so. Always an array; empty once a
+      // Loop files an older /setup-repo left, with no record to say so. Always an array; empty once a
       // record exists, because adoption is offered only at first contact with one.
       adopt,
       ignored: rule ? { ...rule, advice: ignoreAdvice(rule) } : null,
@@ -282,21 +322,21 @@ function status(argv) {
     return;
   }
 
-  if (!rec) {
+  if (!report.recorded) {
     console.log(`No stamp record at ${STAMPS_REL}, so nothing Cortex wrote here can be compared.`);
     if (adopt.length) {
-      console.log(`\n${adopt.length} loop file${adopt.length === 1 ? "" : "s"} sit where /cortex writes them — an earlier Cortex stamped them before the record existed:`);
+      console.log(`\n${adopt.length} loop file${adopt.length === 1 ? "" : "s"} sit where /setup-repo writes them — an earlier Cortex stamped them before the record existed:`);
       for (const a of adopt) console.log(`  ${a.path}  ← ${a.template}`);
       console.log("\n`cortex-stamps.mjs adopt .` records them with nothing known, so each reads as conflict and is");
-      console.log("compared with this release's template before anything changes. /cortex offers it in its confirmation.");
+      console.log("compared with this release's template before anything changes. /setup-repo offers it in its confirmation.");
     } else {
-      console.log("/cortex records each file as it writes it; until then there is nothing to report.");
+      console.log("/setup-repo records each file as it writes it; until then there is nothing to report.");
     }
     return;
   }
 
   console.log(`${files.length} stamped file${files.length === 1 ? "" : "s"} in ${STAMPS_REL} — newest writer ` +
-    (rec.cortex ? `Cortex ${rec.cortex}` : "unknown (adopted)") + (running ? `, this is Cortex ${running}.` : "."));
+    (report.cortex ? `Cortex ${report.cortex}` : "unknown (adopted)") + (running ? `, this is Cortex ${running}.` : "."));
   if (behind) {
     console.log(`\n${behind.advice}`);
     console.log("Until then, the states below compare the files with this plugin's older templates — an `update` among them is not one.");
@@ -316,7 +356,7 @@ function status(argv) {
     }
     if (!args.all && current.length) console.log(`\n${current.length} current (not listed; --all shows them).`);
   }
-  warnIfIgnored(root);
+  if (rule) process.stderr.write(`\nWarning: ${ignoreAdvice(rule)}\n`);
   console.log("\nNothing was changed.");
 }
 
@@ -375,12 +415,7 @@ function update(argv) {
     refuse(plan.refused.map((r) => `not updated: ${r.why}`).join("\n") + "\nNothing was written.", 1);
   }
 
-  let next = rec;
-  for (const u of plan.updates) {
-    writeFileSync(join(root, ...u.path.split("/")), u.text);
-    next = recordStamp(next, { path: u.path, template: u.template, version, templateText: u.templateText, fileText: u.text, values: u.values });
-  }
-  if (plan.updates.length) writeStamps(root, next);
+  applyUpdates({ repoRoot: root, record: rec, plan, version });
 
   for (const u of plan.updates) console.log(`Updated ${u.path} (template ${u.template}, Cortex ${version}).`);
   for (const r of plan.refused) console.log(`Not updated: ${r.why}`);
@@ -406,12 +441,12 @@ function adopt(argv) {
     const named = paths.map((p) => normalizeChangedPath(p, root));
     const unknown = named.filter((p) => !byPath.has(p));
     if (unknown.length) {
-      refuse(unknown.map((p) => `${p} is not a loop file /cortex writes, or is not here`).join("\n") + "\nNothing was written.", 1);
+      refuse(unknown.map((p) => `${p} is not a loop file /setup-repo writes, or is not here`).join("\n") + "\nNothing was written.", 1);
     }
     chosen = named.map((p) => byPath.get(p));
   }
   if (!chosen.length) {
-    console.log("Nothing to adopt: no loop file sits where /cortex writes one.");
+    console.log("Nothing to adopt: no loop file sits where /setup-repo writes one.");
     return;
   }
   const next = chosen.reduce((r, c) => adoptStamp(r, c), null);
@@ -434,7 +469,7 @@ function forget(argv) {
   console.log(`Dropped from ${STAMPS_REL}: ${named.join(", ")}. The files themselves were not touched.`);
 }
 
-const COMMANDS = { render, record, diff, update, adopt, forget };
+const COMMANDS = { stamp, render, record, diff, update, adopt, forget };
 const argv = process.argv.slice(2);
 if (Object.hasOwn(COMMANDS, argv[0])) COMMANDS[argv[0]](argv.slice(1));
 else status(argv);

@@ -10,18 +10,18 @@ import { bothLayouts, ENTRIES } from "../../core/test/memory-fixture.js";
 function seed() {
   const root = tempDir("vault-");
   mkdirSync(join(root, "projects"));
-  writeFileSync(join(root, "projects", "unis.md"), "# UNIS\nUNIS uses PingID session cookies for auth. PingID cookies are the key detail.\n");
+  writeFileSync(join(root, "projects", "shop.md"), "# SHOP\nUNIS uses SSO session cookies for auth. SSO cookies are the key detail.\n");
   writeFileSync(join(root, "projects", "acme.md"), "# ACME\nACME uses OAuth device flow.\n");
-  writeFileSync(join(root, "notes.md"), "General note about PingID and cookies.\n");
+  writeFileSync(join(root, "notes.md"), "General note about SSO and cookies.\n");
   return root;
 }
 
 test("ranks the most relevant file first", () => {
   const root = seed();
-  const hits = recall(root, { query: "PingID cookies" });
+  const hits = recall(root, { query: "SSO cookies" });
   assert.ok(hits.length >= 1);
-  assert.match(hits[0].path, /unis\.md$/);
-  assert.match(hits[0].snippet, /PingID/);
+  assert.match(hits[0].path, /shop\.md$/);
+  assert.match(hits[0].snippet, /SSO/);
 });
 
 test("project filter restricts results", () => {
@@ -42,24 +42,24 @@ test("respects .cortexignore — vendored/scaffolding files are not knowledge", 
   mkdirSync(join(root, ".agents", "vendor"), { recursive: true });
   writeFileSync(
     join(root, ".agents", "vendor", "guide.md"),
-    "PingID cookies PingID cookies PingID cookies PingID cookies PingID cookies\n",
+    "SSO cookies SSO cookies SSO cookies SSO cookies SSO cookies\n",
   );
   writeFileSync(join(root, ".cortexignore"), ".agents/\n");
 
-  const hits = recall(root, { query: "PingID cookies" });
+  const hits = recall(root, { query: "SSO cookies" });
   assert.ok(hits.length >= 1);
   assert.ok(
     hits.every((h) => !/[\\/]\.agents[\\/]/.test(h.path)),
     "ignored paths must not appear even when they score highest",
   );
-  assert.match(hits[0].path, /unis\.md$/);
+  assert.match(hits[0].path, /shop\.md$/);
 });
 
 test("without .cortexignore, recall still walks the vault (back-compat)", () => {
   const root = seed();
   mkdirSync(join(root, ".agents"), { recursive: true });
-  writeFileSync(join(root, ".agents", "guide.md"), "PingID cookies\n");
-  const hits = recall(root, { query: "PingID cookies" });
+  writeFileSync(join(root, ".agents", "guide.md"), "SSO cookies\n");
+  const hits = recall(root, { query: "SSO cookies" });
   assert.ok(hits.some((h) => /guide\.md$/.test(h.path)));
 });
 
@@ -70,7 +70,7 @@ test("without .cortexignore, recall still walks the vault (back-compat)", () => 
 
 test("recall returns absolute paths, not root-relative ones", () => {
   const root = seed();
-  const hits = recall(root, { query: "PingID cookies" });
+  const hits = recall(root, { query: "SSO cookies" });
   assert.ok(hits.length >= 1);
   for (const h of hits) {
     assert.ok(isAbsolute(h.path), `expected an absolute path, got '${h.path}'`);
@@ -81,13 +81,13 @@ test("recall returns absolute paths, not root-relative ones", () => {
 test("recall prunes ignored directories AND ignored files, at any depth", () => {
   const root = seed();
   mkdirSync(join(root, "deep", "nested"), { recursive: true });
-  writeFileSync(join(root, "deep", "nested", "buried.md"), "PingID cookies buried deep\n");
+  writeFileSync(join(root, "deep", "nested", "buried.md"), "SSO cookies buried deep\n");
   mkdirSync(join(root, "vendor"), { recursive: true });
-  writeFileSync(join(root, "vendor", "dep.md"), "PingID cookies vendored\n");
-  writeFileSync(join(root, "scratch.tmp.md"), "PingID cookies scratch\n");
+  writeFileSync(join(root, "vendor", "dep.md"), "SSO cookies vendored\n");
+  writeFileSync(join(root, "scratch.tmp.md"), "SSO cookies scratch\n");
   writeFileSync(join(root, ".cortexignore"), "vendor/\n*.tmp.md\n");
 
-  const hits = recall(root, { query: "PingID cookies" });
+  const hits = recall(root, { query: "SSO cookies" });
   const names = hits.map((h) => h.path.split(sep).join("/"));
   assert.ok(names.some((p) => p.endsWith("deep/nested/buried.md")), "recursion must reach any depth");
   assert.ok(!names.some((p) => p.includes("/vendor/")), "an ignored directory is pruned");
@@ -99,9 +99,9 @@ test("recall skips node_modules and .git even with a .cortexignore present", () 
   writeFileSync(join(root, ".cortexignore"), "nothing-real/\n");
   for (const d of ["node_modules", ".git"]) {
     mkdirSync(join(root, d), { recursive: true });
-    writeFileSync(join(root, d, "junk.md"), "PingID cookies PingID cookies PingID cookies\n");
+    writeFileSync(join(root, d, "junk.md"), "SSO cookies SSO cookies SSO cookies\n");
   }
-  const hits = recall(root, { query: "PingID cookies" });
+  const hits = recall(root, { query: "SSO cookies" });
   const names = hits.map((h) => h.path.split(sep).join("/"));
   assert.ok(!names.some((p) => /\/(node_modules|\.git)\//.test(p)), "always-skip dirs are never knowledge");
 });

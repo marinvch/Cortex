@@ -3,8 +3,11 @@ import { serve } from "./lib/stdio.js";
 import { recall } from "./lib/recall.js";
 import { listProjects, getProjectContext } from "./lib/projects.js";
 import { capture } from "./lib/capture.js";
-import { catchMeUp } from "./lib/catchup.js";
+import { catchMeUp, catchUpTeam } from "./lib/catchup.js";
 import { genNoteId } from "./lib/noteid.js";
+import { askFrom, inboxFrom, answerFrom, asksInstructions, authorFor } from "./lib/asks.js";
+import { contractFrom } from "./lib/contract.js";
+import { graphFrom } from "./lib/graph-stories.js";
 import { VERSION } from "./lib/version.js";
 import { append as rememberNote, recent as recentMemory } from "../core/memory.js";
 import { stamp } from "../core/date.js";
@@ -58,7 +61,19 @@ async function callTool(name, args) {
   // machine. `remember` was gated in core/memory.js and `capture` — which commits and PUSHES to a
   // shared remote on a team — was not, because that gate was a convention callers applied rather
   // than the only way through. Refuses, never sanitises (core/scrub.js).
-  assertPublishable(name, args);
+  //
+  // The profile comes off the brain, opened once above, so the employer denylist (core/denylist.js)
+  // applies on `home` and nowhere else. What the gate had to say without refusing — personal data in
+  // `warn` mode, a denylist line it could not use — rides back on the result, where the model reads it.
+  const gate = assertPublishable(name, args, { policy: brain.policy, env: process.env });
+  const result = await dispatch(name, args);
+  if (gate.warnings.length && result && typeof result === "object" && !Array.isArray(result) && !result.warnings) {
+    return { ...result, warnings: gate.warnings };
+  }
+  return result;
+}
+
+async function dispatch(name, args) {
   switch (name) {
     case "recall": return recall(root, args);
     case "remember": {
@@ -66,12 +81,16 @@ async function callTool(name, args) {
       // so this caller cannot forget to. `layout` is "author" for <day>/<author>.md and "day" when
       // no name was usable and the entry went to <day>.md. `notice` is there only then, and is how
       // the model learns to tell the person, on every such write.
-      const r = rememberNote(root, args.content, { kind: args.kind || "note" });
+      const r = rememberNote(root, args.content, { kind: args.kind || "note", policy: brain.policy });
       const out = { path: r.path, day: r.day, author: r.author, layout: r.layout };
       if (r.notice) out.notice = r.notice;
+      if (r.warnings) out.warnings = r.warnings;
       return out;
     }
     case "recall_memory": return recentMemory(root, { days: args.days || 7 });
+    // Read-only: the code ops over the repo's index, the story ops over the team-brain. A missing or
+    // stale index or story links come back refused, with the rebuild.
+    case "graph": return graphFrom(brain, args, { cwd: process.cwd() });
     // The team and the policy come off the record, as they do for capture: a brain on a team lists
     // that team's project files beside the vault's own, and the profile decides which it may show.
     case "list_projects": return listProjects(root, { team: brain.team, policy: brain.policy });
@@ -84,17 +103,28 @@ async function callTool(name, args) {
       // stamp(), not toISOString().slice(0,10). The day a note is filed under is the day the
       // person filing it is living in: at 01:00 in UTC+3 those are 2026-08-19 and 2026-08-18, and
       // the UTC answer put the capture into yesterday's daily note. core/date.js is the only clock.
-      // outwardSync is the one half of the profile that code can enforce; the firewall's direction
-      // is prose the rituals read. Passing it here rather than letting capture read the environment
-      // keeps capture a pure function of its arguments, which is what its tests rely on.
-      const cargs = { ...args, team, today: stamp(), outwardSync: brain.policy.outwardSync };
+      // The policy decides whether the note is pushed (outwardSync) and where it may go
+      // (destinations, core/destinations.js); the firewall's direction is prose the rituals read.
+      // Passing it here rather than letting capture read the environment keeps capture a pure
+      // function of its arguments, which is what its tests rely on.
+      const cargs = { ...args, team, today: stamp(), policy: brain.policy, env: brain.env };
       if (team) cargs.noteId = genNoteId();
       // Same reasoning for the project: the connector names it, so a team note with none lands under
       // this repo's project rather than the team-brain's `inbox`.
       if (team && !args.project && brain.project) cargs.project = brain.project;
       return capture(root, cargs);
     }
-    case "catch_me_up": return catchMeUp(root, { ...args, team: args.team ?? brain.team ?? undefined });
+    case "catch_me_up": return catchMeUp(root, { ...args, team: catchUpTeam(args.team, brain), policy: brain.policy, env: brain.env });
+    // Asks (#620). Which clone, which caller and whether the commit is pushed are lib/asks.js's,
+    // from the brain record and the policy; the gate above already scanned what they publish.
+    // Each also syncs the asks it touched with the team's trackers (#624) — only when the team
+    // selected one, and never on a profile that publishes nothing. No tool configures trackers:
+    // that is `ai-os integrations`, a lead's command, not an agent's.
+    case "ask": return askFrom(brain, args, { env: process.env, cwd: process.cwd(), id: genNoteId(), today: stamp() });
+    case "inbox": return inboxFrom(brain, { env: process.env, cwd: process.cwd(), today: stamp() });
+    case "answer": return answerFrom(brain, args, { env: process.env, cwd: process.cwd(), today: stamp() });
+    // Contracts (#621): read-only over the team-brain clone; lib/contract.js decides which question.
+    case "contract": return contractFrom(brain, args);
     // assertAvailable already rejected anything the table does not name, so reaching here means a
     // tool was declared in lib/tools.js and never wired up.
     default: throw new Error(`tool declared but not implemented: ${name}`);
@@ -111,4 +141,9 @@ async function callTool(name, args) {
 for (const line of brain.notices) console.error(line);
 console.error(brain.describe());
 
-serve({ name: "cortex", version: VERSION, tools: TOOLS, call: callTool });
+// On a team, the initialize result tells the agent how many asks wait for this person and to call
+// `inbox` first (#620, R10). No hook: the plugin ships none (ADR 0021), and every MCP client reads
+// `instructions`. Local clone only, no pull, and a failure drops the count rather than the session.
+const instructions = () => asksInstructions(brain, () => authorFor(brain, { env: process.env, cwd: process.cwd() }));
+
+serve({ name: "cortex", version: VERSION, tools: TOOLS, call: callTool, instructions });

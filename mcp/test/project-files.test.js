@@ -14,7 +14,7 @@ import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { addProject, listTeamProjects, removeProject, ProjectFileRefused } from "../lib/project-files.js";
+import { addProject, checkProjects, joinProject, listTeamProjects, removeProject, ProjectFileRefused } from "../lib/project-files.js";
 import { listProjects } from "../lib/projects.js";
 import { initTeamBrain } from "../lib/team.js";
 import { validateProjectFile } from "../../core/project-file.js";
@@ -89,7 +89,7 @@ function productRepo(base, name, origin) {
 /**
  * A vault holding a seeded, pushed team-brain clone, its bare remote, and a product checkout.
  * `storefront` has a notes folder from the seed and no project file yet — the state every repo
- * of a team is in the first time `/team-add` runs there after this release.
+ * of a team is in the first time `/join-team` runs there after this release.
  */
 function fixture({ origin = PUBLIC_ORIGIN } = {}) {
   const f = fromTemplate("bare", () => {
@@ -99,7 +99,7 @@ function fixture({ origin = PUBLIC_ORIGIN } = {}) {
     git(remote, "init", "--bare", "-q", "-b", "master");
     const vault = join(base, "vault");
     mkdirSync(vault);
-    initTeamBrain(vault, { name: TEAM, repo: remote, projects: ["storefront"] });
+    initTeamBrain(vault, { name: TEAM, repo: remote, projects: ["storefront"], policy: HOME });
     productRepo(base, "storefront", null);
     return { base };
   });
@@ -281,8 +281,8 @@ test("the same input is written and committed on lab, and never pushed", () => {
 
 test("the refusal follows policy.refuses, not a profile's name", () => {
   const f = fixture({ origin: INTERNAL_ORIGIN });
-  assert.throws(() => add(f, { label: "contractor", refuses: "employer", outwardSync: true }), (e) => e.code === "employer_shaped_link");
-  const res = add(f, { label: "home", refuses: "nothing", outwardSync: true });
+  assert.throws(() => add(f, { label: "contractor", refuses: "employer", outwardSync: true, destinations: "any" }), (e) => e.code === "employer_shaped_link");
+  const res = add(f, { label: "home", refuses: "nothing", outwardSync: true, destinations: "any" });
   assert.equal(res.file.pushed, true);
 });
 
@@ -314,6 +314,26 @@ test("a home refusal happens before the team-brain is even cloned", () => {
   const repo = productRepo(base, "storefront", INTERNAL_ORIGIN);
   assert.throws(() => addProject(vault, { team: TEAM, teamRepo: remote, project: "storefront", cwd: repo, today: "2026-10-09", policy: HOME }), (e) => e.code === "employer_shaped_link");
   assert.deepEqual(readdirSync(vault), [], "nothing was cloned into the vault");
+});
+
+test("home refuses to join a project whose file already holds an employer-shaped link", () => {
+  // #586 left this open: the file was reported as withheld and the connector written anyway.
+  const f = fixture();
+  const text = projectText("Storefront", "https://github.com/example-org/storefront", "tracker: https://tracker.internal/browse/SHOP\n");
+  teammateWrote(f, "storefront", text);
+  const head = remoteHead(f);
+  const repoBefore = fingerprint(f.repo);
+  assert.throws(
+    () => add(f, HOME),
+    (e) => e.code === "employer_shaped_link" && /already in the team-brain/.test(e.message) && /no connector was written/.test(e.message) &&
+      // It names the field and where the project belongs, and never prints the link itself.
+      e.message.includes("`tracker` is a link to") && /belongs in a work install/.test(e.message) && !e.message.includes("tracker.internal"),
+  );
+  assert.equal(readFileSync(join(f.clone, "projects", "storefront.md"), "utf8"), text, "the file is left byte for byte");
+  assert.equal(remoteHead(f), head, "nothing was committed or pushed");
+  assert.equal(fingerprint(f.repo), repoBefore, "and the product repo is as it was");
+  // The same file joins on a profile that refuses nothing.
+  assert.equal(add(f, WORK).file.action, "unchanged");
 });
 
 test("home refuses to add a flag to a file that already holds an employer-shaped link", () => {
@@ -812,4 +832,83 @@ test("the usage line names the project command", () => {
   assert.equal(r.status, 1);
   assert.match(r.stderr, /usage: ai-os <[^>]*\bproject\b[^>]*>/);
   assert.match(cli(f, ["project"]).stderr, /usage: ai-os project list\|check\|remove/);
+});
+
+// ---------------------------------------------------------------------------------------------
+// The two decisions lifted out of the CLI: what counts as a problem, and the order of a join
+// ---------------------------------------------------------------------------------------------
+
+test("checkProjects counts one problem per error and one per withheld file, and no warning", () => {
+  const f = workspace();
+  const clean = checkProjects(f.vault, { team: TEAM, policy: WORK });
+  assert.equal(clean.problems, 0);
+  assert.equal(clean.listed, clean.rows.length);
+  const state = (res, slug) => res.rows.find((r) => r.slug === slug)?.state;
+  assert.equal(state(clean, "storefront"), "ok");
+  assert.equal(state(clean, "docs-site"), "unregistered", "a notes folder with no file is reported, never a problem");
+  assert.ok(clean.rows.some((r) => r.warnings.length), "the workspace has a warning, and it is not counted");
+  assert.ok(clean.skipped >= 1, "the stray .md files are skipped, not listed");
+
+  // Two errors in one file are two problems.
+  teammateWrote(f, "auth-service", "---\ntype: project\ntitle: Auth\nrepo: http://github.com/example-org/auth\ntracker: not-a-url\n---\n");
+  const bad = checkProjects(f.vault, { team: TEAM, policy: WORK });
+  const auth = bad.rows.find((r) => r.slug === "auth-service");
+  assert.equal(auth.state, "invalid");
+  assert.ok(auth.errors.length >= 2);
+  assert.equal(bad.problems, auth.errors.length);
+
+  // A withheld file is one problem whatever it holds, and carries no content of the file.
+  const g = workspaceWithLedger(workspace());
+  assert.equal(checkProjects(g.vault, { team: TEAM, policy: WORK }).problems, 0);
+  const onHome = checkProjects(g.vault, { team: TEAM, policy: HOME });
+  const ledger = onHome.rows.find((r) => r.slug === "ledger");
+  assert.equal(ledger.state, "withheld");
+  assert.deepEqual([ledger.errors, ledger.warnings], [[], []]);
+  assert.equal(onHome.problems, 1);
+  assert.doesNotMatch(JSON.stringify(ledger), /atlassian|Quarterly/);
+});
+
+test("joinProject writes the project file, then the connector, and returns both", () => {
+  const f = fixture();
+  const res = joinProject(f.vault, { team: TEAM, teamRepo: f.remote, project: "storefront", cwd: f.repo, today: "2026-10-09", policy: WORK });
+  assert.equal(res.file.action, "written");
+  assert.ok(remoteHas(f, "projects/storefront.md"));
+  assert.equal(res.connector, join(f.repo, ".cortex", "connector.json"));
+  assert.deepEqual(JSON.parse(readFileSync(res.connector, "utf8")), { team: TEAM, project: "storefront", teamBrainRepo: f.remote });
+});
+
+test("joinProject copies the team's Cortex source from team.json into the connector (#622)", () => {
+  const f = fixture();
+  writeFileSync(join(f.clone, "team.json"), JSON.stringify({ source: "acme/cortex" }) + "\n");
+  git(f.clone, "add", "team.json");
+  git(f.clone, "commit", "-qm", "team: run Cortex from acme/cortex");
+  git(f.clone, "push", "-q", "origin", "HEAD");
+  const res = joinProject(f.vault, { team: TEAM, teamRepo: f.remote, project: "storefront", cwd: f.repo, today: "2026-10-09", policy: WORK });
+  assert.equal(res.source, "acme/cortex");
+  assert.deepEqual(JSON.parse(readFileSync(res.connector, "utf8")), { team: TEAM, project: "storefront", teamBrainRepo: f.remote, source: "acme/cortex" });
+});
+
+test("joinProject refuses an unusable team.json source before the connector is written", () => {
+  const f = fixture();
+  writeFileSync(join(f.clone, "team.json"), JSON.stringify({ source: "../cortex" }) + "\n");
+  assert.throws(
+    () => joinProject(f.vault, { team: TEAM, teamRepo: f.remote, project: "storefront", cwd: f.repo, today: "2026-10-09", policy: WORK }),
+    (e) => e.code === "source_refused" && /team\.json/.test(e.message),
+  );
+  assert.equal(existsSync(join(f.repo, ".cortex", "connector.json")), false);
+});
+
+test("joinProject writes no connector for a join that was refused", () => {
+  const f = fixture({ origin: INTERNAL_ORIGIN });
+  const before = { remote: fingerprint(f.remote), repo: fingerprint(f.repo) };
+  assert.throws(() => joinProject(f.vault, { team: TEAM, teamRepo: f.remote, project: "storefront", cwd: f.repo, today: "2026-10-09", policy: HOME }), ProjectFileRefused);
+  assert.equal(existsSync(join(f.repo, ".cortex", "connector.json")), false);
+  assert.deepEqual({ remote: fingerprint(f.remote), repo: fingerprint(f.repo) }, before);
+});
+
+test("the CLI holds neither decision: it prints checkProjects' rows and calls joinProject", () => {
+  const src = readFileSync(CLI, "utf8");
+  assert.doesNotMatch(src, /writeConnector|addProject\(|failed\+\+/);
+  assert.match(src, /return problems \? 1 : 0;/);
+  assert.match(src, /joinProject\(root,/);
 });

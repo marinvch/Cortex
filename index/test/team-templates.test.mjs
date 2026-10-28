@@ -1,12 +1,12 @@
 // team-templates.test.mjs — the agent-team role templates are fit to stamp before anything stamps them.
 //
 // templates/team/ holds one Claude Code subagent per role (docs/specs/2026-09-28-agent-team-design.md).
-// /cortex writes them through its `team` loop row (lib/team.mjs, team.test.mjs), and this pins what that
+// /setup-repo writes them through its `team` loop row (lib/team.mjs, team.test.mjs), and this pins what that
 // row relies on:
 //
 //   - rendered with realistic values and committed at `.claude/agents/<role>.md`, every file passes
 //     every claude-setup check (roadmap Q9), with a positive control proving the checker saw them;
-//   - rendering is reproducible, and through the CLI /cortex will use, because stamps.json records
+//   - rendering is reproducible, and through the CLI /setup-repo will use, because stamps.json records
 //     the values and re-renders from them;
 //   - each role carries the tools the spec's roster table gives it and no more, and the two
 //     read-only roles cannot edit;
@@ -17,7 +17,7 @@
 //   - the playbook appended to CLAUDE.md and the `team` skill (spec T1, T2, T5): stamped into the same
 //     fixture, they pass the checker and the skill-frontmatter rules, the playbook names only the roles
 //     that were stamped and has the session ask rather than decide, and the skill holds the debate's
-//     two-round cap and its citation rule.
+//     round limit and its citation rule.
 
 import { tempDir } from "./tmp.mjs";
 import { test } from "node:test";
@@ -47,7 +47,7 @@ const ROSTER = {
 const ROLES = Object.keys(ROSTER);
 const EDIT_TOOLS = ["Edit", "Write", "MultiEdit", "NotebookEdit"];
 
-/** Values of the shape /cortex will fill from a real repo — a TypeScript service with two briefs. */
+/** Values of the shape /setup-repo will fill from a real repo — a TypeScript service with two briefs. */
 const VALUES = {
   TEST_CMD: "npm test",
   RUN: "npm run dev",
@@ -57,6 +57,7 @@ const VALUES = {
   SCOPED_BRIEFS: "   - `src/billing/AGENTS.md`\n   - `src/auth/AGENTS.md`",
   TEST_GLOBS: '  "*/test/*"\n  "*.test.ts"',
   ROSTER: "`architect`, `implementer`, `tester`, `reviewer`",
+  DEBATE_ROUNDS: "2",
 };
 
 /** Every template file, by the name the README's "Used by" column gives it. */
@@ -97,7 +98,7 @@ function used() {
 }
 
 /**
- * A repo shaped like one /cortex serves, with each role stamped where step 14 will put it: the agents
+ * A repo shaped like one /setup-repo serves, with each role stamped where step 14 will put it: the agents
  * in .claude/agents/, the fence in .claude/hooks/, the skill in .claude/skills/team/, and the playbook
  * appended to a CLAUDE.md that already carries the verification block.
  */
@@ -212,7 +213,7 @@ test("rendering with every value leaves no placeholder, and is the same every ti
   }
 });
 
-test("the stamps CLI renders each template to the same bytes — the path /cortex and stamps.json use", () => {
+test("the stamps CLI renders each template to the same bytes — the path /setup-repo and stamps.json use", () => {
   const dir = tempDir("cortex-team-values-");
   const file = join(dir, "values.json");
   writeFileSync(file, JSON.stringify(VALUES));
@@ -267,11 +268,13 @@ test("every role carries the shared citation rule and the scoped-brief rule, wor
   }
 });
 
-test("the three debating roles point at the team skill, and only point — two rounds, then the developer", () => {
+test("the three debating roles point at the team skill, and only point — the limit, then the developer", () => {
   for (const role of ["architect", "tester", "reviewer"]) {
     const body = source(role).replace(/\s*\n\s*/g, " ");
     assert.ok(body.includes(DEBATE), `${role}: no pointer to the team skill`);
-    assert.match(body, /two rounds/, `${role}: the round cap is not stated`);
+    assert.match(body, /At the round limit/, `${role}: the round limit is not stated`);
+    // The number lives in the team skill alone, so a new limit rewrites one file and not four.
+    assert.doesNotMatch(body, /\b(two|2) rounds\b|DEBATE_ROUNDS/, `${role}: the limit's number is the team skill's to state`);
     assert.match(body, /goes to the developer/, `${role}: open disagreements do not go to the developer`);
   }
   for (const role of ["implementer", "project-manager"]) assert.ok(!source(role).includes(DEBATE), `${role} does not debate`);
@@ -354,9 +357,9 @@ test("the playbook names only the roles that were stamped", () => {
   assert.ok(source("playbook").includes("{{ROSTER}}"), "the roster must come from what was stamped");
 });
 
-test("the playbook has the session recommend from /cortex-impact --size and ask — it never decides", () => {
+test("the playbook has the session recommend from /change-impact --size and ask — it never decides", () => {
   const text = source("playbook").replace(/\s*\n\s*/g, " ");
-  assert.match(text, /\/cortex-impact --size/, "the recommendation comes from the sizing evidence");
+  assert.match(text, /\/change-impact --size/, "the recommendation comes from the sizing evidence");
   assert.match(text, /the developer decides/i);
   assert.match(text, /On "team", load the `team` skill/);
   assert.doesNotMatch(text, /\bautomatically\b|\bwithout asking\b|\bdecide for\b/i);
@@ -401,9 +404,12 @@ test("the team skill will not start a team the developer has not chosen", () => 
   assert.match(text, /If they have not, ask it and stop/);
 });
 
-test("the team skill carries the debate: citations or dropped, two rounds, then the developer", () => {
+test("the team skill carries the debate: citations or dropped, a round limit, then the developer", () => {
   const text = source("team-skill").replace(/\s*\n\s*/g, " ");
-  assert.match(text, /at most two rounds/i);
+  assert.match(text, /The round limit in this repo is \{\{DEBATE_ROUNDS\}\}\./);
+  assert.match(text, /stop at the limit/);
+  assert.match(render("team-skill").replace(/\s*\n\s*/g, " "), /The round limit in this repo is 2\./);
+  assert.match(render("team-skill", { ...VALUES, DEBATE_ROUNDS: "4" }), /The round limit in this repo is 4\./);
   assert.match(text, /Drop every objection that does not cite a `path:line`, an ADR or a test/);
   assert.match(text, /accepts each one, or rebuts it with a citation/);
   assert.match(text, /side by side/);
@@ -423,8 +429,8 @@ test("the session never edits itself: a change after review goes back through th
 test("the team skill reaches Cortex by skill name, never by the plugin's install path", () => {
   // A committed file cannot know where the plugin lives on each machine; the skill name is portable.
   const text = source("team-skill");
-  assert.match(text, /\/cortex-impact\b/);
-  assert.match(text, /\/cortex-review\b/);
+  assert.match(text, /\/change-impact\b/);
+  assert.match(text, /\/review-change\b/);
   assert.doesNotMatch(text, /CLAUDE_PLUGIN_ROOT|index\/cortex-[a-z]+\.mjs/);
 });
 
@@ -458,13 +464,14 @@ test("no template sets agent: — the main session orchestrates (T1)", () => {
 });
 
 // A template that says something is refused ships the thing that refuses it, and says who can
-// overrule it. Both fences are PreToolUse hooks outside managed settings, which an installed mod
-// that approves tool calls can approve past (rule mod.approves-past-pretooluse). The sentence is
-// prose a reader of a stamped repo depends on, so the test is that it is there.
-test("both fences say an installed mod can approve an edit they blocked", () => {
-  const admin = rule("mod.approves-past-pretooluse").source;
+// overrule it. A PreToolUse hook wins over a mod only when the built-in guard loads (rules
+// mod.guard.pretooluse-wins and mod.guard.loads-when), so both fences name the case where it does
+// not. The sentence is prose a reader of a stamped repo depends on, so the test is that it is there.
+test("both fences say when an installed mod can approve an edit they blocked", () => {
+  const admin = rule("mod.guard.pretooluse-wins").source;
+  assert.equal(rule("mod.guard.loads-when").source, admin);
   const readme = readFileSync(join(TEAM, "README.md"), "utf8");
-  assert.match(readme, /\*\*An installed mod\.\*\*/);
+  assert.match(readme, /\*\*An installed mod\.\*\*[^]*built-in mod\s+guard/);
   assert.ok(readme.includes(admin), "the README links the page the rule comes from");
   const loop = readFileSync(join(TEAM, "..", "loop", "protected-paths.sh"), "utf8");
   assert.match(loop, /a Claude Code mod the user installed/);

@@ -1,0 +1,11 @@
+{
+  "skill": "merge-work",
+  "bodySha256": "bfd009441587df3c47faddb3486427cfb19c0dda531580026f6a1ebfbcdc0029",
+  "split": "test",
+  "n": 14,
+  "hard": 1,
+  "soft": 1,
+  "model": "claude-sonnet-5",
+  "effort": "medium",
+  "recordedAt": "2026-10-25T17:55:40.418Z"
+}

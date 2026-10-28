@@ -11,8 +11,10 @@
 import { basename, resolve } from "node:path";
 import { homedir } from "node:os";
 import { codeCoverage } from "./findings.mjs";
-import { briefCandidates, TOOLING_DIRS } from "./layers.mjs";
+import { briefCandidates, layerKeyFor, TOOLING_DIRS } from "./layers.mjs";
 import { findOrphans } from "./orphans.mjs";
+import { inTestSupportDir, isTestData } from "./langs.mjs";
+import { graphReport } from "./graph-report.mjs";
 import { ADR_DIRS, isAdrRecord } from "./adr.mjs";
 
 // Enough hues to separate the areas a reader can hold at once; past that they repeat, which is
@@ -31,10 +33,11 @@ const GREY = "#8b97ab";
 
 const CATEGORY_SHAPE = { code: "dot", docs: "square", config: "diamond", script: "triangle", other: "dot" };
 
-function areaOf(path) {
-  const cut = path.indexOf("/");
-  return cut === -1 ? "(root)" : path.slice(0, cut);
-}
+// A file's area is the one `index.areas` puts it in, so the Map, the Overview and the Areas tab
+// count one thing. The Map keyed on the first path segment instead: it listed 8 areas on this repo
+// beside an Overview that said 16, folded zustand's `src/*` areas into one `src`, and drew every
+// nested area's card grey, because no node carried that area's name.
+const areaOf = layerKeyFor;
 
 // A basename is a useless label when the convention is `index.*`: a React app drew a dozen nodes all
 // reading "index.jsx" and the map became unreadable. Barrel and route files get their directory,
@@ -120,7 +123,7 @@ const SHIMS = ["CLAUDE.md", "GEMINI.md", ".github/copilot-instructions.md", ".cu
 const isCodeish = (f) => f.category === "code" || f.category === "script";
 
 // The root area is the files at the top of the tree. `inferAreas` names it "root", which is a label,
-// not a directory: the tab offered `/cortex-brief root/` for a folder that does not exist. It is
+// not a directory: the tab offered `/write-area-brief root/` for a folder that does not exist. It is
 // recognised by its paths, so a real directory that happens to be called `root/` is still one.
 const isRootArea = (a) => (a.paths ?? []).length > 0 && (a.paths ?? []).every((p) => !p.includes("/"));
 
@@ -167,7 +170,7 @@ function buildStructure(files, areas, colorOf, { tested, labels }) {
     // Tests are the coverage signal, not a directory listing. zustand keeps every test in a
     // top-level `tests/`, and the tab said "no tests found" under each `src/` area those tests
     // import — the opposite of what the findings report said about the same files.
-    const testable = own.filter((f) => f.category === "code" && !f.isTest);
+    const testable = own.filter((f) => f.category === "code" && !f.isTest && !isTestData(f.path));
     return {
       name: a.name,
       root: brief.root,
@@ -180,7 +183,7 @@ function buildStructure(files, areas, colorOf, { tested, labels }) {
       brief: brief.own,
       inherits: brief.inherits,
       tooling: TOOLING_DIRS.has(a.name.split("/")[0]),
-      suggest: !brief.root && !brief.own && candidates.has(a.name) ? `/cortex-brief ${a.name}/` : null,
+      suggest: !brief.root && !brief.own && candidates.has(a.name) ? `/write-area-brief ${a.name}/` : null,
       key,
     };
   };
@@ -199,6 +202,40 @@ function buildStructure(files, areas, colorOf, { tested, labels }) {
     briefs,
     // Areas with code first — they are what a brief routes to — then by size.
     areas: areas.map(area).sort((a, b) => (b.code > 0) - (a.code > 0) || b.files - a.files || (a.name < b.name ? -1 : 1)),
+  };
+}
+
+// What the Map never names: a test, and a file that exists to serve tests. `isTestPath` rightly
+// keeps `src/testing/test-utils.tsx` and `tests/helpers.ts` out of the test count, since they hold
+// no test, but on bulletproof-react the first was among the most-imported files and took a label
+// meant for the code a reader came to find. This decides a label, never coverage.
+const TEST_SUPPORT_NAME = /(^|[-_.])(tests?|specs?|fixtures?|mocks?)([-_.]|$)/i;
+function testSupport(f) {
+  if (f.isTest) return true;
+  const base = f.path.slice(f.path.lastIndexOf("/") + 1).replace(/\.[^.]+$/, "");
+  return inTestSupportDir(f.path) || TEST_SUPPORT_NAME.test(base);
+}
+
+// The graph report (`lib/graph-report.mjs`), the same answer `cortex-graph.mjs` prints. Cycles keep
+// their loop and size and drop their member lists: a strongly connected group on a large repo holds
+// hundreds of paths, and the page already lists every cyclic file on the Gaps tab. `null` when the
+// index has no clusters, since hubs and bridges are read off them.
+const GRAPH_CYCLES = 20;
+function graphView(index, coverage, labels) {
+  if (!index.clusters) return null;
+  const r = graphReport(index, { coverage });
+  const label = (p) => labels.get(p) ?? labelOf(p);
+  return {
+    hubs: r.hubs.map((h) => ({ path: h.path, label: label(h.path), cluster: h.cluster, links: h.links, inbound: h.inbound, twins: h.twins })),
+    bridges: r.bridges.map((b) => ({
+      from: b.from, to: b.to, fromCluster: b.fromCluster, toCluster: b.toCluster,
+      score: b.score, between: b.between, alsoFrom: b.alsoFrom, reasons: b.reasons,
+    })),
+    bridgeCount: r.bridgeCount,
+    cycles: r.cycles.slice(0, GRAPH_CYCLES).map((c) => ({ loop: c.loop, size: c.files.length })),
+    cycleCount: r.cycles.length,
+    testCycles: r.testCycles,
+    untestedClusters: r.untestedClusters,
   };
 }
 
@@ -232,6 +269,12 @@ export function buildView(index, root, opts = {}) {
   const inMapCategory = (f) => f.category === "code" || f.category === "script";
   const mapAreas = [...new Set(files.filter(inMapCategory).map((f) => areaOf(f.path)))].sort();
   const colorOf = new Map(mapAreas.map((a, i) => [a, PALETTE[i % PALETTE.length]]));
+
+  // Clusters take the palette in id order, largest first, and only as far as it goes without a
+  // repeat. A twentieth hue that matches the second says two clusters are one; grey for the small
+  // ones says "smaller", which is true. A file with no cluster is grey as well.
+  const clusterItems = index.clusters?.items ?? [];
+  const clusterColor = new Map(clusterItems.slice(0, PALETTE.length).map((c, i) => [c.id, PALETTE[i]]));
 
   // Depth of a file in the layer stack, so the graph can be read top-down rather than as a hairball.
   const depthOf = new Map();
@@ -283,6 +326,10 @@ export function buildView(index, root, opts = {}) {
         // Anything that reaches the Map is coloured by its area; the legend swatch and the node
         // must agree, or the legend is decoration. Docs and config keep grey — they never draw.
         color: inMapCategory(f) ? colorOf.get(area) : GREY,
+        cluster: f.cluster ?? null,
+        // The Map's other colouring, by cluster. `color` stays the area's, which every other tab
+        // and the area legend read.
+        ccolor: (f.cluster && clusterColor.get(f.cluster)) || GREY,
         lines: f.lines ?? 0,
         commits: f.commits ?? 0,
         heat: Math.round(((f.commits ?? 0) / maxCommits) * 100),
@@ -293,6 +340,7 @@ export function buildView(index, root, opts = {}) {
         // not a graph.
         inMap: inMapCategory(f),
         isTest: !!f.isTest,
+        testSupport: testSupport(f),
         isEntry: !!f.isEntry,
         tested: tested.has(f.path),
         out: (f.imports ?? []).length,
@@ -351,7 +399,7 @@ export function buildView(index, root, opts = {}) {
     };
   });
 
-  const testable = coverage ? coverage.testable.length : files.filter((f) => f.category === "code" && !f.isTest).length;
+  const testable = coverage ? coverage.testable.length : files.filter((f) => f.category === "code" && !f.isTest && !isTestData(f.path)).length;
   const mapIds = new Set(nodes.filter((n) => n.inMap).map((n) => n.id));
 
   // The sequence, minus the machine. `nextSteps` carries the absolute root and the whole disk state
@@ -378,6 +426,30 @@ export function buildView(index, root, opts = {}) {
     nodes,
     links,
     areas: areaCards,
+    // The index's clusters, without their file lists: every node already carries its cluster, so
+    // listing the members again would inline each path twice. `null` when the index has none at
+    // all, which is a different answer from an empty list.
+    clusters: index.clusters
+      ? {
+          unclustered: index.clusters.unclustered ?? 0,
+          items: clusterItems.map((c) => ({
+            id: c.id,
+            hub: c.hub,
+            hubLabel: labels.get(c.hub) ?? labelOf(c.hub),
+            size: c.size,
+            cohesion: c.cohesion,
+            // Most members first, then by name, so the area a cluster mostly lives in reads first.
+            areas: Object.entries(c.areas ?? {})
+              .sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
+              .map(([name, files]) => ({ name, files })),
+            color: clusterColor.get(c.id) ?? GREY,
+            // Whether it has a hue of its own, so the legend can list it by name or fold it into
+            // "smaller clusters" without comparing colour strings.
+            coloured: clusterColor.has(c.id),
+          })),
+        }
+      : null,
+    graph: graphView({ ...index, files, edges }, coverage, labels),
     stack: index.stack ?? {},
     // Every count the page prints, computed once here and read by every tab. Two numbers that differ
     // are two different fields with two different names — `edges` is every resolved import, the
@@ -387,6 +459,9 @@ export function buildView(index, root, opts = {}) {
       lines: index.stats?.lines ?? 0,
       edges: index.stats?.edges ?? edges.length,
       mapFiles: mapIds.size,
+      // Of `areas.length` (the Overview's count, every area in the index), how many hold a file the
+      // Map draws. The rest hold only docs or config.
+      mapAreas: mapAreas.length,
       mapEdges: links.filter((l) => mapIds.has(l.source) && mapIds.has(l.target)).length,
       tests: index.stats?.tests ?? 0,
       // Coverage as a share of the code that COULD have a test — tests themselves and docs are not

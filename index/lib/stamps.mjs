@@ -1,6 +1,6 @@
 // stamps.mjs — which files Cortex wrote into a repo, and whether each is still what it wrote.
 //
-// `/cortex` stamps files from `templates/loop/` into a target repo — the hooks, `REVIEW.md`, the
+// `/setup-repo` stamps files from `templates/loop/` into a target repo — the hooks, `REVIEW.md`, the
 // verifier, the workflows — and until this record nothing said which release wrote them. A repo
 // stamped by 2.36.0 kept 2.36.0's hook after 2.39.0 fixed it for bash 3.2, and 2.39.1's Windows-path
 // fix reached only repos stamped after it. `skill-drift.mjs` answers a different question (does a
@@ -32,7 +32,7 @@
 //
 // `renderable` is the reproducibility guard, and `recordStamp` sets it, so no caller can skip it:
 // rendering the template with the recorded values (`placeholders.mjs`) must give back the file as
-// written, under the hash's rule. /cortex fills some templates partly by hand — a CI setup block,
+// written, under the hash's rule. /setup-repo fills some templates partly by hand — a CI setup block,
 // a formatter line per detected formatter — and a file whose values do not account for every line
 // it holds would lose those lines on a re-render. Such a file is still recorded (its edits are
 // still worth tracking), but a template change under it is `review`, never `update`: a caller that
@@ -65,7 +65,7 @@
 // (`stampsIgnoreRule`), as in `skill-drift.mjs`: the record only works if it is committed, and the
 // repo's own ignore rules are the witness for that.
 //
-// Adoption is for a repo /cortex stamped before this record existed (every 2.39.x install): loop
+// Adoption is for a repo /setup-repo stamped before this record existed (every 2.39.x install): loop
 // files at the locations `loop.mjs` lists (`LOOP_STAMPS`, passed in by the caller), and no record. A
 // location marked `adopt: false` is never adopted: the agent team shipped after the record, so a
 // `.claude/agents/architect.md` in a repo with no record was written by the team. Nothing about them is
@@ -88,11 +88,83 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
-import { join, posix } from "node:path";
+import { dirname, join, posix } from "node:path";
+import { fileURLToPath } from "node:url";
+import { DEFAULT_MARKETPLACE_SOURCE, cloneUrl, connectorSource, resolveSource } from "../../core/source.js";
+import { PLUGIN_ROOT, cortexDigest } from "./cortex-digest.mjs";
 import { lineDiff } from "./linediff.mjs";
 import { placeholderMatches, renderTemplate, unfilledPlaceholders } from "./placeholders.mjs";
 
 export const STAMPS_REL = ".cortex/stamps.json";
+
+/** The templates this plugin ships: `../../templates/`, the same layout in a clone and in an install. */
+export const TEMPLATES_DIR = fileURLToPath(new URL("../../templates/", import.meta.url));
+
+/**
+ * Settings: a placeholder with a value Cortex stamps unless the team asks for another. A template
+ * that gains one must still update a file stamped before it existed, so an update fills it from
+ * here and records it. Only a value the team never had to give belongs in this list: a command or
+ * a path has no default, and a file whose template gains one of those is still refused.
+ *
+ * `CORTEX_REPO` (`cortex-review.yml`, #622) is the URL every file stamped before it existed clones,
+ * so an update renders that file exactly as it was. A fork's URL is a value given at stamp time and
+ * recorded with the file; it is never a default.
+ */
+export const VALUE_DEFAULTS = { DEBATE_ROUNDS: "2", CORTEX_REPO: cloneUrl(DEFAULT_MARKETPLACE_SOURCE) };
+
+/**
+ * A first stamp fills `{{CORTEX_REPO}}` from the source this repo resolves to (`core/source.js`:
+ * `CORTEX_SOURCE`, then the connector's `source`, then upstream), unless the caller gave one. The
+ * act fills it, so no ritual has to: the instruction once lived in /setup-repo's table and measurably
+ * pulled its evals down. A directory source is refused — a CI runner cannot clone a local path.
+ */
+function withSource(repoRoot, templateText, values, env = process.env) {
+  if (Object.hasOwn(values, "CORTEX_REPO") || !unfilledPlaceholders(templateText, values).includes("CORTEX_REPO")) return values;
+  const resolved = resolveSource({ env, connector: connectorSource(repoRoot) });
+  const url = cloneUrl(resolved.source);
+  if (url === null) {
+    throw new StampRefused(
+      "directory_source",
+      `Cortex's source here is the local path ${resolved.text} (from ${resolved.from}), and a CI runner cannot clone a path on this machine, so the workflow is not stamped.`,
+    );
+  }
+  return { ...values, CORTEX_REPO: url };
+}
+
+/**
+ * `{{CORTEX_SHA256}}` (`cortex-review.yml`, docs/adr/0028) is the digest of the Cortex code the
+ * workflow will clone (`cortex-digest.mjs`), and it can only be taken of the Cortex running here. So
+ * the act fills it together with `{{CORTEX_REF}}`, as `v<this plugin's VERSION>`: a ref given by the
+ * caller for another release is refused, because its code is not on this machine to hash. A value
+ * already recorded or given is kept as it is.
+ *
+ * The same fill runs on an update of a file stamped before the placeholder existed (`moveRef`). That
+ * moves the file's recorded ref to the running release, which is the one whose template the update
+ * renders; once recorded, the pair stays as written, like every other value. Pure apart from reading
+ * this plugin's own files: no git, no network.
+ */
+function withPin(templateText, values, { moveRef = false } = {}) {
+  if (Object.hasOwn(values, "CORTEX_SHA256") || !unfilledPlaceholders(templateText, values).includes("CORTEX_SHA256")) return values;
+  const running = runningCortex();
+  if (running === null) {
+    throw new StampRefused("no_version", "this plugin's VERSION file cannot be read, so the release cortex-review.yml would pin is unknown and nothing is stamped.");
+  }
+  const ref = `v${running}`;
+  if (!moveRef && Object.hasOwn(values, "CORTEX_REF") && values.CORTEX_REF !== ref) {
+    throw new StampRefused(
+      "ref_not_running",
+      `CORTEX_REF ${values.CORTEX_REF} is not the Cortex stamping this file (${ref}). The workflow checks the code it clones against a digest of this plugin's own code, so it can only pin the release running here: stamp it with ${ref}, or from the release you want.`,
+    );
+  }
+  return { ...values, CORTEX_REF: ref, CORTEX_SHA256: cortexDigest(PLUGIN_ROOT) };
+}
+
+/** The recorded values, with each setting the template uses and the record lacks at its default. */
+function withDefaults(templateText, values) {
+  const out = { ...values };
+  for (const n of unfilledPlaceholders(templateText, values)) if (Object.hasOwn(VALUE_DEFAULTS, n)) out[n] = VALUE_DEFAULTS[n];
+  return out;
+}
 export const STAMPS_FORMAT = 1;
 
 export const STATES = ["current", "update", "review", "conflict", "edited", "missing", "retired"];
@@ -247,7 +319,7 @@ function stampsError(file, why) {
  *
  * Absent is `null` — never an empty record, because "Cortex recorded nothing here" and "Cortex
  * recorded these files" are different answers. Present but unreadable, unparseable or the wrong
- * shape is an error naming the file: a damaged record read as absent would let the next `/cortex`
+ * shape is an error naming the file: a damaged record read as absent would let the next `/setup-repo`
  * run treat every stamped file as unknown and re-stamp over the team's edits.
  */
 export function readStamps(repoRoot) {
@@ -322,7 +394,7 @@ export function forgetStamp(record, path) {
 // --- adoption ------------------------------------------------------------------------------------
 
 /**
- * The loop files an older /cortex left here, as `{ path, template }` sorted by path: every file at a
+ * The loop files an older /setup-repo left here, as `{ path, template }` sorted by path: every file at a
  * location in `sites` (`LOOP_STAMPS`) that exists — but only when there is no record. With one, `[]`:
  * a file outside an existing record was not stamped by a Cortex that records, and it is the team's.
  *
@@ -505,7 +577,8 @@ export function stampStatus({ repoRoot, record, templatesDir }) {
  * it by name. Without `paths`, every `update` file, and the other states are simply not planned.
  *
  * One more refusal: a new template can add a placeholder no recorded value fills. Rendering would
- * leave `{{OWNER}}` in the file, so that file is refused, naming it. A placeholder the file as written
+ * leave `{{OWNER}}` in the file, so that file is refused, naming it. A setting (`VALUE_DEFAULTS`) is
+ * the exception: it is filled with its default, and the update records it. A placeholder the file as written
  * still holds (it is untouched, so it is the file as written) was kept on purpose, as
  * `intent/TEMPLATE.md` keeps `{{TITLE}}`, and stays.
  *
@@ -542,7 +615,15 @@ export function planUpdates({ repoRoot, record, templatesDir, paths = null, runn
     const templateText = readFileSync(join(templatesDir, ...e.template.split("/")), "utf8");
     const fileNow = readFileSync(join(repoRoot, ...s.path.split("/")), "utf8");
     const kept = new Set(placeholderMatches(fileNow).map((m) => m.name));
-    const unvalued = unfilledPlaceholders(templateText, e.values).filter((n) => !kept.has(n));
+    let values;
+    try {
+      values = withPin(templateText, withDefaults(templateText, e.values), { moveRef: true });
+    } catch (err) {
+      if (!(err instanceof StampRefused)) throw err;
+      refused.push({ path: s.path, why: err.message });
+      continue;
+    }
+    const unvalued = unfilledPlaceholders(templateText, values).filter((n) => !kept.has(n));
     if (unvalued.length) {
       refused.push({
         path: s.path,
@@ -550,7 +631,7 @@ export function planUpdates({ repoRoot, record, templatesDir, paths = null, runn
       });
       continue;
     }
-    updates.push({ path: s.path, template: e.template, templateText, text: renderTemplate(templateText, e.values), values: e.values });
+    updates.push({ path: s.path, template: e.template, templateText, text: renderTemplate(templateText, values), values });
   }
   return { updates, refused };
 }
@@ -567,5 +648,142 @@ export function stampDiff({ repoRoot, record, templatesDir, path }) {
   const templateText = readIfFile(join(templatesDir, ...e.template.split("/")));
   if (templateText === null) return { path, state: s.state, diff: null };
   const fileText = readIfFile(join(repoRoot, ...path.split("/"))) ?? "";
-  return { path, state: s.state, diff: lineDiff(fileText, renderTemplate(templateText, e.values)) };
+  // The values an update would render with, pin included, so the diff shows what it would write.
+  let values = withDefaults(templateText, e.values);
+  try {
+    values = withPin(templateText, values, { moveRef: true });
+  } catch (err) {
+    if (!(err instanceof StampRefused)) throw err;
+  }
+  return { path, state: s.state, diff: lineDiff(fileText, renderTemplate(templateText, values)) };
+}
+
+// --- the stamp act -------------------------------------------------------------------------------
+
+/** A stamp that was refused before anything was written. `code` says which rule refused it. */
+export class StampRefused extends Error {
+  constructor(code, message) {
+    super(message);
+    this.name = "StampRefused";
+    this.code = code;
+  }
+}
+
+/**
+ * Stamp one file: render its template from `values`, write it, and record it, as one act. This is
+ * what makes "the file is what its recorded values reproduce" true by construction; a ritual that
+ * rendered with one command and recorded with another had to carry the path, the template and the
+ * values across both by hand (ADR 0016: a guarantee belongs to the act).
+ *
+ * The file is written as LF bytes, then the record. An interrupted run therefore leaves a file
+ * newer than its entry, which status reads as `conflict`, the state that asks.
+ *
+ * What is already at `path` decides whether it may be written:
+ *
+ *   - nothing there                               written (`created`)
+ *   - the same bytes the render gives             recorded, not rewritten (`unchanged`)
+ *   - a file the record holds, untouched since    written over (`replaced`): it is Cortex's own
+ *   - a file the record does not hold             refused, `not_ours`: somebody wrote it
+ *   - a file the record holds, edited since       refused, `edited`: the edit would be lost
+ *
+ * `force` writes over either refusal. It is the caller saying the developer saw the diff and said yes.
+ *
+ * Returns `{ path, template, action, unfilled, record }`. `unfilled` names the placeholders left as
+ * written because no value was given, which is right for `intent/TEMPLATE.md` and wrong elsewhere;
+ * only the caller knows which this is. Throws `StampRefused`, or a TypeError for a bad argument.
+ */
+export function stampFile({ repoRoot, templatesDir, path, template, values = {}, version, force = false }) {
+  const pp = relPathProblem(path);
+  if (pp) throw new TypeError(`stampFile: path ${pp}`);
+  const tp = relPathProblem(template);
+  if (tp) throw new TypeError(`stampFile: template ${tp}`);
+  const templateText = readIfFile(join(templatesDir, ...template.split("/")));
+  if (templateText === null) throw new StampRefused("no_template", `no template ${template} in ${templatesDir}`);
+
+  values = withPin(templateText, withSource(repoRoot, templateText, values));
+  const before = readStamps(repoRoot);
+  const text = renderTemplate(templateText, values);
+  const at = join(repoRoot, ...path.split("/"));
+  const now = readIfFile(at);
+  const entry = before?.files?.[path] ?? null;
+
+  let action = "created";
+  if (now !== null) {
+    if (hashText(now) === hashText(text)) action = "unchanged";
+    else if (entry && entry.fileSha256 === hashText(now)) action = "replaced";
+    else if (!force) {
+      throw entry
+        ? new StampRefused("edited", `${path} was edited since Cortex stamped it, and stamping it again replaces those edits. Show the diff and ask; --force writes over it.`)
+        : new StampRefused("not_ours", `${path} is already here and Cortex did not write it. Stamp beside it under another name and say to diff, or pass --force once the developer has said to replace it.`);
+    } else action = "replaced";
+  }
+
+  // The record is checked before the write, so a value the record would refuse costs no file.
+  const next = recordStamp(before, { path, template, version, templateText, fileText: text, values });
+  if (action !== "unchanged") {
+    mkdirSync(dirname(at), { recursive: true });
+    writeFileSync(at, Buffer.from(text, "utf8"));
+  }
+  writeStamps(repoRoot, next);
+  return { path, template, action, unfilled: unfilledPlaceholders(templateText, values), record: next };
+}
+
+/**
+ * Apply a plan from `planUpdates`: write each file, record it again, and write the record once.
+ * Returns the paths written. Files go first and the record last, for the reason `stampFile` gives.
+ */
+export function applyUpdates({ repoRoot, record, plan, version }) {
+  let next = record;
+  for (const u of plan.updates) {
+    writeFileSync(join(repoRoot, ...u.path.split("/")), Buffer.from(u.text, "utf8"));
+    next = recordStamp(next, { path: u.path, template: u.template, version, templateText: u.templateText, fileText: u.text, values: u.values });
+  }
+  if (plan.updates.length) writeStamps(repoRoot, next);
+  return plan.updates.map((u) => u.path);
+}
+
+// --- the stamp report ----------------------------------------------------------------------------
+
+/**
+ * Everything a reader asks of the stamp record, read once: `cortex-stamps.mjs . --json` prints it
+ * and `next.mjs` ranks from it. They assembled the same five reads separately, so a fact added to
+ * one could be missing from the other.
+ *
+ *   recorded     whether `.cortex/stamps.json` exists
+ *   cortex       the newest Cortex that wrote it, or null (no record, or adopted only)
+ *   running      this plugin's version, or null
+ *   olderPlugin  set when a newer Cortex wrote the record (`olderPlugin`)
+ *   files        the per-file status, or null with no record: never `[]`, which reads as all current
+ *   counts       files per state, or null with no record
+ *   adopt        loop files an older /setup-repo left and nothing recorded; `[]` once a record exists
+ *   ignored      the rule that keeps the record out of git, or null
+ *   empty        no record and nothing to adopt
+ *
+ * `sites` is `LOOP_STAMPS`, required for the reason `adoptionCandidates` gives. An empty repo is
+ * not asked about the ignore rule, which costs a git process, unless `whenEmpty` is set: a first
+ * install reads it before writing a record, to offer the fix inside its one confirmation.
+ * A damaged record throws, as `readStamps` does; it is never read as "no record". `git` is the
+ * seam `stampsIgnoreRule` takes, for a test.
+ */
+export function stampReport(repoRoot, { sites, templatesDir = TEMPLATES_DIR, running = runningCortex(), whenEmpty = false, git } = {}) {
+  const record = readStamps(repoRoot);
+  const adopt = adoptionCandidates(repoRoot, record, sites);
+  const empty = !record && !adopt.length;
+  const files = record ? stampStatus({ repoRoot, record, templatesDir }) : null;
+  let counts = null;
+  if (files) {
+    counts = Object.fromEntries(STATES.map((s) => [s, 0]));
+    for (const f of files) counts[f.state]++;
+  }
+  return {
+    recorded: !!record,
+    cortex: record?.cortex ?? null,
+    running,
+    olderPlugin: olderPlugin(record, running),
+    files,
+    counts,
+    adopt,
+    ignored: empty && !whenEmpty ? null : stampsIgnoreRule(repoRoot, git ? { git } : undefined),
+    empty,
+  };
 }

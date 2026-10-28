@@ -1,7 +1,7 @@
 # The agent team, stamped end to end on a real git fixture (plan step 14).
 #
-# This is the path /cortex follows: `cortex-loop.mjs --json` offers the team, `--team <roles>` gives
-# the files, values and roster, `cortex-stamps.mjs render` writes each file, `record` records it. The
+# This is the path /setup-repo follows: `cortex-loop.mjs --json` offers the team, `--team <roles>` gives
+# the files, values and roster, `cortex-stamps.mjs stamp` writes and records each whole file. The
 # promises it checks are the ones a user acts on:
 #
 #   - what is offered: every core role, the Project manager only with a plan folder, the verifier
@@ -39,7 +39,7 @@ printf '@AGENTS.md\n' > "$P/CLAUDE.md"
 cp -r "$REPO_ROOT/templates" "$TPL"
 node "$STAMPS" render loop/verifier.md --value "RUN=npm run dev" --templates "$TPL" > "$P/.claude/agents/verifier.md"
 node "$STAMPS" record "$P" .claude/agents/verifier.md loop/verifier.md --value "RUN=npm run dev" --templates "$TPL" >/dev/null 2>&1
-git -C "$P" add -A && git -C "$P" commit -q -m "an earlier /cortex pass"
+git -C "$P" add -A && git -C "$P" commit -q -m "an earlier /setup-repo pass"
 node "$INDEXER" "$P" --out "$IDX" >/dev/null 2>&1
 test_count() { node -e 'const i = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); process.stdout.write(i.stats.tests + " " + i.files.filter((f) => f.isTest).map((f) => f.path).join(","));' "$IDX"; }
 tests_before="$(test_count)"
@@ -64,12 +64,12 @@ assert_eq "[]" "$(field "$picks" 'j.needs')" "team: every value was detected, so
 assert_eq '`architect`, `tester`, `reviewer`, `project-manager`' "$(field "$picks" 'j.values.ROSTER')" "team: the roster is the team as picked"
 field "$picks" 'j.values' > "$WORK/values.json"
 
-# Walk the files the way /cortex does: render each, append the playbook, retire the verifier.
+# Walk the files the way /setup-repo does: stamp each whole file, append the playbook, retire the verifier.
 while IFS='|' read -r template path mode; do
   case "$mode" in
     write)
-      mkdir -p "$(dirname "$P/$path")" || exit 1
-      node "$STAMPS" render "$template" --values-file "$WORK/values.json" --templates "$TPL" > "$P/$path"
+      node "$STAMPS" stamp "$P" "$path" "$template" --values-file "$WORK/values.json" --templates "$TPL" >/dev/null 2>&1 \
+        || _fail "team: stamp $path"
       ;;
     append)
       { printf '\n'; node "$STAMPS" render "$template" --values-file "$WORK/values.json" --templates "$TPL"; } >> "$P/$path"
@@ -80,11 +80,6 @@ removed="$(field "$picks" 'j.upgrade.remove')"
 assert_eq ".claude/agents/verifier.md" "$removed" "team: accepting the upgrade names the verifier to remove"
 rm -f "$P/$removed"
 node "$STAMPS" forget "$P" "$removed" >/dev/null 2>&1
-while IFS='|' read -r template path; do
-  [ -n "$path" ] || continue
-  node "$STAMPS" record "$P" "$path" "$template" --values-file "$WORK/values.json" --templates "$TPL" >/dev/null 2>&1 \
-    || _fail "team: record $path"
-done < <(field "$picks" 'j.files.filter((f) => f.recorded).map((f) => [f.template, f.path].join("|")).join("\n")'; echo)
 git -C "$P" add -A && git -C "$P" commit -q -m "the team"
 
 assert_contains "$(cat "$P/CLAUDE.md")" '## Working as a team' "team: the playbook is appended to CLAUDE.md"
@@ -109,7 +104,7 @@ findings="$(node --input-type=module -e '
   const found = claudeSetupFindings(JSON.parse(readFileSync(idx, "utf8")), repo);
   console.log(found.map((f) => f.kind + ": " + f.evidence.join(" | ")).join("\n") || "none");
 ' "$REPO_ROOT" "$P" "$IDX" 2>&1)"
-assert_eq "none" "$findings" "team: every file /cortex stamped passes the claude-setup checker"
+assert_eq "none" "$findings" "team: every file /setup-repo stamped passes the claude-setup checker"
 
 fence() { printf '{"tool_input":{"file_path":"%s"}}' "$P/$1" | CLAUDE_PROJECT_DIR="$P" bash "$P/.claude/hooks/test-paths.sh" >/dev/null 2>&1; echo "$?"; }
 assert_eq "0" "$(fence test/new.test.js)" "team: the stamped fence lets the Tester edit a test"
@@ -161,3 +156,37 @@ node "$STAMPS" forget "$P" .claude/agents/tester.md >/dev/null 2>&1
 out="$(node "$LOOP" "$P" --index "$IDX" --team tester 2>&1)"; rc=$?
 assert_eq "1" "$rc" "team: a covered role nobody recorded cannot be picked"
 assert_contains "$out" 'covered by `tester`' "and the refusal names the agent that covers it"
+
+# --- the debate's round limit is a setting (ADR 0019, amended) ---------------------------------------
+# 2 unless asked. A new limit writes the team skill again and is recorded, so the next run keeps it.
+
+SKILL_MD=".claude/skills/team/SKILL.md"
+assert_contains "$(cat "$P/$SKILL_MD")" "The round limit in this repo is 2." "rounds: the team skill is stamped with the default limit"
+
+out="$(node "$LOOP" "$P" --index "$IDX" --rounds 3 2>&1)"; rc=$?
+assert_eq "1" "$rc" "rounds: the limit is asked for with the picks, never alone"
+assert_contains "$out" "needs --team" "and the refusal says so"
+out="$(node "$LOOP" "$P" --index "$IDX" --team none --rounds 9 2>&1)"; rc=$?
+assert_eq "1" "$rc" "rounds: a limit past 5 is refused"
+assert_contains "$out" "whole number from 1 to 5" "naming the range"
+
+assert_eq "2" "$(field "$(node "$LOOP" "$P" --index "$IDX" --team none 2>&1)" 'j.values.DEBATE_ROUNDS')" "rounds: unasked, the value is the one the skill holds"
+three="$(node "$LOOP" "$P" --index "$IDX" --team none --rounds 3 2>&1)"
+assert_eq "3" "$(field "$three" 'j.values.DEBATE_ROUNDS')" "rounds: asked, the value is the answer"
+assert_eq "[\"$SKILL_MD true\"]" "$(field "$three" 'j.files.filter((f) => f.mode === "write").map((f) => f.path + " " + f.refresh)')" \
+  "rounds: and the one file that states the limit is written again"
+assert_eq "[]" "$(field "$three" 'j.conflicts')" "rounds: untouched since it was stamped, so there is nothing to ask"
+
+field "$three" 'j.values' > "$WORK/values3.json"
+node "$STAMPS" stamp "$P" "$SKILL_MD" team/team-skill.md --values-file "$WORK/values3.json" --templates "$TPL" >/dev/null 2>&1 || _fail "rounds: stamp the team skill"
+assert_contains "$(cat "$P/$SKILL_MD")" "The round limit in this repo is 3." "rounds: the stamped skill carries the new limit"
+
+later="$(node "$LOOP" "$P" --index "$IDX" --team none 2>&1)"
+assert_eq "3" "$(field "$later" 'j.values.DEBATE_ROUNDS')" "rounds: a later run that asks for none keeps it"
+assert_eq "[]" "$(field "$later" 'j.files.filter((f) => f.mode === "write")')" "rounds: and writes the skill no more"
+
+# A release that changes the skill's template updates the file with the recorded limit, not the default.
+printf '\nOne more line in a newer release.\n' >> "$TPL/team/team-skill.md"
+node "$STAMPS" update "$P" "$SKILL_MD" --templates "$TPL" >/dev/null 2>&1
+assert_contains "$(cat "$P/$SKILL_MD")" "One more line in a newer release." "rounds: a template update reaches the skill"
+assert_contains "$(cat "$P/$SKILL_MD")" "The round limit in this repo is 3." "rounds: and keeps the team's limit"

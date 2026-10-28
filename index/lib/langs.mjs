@@ -1,4 +1,9 @@
 import { javaCode } from "./imports.mjs";
+import { TEST_DATA_DIRS, inTestSupportDir, isTestData } from "../../core/path-kinds.js";
+
+// The fixture and test-support rules live in `core/path-kinds.js`, because the `graph` MCP tool
+// leaves out the same files the graph report does. Re-exported so this stays the module to ask.
+export { inTestSupportDir, isTestData };
 
 // Extension → language. Deliberately small: a context manager needs to know what KIND of file
 // something is, not to be a linguist. Unknown extensions fall through to "other" and still get
@@ -76,7 +81,7 @@ const TEST_PREFIX_PATTERN = /(^|\/)test-[^/]+\.(sh|bash|zsh|py)$/;
 const SETUP_FILE = /(^|\/)(?:setup|setup-?tests|test-?setup|(?:vitest|jest|playwright)\.setup|global-?setup|global-?teardown|teardown)\.[a-z]+$/i;
 
 // Agent configuration. A hook or a skill's script under `.claude/` is named for what it guards —
-// /cortex's own `.claude/hooks/test-paths.sh` fences the Tester — so there only a file NAMED as a
+// /setup-repo's own `.claude/hooks/test-paths.sh` fences the Tester — so there only a file NAMED as a
 // test is one. Without this, installing the agent team raised the repo's test count by one.
 const AGENT_CONFIG = /(^|\/)\.claude\//;
 
@@ -84,7 +89,7 @@ const AGENT_CONFIG = /(^|\/)\.claude\//;
  * Whether a file is the kind of thing that can BE a test: code, a script, or a `.bats` suite.
  *
  * The directory patterns above say where tests live, and a test directory also holds READMEs,
- * fixtures, snapshots and — once `/cortex-brief tests` has run — an `AGENTS.md`. On pmndrs/zustand
+ * fixtures, snapshots and — once `/write-area-brief tests` has run — an `AGENTS.md`. On pmndrs/zustand
  * that brief made the index report 16 tests instead of 15, and because it names
  * `vitest.config.mts`, the coverage mention signal marked the config tested and the untested
  * finding shrank. Cortex's own output changed Cortex's findings. A document cannot run, so it
@@ -95,6 +100,17 @@ export function canBeTest(path) {
   if (/\.bats$/.test(path)) return true;
   const cat = categoryOf(detectLanguage(path));
   return cat === "code" || cat === "script";
+}
+
+// Built from the fixture list in `core/path-kinds.js`, so a fixture directory added there is test-like here.
+const TEST_LIKE_DIR = new RegExp(`(^|/)(?:tests?|__tests__|spec|examples?|mocks?|${TEST_DATA_DIRS})(/|$)`, "i");
+
+/**
+ * Under any directory a test, a fixture, an example or a mock lives in. Wider than `isTestPath` on
+ * purpose: it ranks a secret-shaped string as a likely fixture, and it never decides what is a test.
+ */
+export function inTestPath(path) {
+  return TEST_LIKE_DIR.test(path);
 }
 
 export function isTestPath(path) {

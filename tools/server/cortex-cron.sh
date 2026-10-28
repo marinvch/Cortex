@@ -26,6 +26,25 @@
 #                       unavailable", this default is the first thing to check.
 #   CORTEX_API_URL      optional; the messages endpoint. Overridable so the failure path is
 #                       testable — a hardcoded URL cannot be exercised without the network.
+#   CORTEX_SCRUB        optional; the scrubber, default tools/cortex-scrub.mjs beside this
+#                       directory. It runs core/gate.js — credentials, the employer denylist on a
+#                       home profile, personal data under CORTEX_PII — over what leaves this machine.
+#   CORTEX_DEST_CHECK   optional; the destination checker, default tools/cortex-destinations.mjs
+#                       beside this directory. It runs core/destinations.js for CORTEX_PROFILE.
+#   CORTEX_PROFILE      home (default), work or lab. On work, the API URL and every remote must be
+#                       on the approved list (CORTEX_DESTINATIONS, else ~/.cortex/allowed-destinations).
+#
+# Where things go is checked as well as what they hold (docs/adr/0030). Before the pull, the API
+# call and the push, the destination goes through the checker. An API URL it refuses means no API
+# call and the deterministic digest. A remote it refuses means the digest is committed locally and
+# not pushed, exit 4. With no checker, only a home profile goes on unchecked; any other sends nothing.
+#
+# Two things leave the server, and both pass the scrubber first. The diff, before it is sent to the
+# API: a finding aborts the run, exit 3, with nothing sent, written or pushed. The digest, before it
+# is pushed: a finding aborts the same way, with nothing committed. The log names the KIND of what
+# was found and its line, never the text. With no scrubber (no node, or this script copied alone),
+# the API is not called at all and the digest is the deterministic one — file paths the brain's
+# remote already holds — so nothing unscanned leaves.
 set -euo pipefail
 
 # A copy of cortex_root from tools/_cortex-lib.sh, which is not on the server to source: this
@@ -53,6 +72,47 @@ BRAIN_DIR="${BRAIN_DIR:-$(cortex_root || true)}"
 : "${BRAIN_DIR:?set BRAIN_DIR (or CORTEX_ROOT; AI_OS_ROOT, the older name, is still read) to your brain clone}"
 MODEL="${CORTEX_MODEL:-claude-sonnet-5}"
 API_URL="${CORTEX_API_URL:-https://api.anthropic.com/v1/messages}"
+# Resolved before the cd, from this script's own location, as server-setup.sh resolves this script.
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCRUB="${CORTEX_SCRUB:-$HERE/../cortex-scrub.mjs}"
+scrub_ready() { command -v node >/dev/null 2>&1 && [ -f "$SCRUB" ]; }
+# scrub <what> — stdin through the gate. Prints the scrubber's verdict (kinds and lines only) and
+# returns its exit code: 0 clean or warned, 2 refused, 1 could not run. Both non-zero codes stop the
+# run: a scrubber that could not decide has not cleared anything.
+scrub() {
+  local verdict code=0
+  verdict="$(node "$SCRUB" --check 2>&1)" || code=$?
+  [ -n "$verdict" ] && printf '%s\n' "$verdict" | sed "s/^/cortex-cron: $1: /" >&2
+  return "$code"
+}
+DEST="${CORTEX_DEST_CHECK:-$HERE/../cortex-destinations.mjs}"
+PROFILE="$(printf '%s' "${CORTEX_PROFILE:-}" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')"
+# dest_check <kind> <url> [--inbound] — 0 when the destination may be reached. The checker's reason
+# (host and path only) goes to stderr. Without a checker only home goes on: it allows any destination,
+# and every other profile must not send what it could not check.
+dest_check() {
+  if command -v node >/dev/null 2>&1 && [ -f "$DEST" ]; then
+    local verdict code=0
+    verdict="$(node "$DEST" check "$@" 2>&1 >/dev/null)" || code=$?
+    [ -n "$verdict" ] && printf '%s\n' "$verdict" | sed 's/^/cortex-cron: /' >&2
+    return "$code"
+  fi
+  case "$PROFILE" in ""|home) return 0 ;; esac
+  echo "cortex-cron: cannot check the $1 destination (node, and $DEST), and the $PROFILE profile sends nothing unchecked" >&2
+  return 1
+}
+# remotes_ok [--inbound] — every URL git would use for the brain's remotes, push URLs unless inbound.
+remotes_ok() {
+  local r u
+  local args=(--all --push)
+  [ "${1:-}" = "--inbound" ] && args=(--all)
+  for r in $(git remote); do
+    while IFS= read -r u; do
+      [ -n "$u" ] || continue
+      dest_check git "$u" "$@" || return 1
+    done < <(git remote get-url "${args[@]}" "$r")
+  done
+}
 # Resolve the health collector to an ABSOLUTE path before the cd below —
 # `dirname "$0"` is relative when this script is invoked by a relative path,
 # and would then point inside $BRAIN_DIR instead of the tools directory.
@@ -60,7 +120,11 @@ HL="$(cd "$(dirname "$0")" && pwd)/homelab-health.sh"
 cd "$BRAIN_DIR"
 
 # 1. sync
-git pull --ff-only -q || { echo "pull failed"; exit 1; }
+if remotes_ok --inbound; then
+  git pull --ff-only -q || { echo "pull failed"; exit 1; }
+else
+  echo "cortex-cron: not pulling — the brain's remote is not an approved destination; working from the local clone" >&2
+fi
 
 today="$(date +%F)"
 if [ "$MODE" = "--weekly" ]; then SINCE="7 days ago"; OUT="audits/${today}.md"; TITLE="Weekly audit";
@@ -73,8 +137,6 @@ changed="$(git log --since="$SINCE" --name-only --pretty=format: -- '*.md' \
 # recent note bodies as raw material (bounded, so cron stays cheap)
 material="$(git log --since="$SINCE" -p --pretty='commit %h %ad' --date=short -- '*.md' \
   | head -c 60000 || true)"
-
-mkdir -p "$(dirname "$OUT")"
 
 # 2b. homelab health — ISOLATED. This script runs `set -euo pipefail` and ends
 # in the commit+push that backs up the brain, so a failing probe must never be
@@ -106,9 +168,29 @@ if [ "$MODE" = "--weekly" ] && [ -d "$HOMELAB_REPO_DIR/.cortex" ]; then
   fi
 fi
 
-# 3a. AI summary if a key is present
+# 3a. AI summary if a key is present — and only once the diff has passed the scrubber. The diff is
+# the brain's raw history, so a credential, a denylisted employer name or (under CORTEX_PII=refuse)
+# personal data in it would otherwise go to a third party verbatim.
 summary=""
+send=0
 if [ -n "${ANTHROPIC_API_KEY:-}" ] && [ -n "$material" ]; then
+  if ! scrub_ready; then
+    echo "cortex-cron: not sending the changes to the API — the scrubber is not available (node, and $SCRUB)." >&2
+    echo "cortex-cron: set CORTEX_SCRUB to tools/cortex-scrub.mjs in a Cortex checkout to turn the summary back on; writing the deterministic digest" >&2
+  elif ! dest_check https "$API_URL"; then
+    echo "cortex-cron: not sending the changes to the API — its URL is not an approved destination; writing the deterministic digest" >&2
+  elif ! printf '%s' "$material" | scrub "the changes"; then
+    echo "cortex-cron: refusing to send the changes to the API. Nothing was sent, written or pushed." >&2
+    echo "cortex-cron: the brain's own history holds what was found: remove it (docs/erasure.md), and rotate it if it is a credential" >&2
+    exit 3
+  else
+    send=1
+  fi
+fi
+
+mkdir -p "$(dirname "$OUT")"
+
+if [ "$send" = 1 ]; then
   prompt="You are Cortex, a personal knowledge assistant. Summarize what changed in the brain over the last period as a short, useful ${TITLE,,}: 3-6 bullets of what was captured/decided, and 1-2 follow-ups worth doing. Be concise and concrete. Raw material follows:\n\n${material}"
   # Thinking counts toward max_tokens (core/claude-code.js: model.thinking.counts-toward-max-tokens),
   # so a limit sized for the reply alone can end the turn before any text is written. 16000 leaves
@@ -162,8 +244,8 @@ if [ -n "${ANTHROPIC_API_KEY:-}" ] && [ -n "$material" ]; then
   fi
 fi
 
-# 3b. write the report (AI summary if we got one, plus the deterministic change list)
-{
+# 3b. build the report (AI summary if we got one, plus the deterministic change list)
+report="$(
   echo "---"
   echo "type: $([ "$MODE" = "--weekly" ] && echo audit || echo digest)"
   echo "date: $today"
@@ -190,12 +272,25 @@ fi
     echo
     printf '%s\n' "$findings" | sed 's/^/    /'
   fi
-} > "$OUT"
+)"
+
+# 3c. scrub it before it is written, so a refused digest leaves no file to commit. The summary is
+# model output, and a model can repeat what it read. With no scrubber there is no summary (3a), and
+# what is left is file paths the remote already holds.
+if scrub_ready && ! printf '%s\n' "$report" | scrub "the digest"; then
+  echo "cortex-cron: refusing to push the $TITLE. Nothing was written, committed or pushed." >&2
+  exit 3
+fi
+printf '%s\n' "$report" > "$OUT"
 
 # 4. commit + push (skip cleanly if nothing to commit)
 git add "$OUT"
 if git diff --cached --quiet; then echo "no changes to commit"; exit 0; fi
 git commit -q -m "cron: $TITLE $today"
+if ! remotes_ok; then
+  echo "cortex-cron: committed $OUT locally and did NOT push it — the brain's remote is not an approved destination" >&2
+  exit 4
+fi
 git push -q && echo "pushed $OUT"
 
 # 5. offsite mirror — best-effort. The local push above already succeeded, so a

@@ -75,7 +75,7 @@ test("repo mode advertises the memory tools and hides the vault ones", async () 
   mkdirSync(cortex, { recursive: true });
 
   const names = await toolsFor(cortex);
-  assert.deepEqual(names, ["recall", "recall_memory", "remember"]);
+  assert.deepEqual(names, ["answer", "ask", "contract", "graph", "inbox", "recall", "recall_memory", "remember"]);
   // The vault tools assume a personal folder layout that a code repo does not have; offering them
   // here would invite an agent to write inbox/ and daily/ into someone's product repository.
   for (const vaultOnly of ["capture", "catch_me_up", "list_projects", "get_project_context"]) {
@@ -86,7 +86,8 @@ test("repo mode advertises the memory tools and hides the vault ones", async () 
 test("vault mode is unchanged", async () => {
   const vault = tempDir("vault-");
   const names = await toolsFor(vault);
-  assert.deepEqual(names, ["capture", "catch_me_up", "get_project_context", "list_projects", "recall"]);
+  // graph is here for its story ops, which read the team-brain; its code ops still refuse a vault.
+  assert.deepEqual(names, ["answer", "ask", "capture", "catch_me_up", "contract", "get_project_context", "graph", "inbox", "list_projects", "recall"]);
   assert.ok(!names.includes("remember"), "repo memory tools must not leak into a vault");
 });
 

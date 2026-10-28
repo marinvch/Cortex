@@ -7,11 +7,14 @@ holds the rules for that module alone — read it before editing the module.
 ## Invariants
 
 - **Nothing here may modify a target repository**, except by writing under `.cortex/`. `findings`
-  returns data; `/cortex-scaffold` is the separate skill that applies changes. This separation is
+  returns data; `/write-context-docs` is the separate skill that applies changes. This separation is
   what makes "the user decides" structural rather than a promise a model has to keep — if you add
   a write to a source file here, you have broken the product's central claim. **Five named
-  exceptions.** The first, `cortex-stamps.mjs update`, rewrites a file Cortex itself stamped, and only in state
-  `update` — untouched since it was recorded, re-renderable, template changed. `/cortex` runs it
+  exceptions.** The first is `cortex-stamps.mjs`, in two commands. `stamp` writes one file
+  `/setup-repo` was told to stamp, renders and records it in the same act (`stampFile`), and refuses
+  to write over a file the record does not hold or one edited since, unless `--force` carries the
+  developer's yes. `update` rewrites a file Cortex itself stamped, and only in state
+  `update` — untouched since it was recorded, re-renderable, template changed. `/setup-repo` runs each
   only for the paths the user confirmed. The rule lives in the code (`planUpdates`), not in the
   skill, because a guarantee belongs to the act (ADR 0016). Never widen it to `edited`,
   `conflict` or `review`. **And never from an older plugin:** when the record's `cortex` is newer
@@ -46,6 +49,15 @@ holds the rules for that module alone — read it before editing the module.
   runs agree exactly.
 - **A stamped file's state, adoption and the hash rule are `lib/stamps.mjs`'s header.** Where each
   loop file lands is `LOOP_STAMPS` in `lib/loop.mjs` — do not keep a second list.
+- **What the stamp record says is read once, by `stampReport`.** `cortex-stamps.mjs . --json`
+  prints it and `lib/next.mjs` ranks from it. A new fact about the record goes in the report, never
+  in one of the two readers. `TEMPLATES_DIR` is exported from `lib/stamps.mjs` for the same
+  reason: four files each resolved the plugin's `templates/` folder.
+- **A command reads the repo once.** One that holds a plan prints its last line with `loopLineOf`
+  or `nextLineOf`; `loopLine` and `nextLine` read the repo, and are for a command that has no plan
+  (`cortex-index`, and `cortex-findings` after it wrote its report). `findings.mjs` takes
+  `contextLayer`, never `readState`, which also plans the loop and asks git. `indexed` is two
+  facts under one name: in the loop state an index was handed in, in `readState` the file is on disk.
 - **A section Cortex appends to a shared file** (`current` · `outdated` · `edited` · `kept`) is
   defined in the headers of `lib/section.mjs`, `lib/sections.mjs` and `lib/shipped-sections.mjs`.
   Recomputing the roster from the agents would not do: `rosterFor` (`lib/team.mjs`) writes a
@@ -62,7 +74,8 @@ holds the rules for that module alone — read it before editing the module.
   rather than refused.
 - **Enrichment is additive.** It attaches summaries to files and never edits `index.json`, adds
   files, or removes them.
-- **`enriched.json` has one reader — `readEnrichment` in `lib/enrich.mjs` — and it returns a state,
+- **`enriched.json` has one reader — `readEnrichment`, defined in `core/index-file.js` and
+  re-exported by `lib/enrich.mjs` — and it returns a state,
   not a document.** **`ok` is the only one a caller may trust**; the states, their notes and why
   staleness never points at `merge` are in its JSDoc. The viewer declines stale enrichment — the
   policy and its argument are in `cortex-view.mjs`.
@@ -105,7 +118,9 @@ holds the rules for that module alone — read it before editing the module.
   [ADR 0003](../docs/adr/0003-git-decides-what-belongs-to-a-repo.md) holds the argument and what it
   rules out — read it before proposing a second ignore source. Which directories are skipped by
   name, and which losses are counted, is `lib/walk.mjs`'s (`AMBIGUOUS_SKIP_DIRS`, `listFiles`).
-- **"Stale" has exactly one definition, and it is `indexFreshness` in `lib/open.mjs`.** It briefly
+- **"Stale" has exactly one definition, and it is `indexFreshness`**, in `core/index-file.js` since
+  the `graph` MCP tool needed it, and re-exported by `lib/open.mjs`, which every CLI and
+  `tools/cortex-preflight.mjs` still ask. `readIndex` and `INDEX_VERSION` moved with it. It briefly
   meant two things, which is worth remembering because neither copy was wrong: preflight's was
   written when it was the only reachable definition, and the CLIs grew one because they could not
   reach `tools/`. Two right answers to one question still disagree the moment one of them changes.
@@ -134,15 +149,110 @@ holds the rules for that module alone — read it before editing the module.
   unreferenced files. Validate resolver changes against cloned repos,
   and check that every resolved target actually exists on disk; more edges is not the same as
   correct edges.
+- **Clusters are not areas, and neither replaces the other** (`lib/clusters.mjs`, whose header
+  holds the method, the rules and what makes it deterministic). Order is code-unit path order,
+  never `localeCompare`: a test pins it. Validated on seven cloned repos, each indexed twice to the
+  same bytes. Modularity, clusters against folder areas: zustand 0.445 / 0.045, flask 0.295 /
+  0.047, fzf 0.196 / −0.262, ripgrep 0.865 / 0.289, a stock Vite React-TS app 0.220 / −0.080,
+  bulletproof-react 0.699 / 0.667. got is the exception, at 0.250 / 0.251. Leiden alone scores
+  0.341 there, and the large-cluster rule costs the difference: it splits got's 41 tests into
+  groups by the helper they share, which reads better than one cluster called `test/`. Most
+  clusters name one concern: ripgrep's crates, flask's app core, CLI and sessions, zustand's
+  `shallow` across `react/` and `vanilla/`. fzf's largest (`main.go` and 18 platform files,
+  cohesion 0.105) does not, because a Go import names a whole package. Clustering took 7.6 ms on
+  bulletproof-react (410 files, 993 edges) and 505 ms on a synthetic 20,000. 37 guards mutated, 36
+  test failures. The other is the fallback that aggregates by the moved partition when refinement
+  merged nothing. Without it the same answer comes back after up to 64 idle levels.
+- **The graph report** (`core/graph.js`, re-exported by `lib/graph-report.mjs`; printed by
+  `cortex-graph.mjs`) reads clusters and cycles off the index and never recomputes either. Its
+  header holds the rules. It is in `core/` because the `graph` MCP tool returns the same hubs and
+  bridges, and so are `layerKeyFor`, `isTestData` and `inTestSupportDir` (`core/path-kinds.js`),
+  `edgeWeight` and Tarjan's `components`; `layers.mjs`, `langs.mjs`, `clusters.mjs` and `depth.mjs`
+  re-export them, so no caller here changed. Two departures from the spec
+  were measured, not chosen: the spec's +1 for a low-degree file reaching a hub fired on 27
+  bridges across nine repos and 26 were the most expected import in the repo, so it is not
+  scored; and a shared dependency or a re-export scores 2 less. Hubs and bridges leave out tests,
+  fixtures, test helpers (`inTestSupportDir`, shared with the viewer) and vendored files. Files
+  with identical importers and imports fold into one row, which is what makes Go readable. It is
+  information only: one glance line in the findings report, no offer, no finding moved (ADR 0006).
+  Validated on this repo and eight cloned ones: every hub recounted from `index.edges` and every
+  bridge's edge found on disk, 159 of 159; two runs byte-identical on each. 49 guards mutated,
+  49 test failures.
+- **Symbols come from an add-on, and the index must not need them** (ADR 0029; G4 of the code-graph
+  spec). `lib/parsers.mjs` is the only file that imports a computed path (`core/test/install.test.js`
+  holds it to that), and it loads only an install whose every file hashes to the lock
+  (`core/parser-lock.js`). `cortex-index.mjs` loads it and hands it to `buildIndex` as
+  `opts.parsers`; every other caller builds without it. Without it the index is byte-for-byte what
+  it was plus `parser: "regex"`: run on seven repos against master, that was the only field that
+  differed. With it, `index.symbols` sits beside `files` and clusters weigh calls between files too,
+  each pair once at its surest confidence (`callEdges`). `lib/symbols.mjs`'s header holds what a
+  definition and a call are, the resolution rules and the unresolved reasons. `INDEX_VERSION` did
+  not move: both fields may be ignored, and none changed meaning.
+  - **Validated** with the add-on installed into a scratch home, on zustand, got, flask and
+    bulletproof-react:
+    - Twenty call edges per repo were opened against the source: 80 of 80 right, plus 12 got
+      source-only edges and all 19 of flask's inferred ones.
+    - Every target is a listed definition, and its line names it.
+    - Cold cache, warm cache and a third run gave the same bytes on those four and on
+      vite-react-ts, fzf and ripgrep.
+  - **On bulletproof-react**, calls moved cluster hubs from barrel `index.ts` files to the
+    components behind them, and the largest cluster's cohesion went from 0.060 to 0.194.
+  - **Mutation-tested**: 54 mutants across the integrity check, the destination check, the tar
+    guards and resolution, and 53 caught. The survivor re-verifies the install after writing it,
+    which no input reaches because every byte was hashed before it was written.
+  - **The cache key carries a digest of `symbols.mjs` itself** (`EXTRACTOR_VERSION`), so an edit
+    there cannot reuse an extraction made by older code. Without it, a fix looked like it had changed
+    nothing, because every file came from the cache.
 - **The route map** (`lib/routes.mjs`; design and limits in
   [`docs/specs/2026-09-27-route-map-design.md`](../docs/specs/2026-09-27-route-map-design.md)) was
   validated on the Harbor workspace (7/7 calls, 3/3 gateway routes, each to one repo), the RealWorld
   React + Spring pair (22/22 calls, 19/19 handlers) and spring-petclinic; every cited `file:line`
-  was opened and checked.
+  was opened and checked. Since #621 it has two readers, `cortex-routes.mjs` and the contract
+  below, and reads Express-style, NestJS, FastAPI and Flask handlers and Python calls too.
+  Validated on node-express-realworld (20/20 handlers), nestjs-realworld (21/21, global prefix
+  applied), full-stack-fastapi-template (23/23 handlers, and 23 generated-client calls with the
+  right verbs) and pallets/flask (every example route, none of the five docstring examples in its
+  library source). A mount prefix in another file (`app.use("/api", router)`,
+  `include_router(r, prefix=…)`) is not followed, so those paths lack it: a floor, stated.
+- **The contract** (`lib/contract.mjs`, `cortex-contract.mjs`, #621) is what a repo publishes to a
+  team-brain: `serves` from an OpenAPI/Swagger file, else from `index.routes.handlers`; `calls`
+  from `index.routes.calls`; `events`; `unread`. **It reads the route map and never detects routes
+  itself** — a second detector would disagree with the first. YAML goes through `parseYaml`, a
+  subset reader that throws `YamlUnsupported` (anchors, merge keys, complex keys) rather than guess;
+  the file is then reported in `unread`. No line numbers and no query strings, so an unrelated
+  edit is not a contract change. It never writes into a team-brain: `mcp/` publishes. Validated on
+  swagger-petstore (19/19 operations, ids and response schemas, `servers` prefix applied), and two
+  extracts of each of five repos were byte-identical.
+- **Story links** (`lib/stories.mjs`, `cortex-stories.mjs`, R3 of the role-packs design) are the
+  contract's sibling: which ticket keys this repo's history names, the commits and files each
+  touched, and each file's cluster, hub flag and coverage. What a key is, and whether a message or a
+  branch carries it, is `core/story-key.js`, because `mcp/` reads the same keys; `mcp/` publishes.
+  - **Confidence is the evidence**: a key in a commit message is `extracted`, a key only in a branch
+    name is `inferred`. The branch in a merge subject is the branch's evidence, never the message's.
+  - **A PR number is not a story**: GitHub's merge and squash subjects, a body line ending `(#N)` and
+    a quoted revert suffix are `prs` on the commit.
+  - **It refuses a stale index (exit 2)**, unlike the contract, because every link carries the
+    index's clusters and coverage. It reads git, so outside git it refuses too.
+  - **No commit text and no author is written**: a commit is its short sha and its PR numbers.
+  - **Validated** on zustand and got, 400 commits each. Ten links were opened against `git show`:
+    8 right, each file list equal to what git says the commit changed. The two wrong are PR
+    numbers named in prose (`types dropped in #2462`), which no rule can tell from an issue; a
+    mirrored story never holds a PR, so `risk` does not rank them. The first run read zustand's v5
+    squash body, which lists 20 merged PRs as `* title (#N)`, as 20 stories: the body-line and
+    revert rules came from that, and took zustand from 25 keys to 5. On this repo's 1,203 commits
+    the only Jira-shaped false key was `PSR-4`, now a stop prefix.
 - **A file about tests is not a test** (`isTestPath`, `lib/langs.mjs`): a runner's setup file in a
   test directory, and anything under `.claude/` that is not named as a test. Compared with the old
   rule over 5,581 files in ten public repos: four files changed, all setup files with no test in
   them (zustand, three-flatland, create-react-app), and none became a test. Six guards mutated, six failures.
+- **A fixture is test data, not code that needs a test** (`isTestData`, `lib/langs.mjs`): code under
+  a `fixture`, `fixtures`, `__fixtures__` or `testdata` directory leaves coverage's denominator.
+  Outside a test directory it is not a test either, so it lends no coverage. `inTestPath` beside
+  it, which ranks a secret as a likely fixture, is built from the same list. `solutions/` stays
+  out: a Next.js app routes it. Run on seven repos: 959 files moved in typescript-eslint, each an
+  AST fixture, its generator or a fixture project's config, none imported from outside a fixture
+  directory; 13 in this repo; none in cli/cli, cobra, got, react-router or jest, whose fixtures
+  sit in test directories already. Eleven guards mutated, eleven failures.
 - **Coverage uses three signals** — name, import, and a quoted string mention — and lives in
   `lib/coverage.mjs`, shared by `findings.mjs` and `impact.mjs`. Each alone misreports: naming
   alone called `mcp/lib` untested when its tests live in `mcp/test`; a CLI spawned as a subprocess
@@ -153,7 +263,9 @@ holds the rules for that module alone — read it before editing the module.
   Validated on the first upgraded repo (#462): 12 findings, all real. The `no-script`, description
   and `premise` checks were run on 13 public repos holding 116 skills: one description finding,
   real (emanote), after a first pass called "canvas/WebGL/Three.js" a path (three-flatland).
-  Mutation-checked: 15 guards, each breaking a test.
+  Mutation-checked: 15 guards, each breaking a test. It also reports a `mirror` finding when the
+  `.agents/skills/` copy of a skill differs from its `.claude/skills/` source
+  ([ADR 0031](../docs/adr/0031-one-instruction-file-and-a-skills-copy-for-agents-that-need-it.md)).
 - **`cortex-impact.mjs` reads the graph backwards** — who imports me, not what do I import — and
   every count it returns is a floor, named `atLeast` so a caller cannot print it as a total.
 - **`--size` recommends and never decides** (`lib/sizing.mjs`). A finer sizing-local area key was
@@ -166,6 +278,19 @@ holds the rules for that module alone — read it before editing the module.
   over 2,990 commits of ten public repos: an import of an assertion library, a runner hook counted
   as a test, and `@ts-expect-error` in a type test were the false positives, and each is a test now.
   Change a pattern only with a run over real history; the fixtures agreed with every one of those.
+- **`cortex-review --rules` lists what each rule in the briefs names, and never says a rule is
+  enforced** (`lib/rule-ledger.mjs`; the design and its numbers are in
+  [`docs/specs/2026-10-12-rule-ledger-design.md`](../docs/specs/2026-10-12-rule-ledger-design.md)).
+  A rule is a list item under a heading that says invariants, gotchas or rules: the sections
+  `templates/target-AGENTS.md` stamps. Reading any bold-led item was built first and dropped. On
+  vercel/ai all 21 such items were definitions, and the template's own invariants are plain items.
+  Run on this repo and six public ones: nine rows outside this repo, each opened and each a rule.
+  A rule may name a type instead of a path (`ShipmentServiceTest.someMethod`), which counts when
+  one indexed file is named for it and the name starts with a capital. That came from the first
+  scaffolded repo it met: `/write-area-brief` wrote 16 rules into a Java service, seven ended with a
+  real test named that way, and the ledger counted none. After the change all 20 rows there were
+  opened and each is in the right state. 42 guards mutated, 41 test failures, the other an
+  equivalent program. Add a heading word only with real briefs that use it for rules.
 - **Every path two change sets compare goes through `normalizeChangedPath`** (`lib/changed.mjs`).
   `--against` itself is `lib/overlap.mjs`'s header.
 - **Where ADRs live is `lib/adr.mjs`'s one answer** (`isAdrPath`, `adrLocation`); no reader keeps
@@ -215,6 +340,28 @@ description) has a test.
   anthropics/claude-code-playground (each reports `mod-present` and nothing else), with nine guards
   mutated and nine test failures.
 
+- **A permission rule is read for its shape, never for what it would match.** Three findings read a
+  project or local settings file: a path rule for `Write`, `NotebookEdit`, `MultiEdit` or `Glob`
+  (`permission-rule-never-matched`), a `defaultMode` of `auto` or `bypassPermissions`
+  (`default-mode-ignored-in-project`), and a `.claudeignore` anywhere in the tree
+  (`claudeignore-no-effect`). A bare tool name is matched at the tool level and is not reported. A
+  plugin's `hooks.json` is not a settings file. Run on eleven public repos and compared with a
+  plain grep of the same files: four of four, three of three and two of two, and nothing in
+  anthropics/claude-code or superpowers. Twelve guards mutated, twelve test failures.
+
+- **Which frontmatter is unreadable was learned from `claude plugin validate`, not from YAML.**
+  The validator (2.1.296) repairs some blocks a YAML parser rejects, so each shape was put to it.
+  It rejects a value that ends in a colon, a continuation line holding a colon, and an unindented
+  line that is neither a key nor a list item. `readFrontmatter` returns `broken` for those. A
+  one-line value holding `": "` parses with LF endings and is rejected with CRLF, so it comes back
+  `ok` with `fragile` set: the two unreadable findings report it and every other check still reads
+  the block. It is reported whatever the endings on this checkout, because the index must not
+  differ between a Windows clone and a Linux one. A duplicate key and an extra key are accepted
+  and stay `loose`. Across the fourteen plugins in anthropics/claude-code, superpowers and
+  tdd-guard the validator rejects four files and `broken` names the same four; 658 other files
+  with frontmatter in eleven repos report none. Fourteen guards mutated, fourteen test failures.
+  Re-run the probe before changing any of it: the repair is not documented and may change.
+
 ### How the scoped briefs load — `lib/instructions.mjs`
 
 - **A fact, not a finding.** Under a root `CLAUDE.md`, Claude Code does not read a subdirectory's
@@ -238,6 +385,22 @@ description) has a test.
   reviews other reviewers' comments. Mutation-checked: 32 guards, each breaking a test.
 
 ### The team offer — `lib/team.mjs`
+
+- **The debate's round limit is the team's one setting, and its default lives in `stamps.mjs`.**
+  `VALUE_DEFAULTS` is what lets a template gain `{{DEBATE_ROUNDS}}` and still update a file stamped
+  before it; any other new placeholder is refused. `CORTEX_REPO` (`cortex-review.yml`) is the other
+  entry: upstream's clone URL, which every file stamped before #622 holds. A first stamp fills
+  `CORTEX_REPO` itself from `core/source.js` (`withSource` in `stamps.mjs`) and refuses a directory
+  source; /setup-repo's table does not mention it, because the instruction there measurably lowered
+  that skill's evals. `CORTEX_SHA256` is filled the same way (`withPin`, [ADR 0028](../docs/adr/0028-stamped-ci-verifies-cortex-by-content-digest.md)):
+  the digest of this plugin's `core/` and `index/` (`cortex-digest.mjs`), with `CORTEX_REF` set to
+  `v<VERSION>` beside it — a ref for another release is refused. An update of a file stamped before
+  it fills the pair too, which is the one case an update moves a recorded value. The workflow's
+  inline check is a second copy of `cortexDigest`; `test/cortex-digest.test.mjs` runs one against
+  the other. `team.mjs` reads the limit in this order: the
+  `rounds` option, the value in the team skill's record, the default. Only
+  `templates/team/team-skill.md` may hold the placeholder: the roles and the playbook say "the round
+  limit", and `team-templates.test.mjs` fails a role that states a number.
 
 - Validated on kapi-sprints (offers the architect only; four roles covered), octez-manager (tester
   and Project manager; `docs/plans/` exists) and zustand (no agents: four roles, the Project manager

@@ -5,7 +5,7 @@
 [ADR 0004](../docs/adr/0004-no-runtime-dependencies.md).
 
 The split is by reader, not by taste. A tool a *user* runs on a machine that may not have Node is
-bash (`cortex-init.sh` is curl-pipeable into any repo). A tool that reads structured state the code
+bash (`cortex-init.sh` is one self-contained file you can run in any repo). A tool that reads structured state the code
 already models — the version sites, the capability floors, the profile policy — is `.mjs`, so it
 imports that model instead of re-deriving it in shell. `cortex-preflight.mjs` is the clearest case:
 re-implementing `core/profile.js` in bash would be a fourth copy of the firewall rule.
@@ -24,9 +24,15 @@ Run one command inside a target repo and it scaffolds an `AGENTS.md` + agent shi
 # from a clone of Cortex, inside the target repo:
 bash /path/to/cortex/tools/cortex-init.sh
 
-# or one-liner, no clone:
-curl -fsSL https://raw.githubusercontent.com/marinvch/Cortex/master/tools/cortex-init.sh | bash
+# or a shallow clone of one release, then run it from there — replace v<release> with a tag from
+# github.com/marinvch/Cortex/releases:
+git clone --depth 1 --branch v<release> https://github.com/marinvch/Cortex.git /tmp/cortex
+bash /tmp/cortex/tools/cortex-init.sh
 ```
+
+There is deliberately no `curl … | bash` line here. A pipe from `master` runs whatever the branch
+holds at that minute, unread, with your shell's permissions; a tagged clone is a file you can read
+before you run it, and the same file every time.
 
 ### Non-interactive (CI, scripts, no TTY)
 With no TTY it reads answers from stdin (name, what-it-does, key rule, agents) — blanks fall back
@@ -53,7 +59,7 @@ bash tools/cortex-init.sh --yes
    manager, `tsconfig` (strict + `@/*` alias), eslint/prettier/CI presence, README first line,
    source dirs. Maps deps → framework (Next.js, Nuxt, Remix, Vue, Svelte, React, Express).
 2. **Detects an old engine** (`.ai-os/`, `.github/ai-os/`, an MCP entry whose command points into
-   `.ai-os/`) and tells you to run `/migrate-engine` first so its memory isn't lost. An entry named
+   `.ai-os/`) and tells you to run `/migrate-legacy-engine` first so its memory isn't lost. An entry named
    `ai-os` that runs Cortex's own `mcp/server.js` is a current registration, not the engine.
 3. **Suggests skills** for the stack (e.g. React → `vercel-react-best-practices`).
 4. **Scaffolds** into the current repo only (existing files → `*.bak`): `AGENTS.md` (source of
@@ -66,7 +72,7 @@ bash tools/cortex-init.sh --yes
 
 ### Register with your personal vault (opt-in)
 `--register-to-vault <path>` writes a **metadata-only** stub to `<vault>/projects/<repo>.md` (name,
-path, stack, date). No code or secrets — the privacy firewall holds. Vault companion: `/scan-projects`.
+path, stack, date). No code or secrets — the privacy firewall holds. Vault companion: `/register-projects`.
 
 ## `cortex.sh` — the one viewer app (graph · notes · repos · gaps)
 
@@ -136,11 +142,45 @@ node tools/cortex-preflight.mjs --json
 
 It writes nothing. The profile half is **not** re-derived here — it comes from `core/profile.js`,
 which reads only `CORTEX_PROFILE` and is the one place that rule lives. Exit 1 means a path you named
-would be committed, which is the answer `/capture`, `/wizard` and `/cortex-audit` each need before
+would be committed, which is the answer `/quick-note` and `/audit-notes` each need before
 writing anything sensitive; with no paths it always exits 0.
 
 Staleness is mtime-based, so a fresh clone reads as stale. That error points at re-running a cheap
 deterministic index; the opposite error hands someone a confident map of code that has moved.
+
+It also reports the **employer denylist** (`core/denylist.js`): not applied off `home`, `empty` when
+there is no file, `MISSING` when `CORTEX_DENYLIST` names none, otherwise the entries by kind and any
+line that could not be used. It never prints an entry.
+
+## `cortex-scrub.mjs` — the publish gate, for a shell script
+
+```bash
+node tools/cortex-scrub.mjs --check < text     # or: --check <file>
+```
+
+Runs `core/gate.js` — credentials, the employer denylist on `home`, personal data under `CORTEX_PII`
+— over text a shell script is about to send or push. Exit 0 is clean (a personal-data warning goes
+to stderr), 2 is refused, 1 is "could not run" (a bad `CORTEX_PROFILE` or `CORTEX_PII`, an
+unreadable file). It names kinds and lines and never the text. `server/cortex-cron.sh` runs it over
+the diff before the API call and over the digest before the push; `CORTEX_SCRUB` points the cron at
+it when the cron script was copied somewhere without it.
+
+## `cortex-parsers.mjs` — the optional parser add-on
+
+```bash
+node tools/cortex-parsers.mjs install [--registry <https origin>]
+node tools/cortex-parsers.mjs status [--json]
+node tools/cortex-parsers.mjs remove
+```
+
+`install` downloads the packages pinned in `index/parsers.lock.json` (the WebAssembly tree-sitter
+runtime and its JavaScript, TypeScript, TSX and Python grammars) and writes only under
+`~/.cortex/parsers/<lock digest>/`. It checks the registry against the approved-destinations list on
+a `work` profile, each tarball's sha512 and each file's sha256 against the lock, and refuses a
+tarball holding a link or a path that leaves it. `--registry` fetches the same paths from a mirror.
+`status` says whether what is installed matches the lock, and lists installs made from another lock.
+`remove` deletes this lock's install. Exit 0 is done, 2 is refused, 1 is could not run. With the
+add-on installed, `cortex-index.mjs` also writes `index.symbols`; without it, nothing changes.
 
 ## `cortex-plugin-check.mjs` — is the Cortex you run the Cortex you edit
 
@@ -167,7 +207,7 @@ read another repository.
 Nothing announces a mismatch: every command is present, every skill loads, and the model follows last
 week's instructions against this week's code — so a fix that was correct looks broken. Updating the
 marketplace alone does **not** move the installed cache, which is why each stage is reported
-separately instead of as one version number. Read-only. `/plugin-sync` is the ritual around it.
+separately instead of as one version number. Read-only. `/update-plugin` is the ritual around it.
 
 ## `cortex-claude-docs.mjs` — are the Claude Code rules still what the docs say
 
@@ -263,6 +303,37 @@ every other version with a changelog section and no tag. The notes file is writt
 `release`. It creates no tag and no release, and reads tags with `git ls-remote`, so a tag that
 exists only in the checkout decides nothing.
 
+## `cortex-pack.mjs` — the role pack for one job
+
+A person who works in Claude Code installs the plugin. A project manager in Claude Desktop or
+claude.ai, or an architect outside the repo, installs a pack instead: the skills their job is
+offered (`JOB_SKILLS` in `core/job.js`) that work without Claude Code, plus the MCP entry that
+reaches the Cortex server ([the design](../docs/specs/2026-10-25-role-packs-design.md), R2).
+
+```bash
+node tools/cortex-pack.mjs pm --list           # what the pack holds and what needs Claude Code; writes nothing
+node tools/cortex-pack.mjs pm [--out DIR]      # DIR/cortex-pack-pm/ and DIR/cortex-pack-pm-<version>.zip
+node tools/cortex-pack.mjs --all [--out DIR]   # every job; the release workflow runs this
+node tools/cortex-pack.mjs --check             # build all in memory, verify each, exit 1 on a problem
+```
+
+`DIR` defaults to `cortex-packs/`, which `.gitignore` covers: packs are generated from `skills/`
+and never committed. A pack folder holds `README.md`, `pack.json`, `skills/<name>/` (each skill,
+adapted), `zips/<name>.zip` (the same, to upload) and `mcp/` (entries for Claude Desktop, Copilot,
+Gemini CLI and Codex, with placeholders where a path goes). Each release attaches one zip per job.
+
+- **Only portable skills go in.** The definition is in [`AGENTS.md`](AGENTS.md#a-pack-skill-is-portable)
+  and in `_pack.mjs`'s header. A skill that fails it is listed in the pack's README, with why.
+- **Deterministic.** Two builds of one tree are the same bytes: lists sorted, line endings LF,
+  zips stored rather than deflated, every entry dated 1980-01-01.
+- **Nothing private.** No credential (every text passes `core/scrub.js`'s scan, or nothing is
+  written) and no path on the building machine.
+- **It replaces only its own output.** A folder in the way with no `pack.json` for that job is
+  refused, untouched.
+
+`tools/test/cortex-pack.test.sh` pins each pack's contents, builds twice and compares, and fails
+each point of the portable definition on a fixture.
+
 ## `cortex-site-facts.mjs` — the facts a public page states, read from source
 
 The public site restated Cortex's facts by hand and drifted from v0.15 to v2.38 unnoticed (#415).
@@ -272,7 +343,7 @@ as `site-facts.json`, so a page can render them and `--check` can name what move
 ```bash
 node tools/cortex-site-facts.mjs                    # print the facts
 node tools/cortex-site-facts.mjs --out <file>       # write them
-node tools/cortex-site-facts.mjs --check <file>     # exit 1, one line per changed fact ("ritual /resume added")
+node tools/cortex-site-facts.mjs --check <file>     # exit 1, one line per changed fact ("ritual /resume-work added")
 node tools/cortex-site-facts.mjs --check <file> --json
 ```
 
@@ -281,9 +352,9 @@ table joined with the skill folders, and a row or folder the other lacks **fails
 rather than being skipped. MCP tools come from the checkout's own `mcp/server.js`, spawned in repo
 mode and vault mode and asked for `tools/list` — what users get, not a reading of `mcp/lib/`.
 
-## `cortex-site-demo.mjs` — a `/cortex` run on three small repos, captured for the site
+## `cortex-site-demo.mjs` — a `/setup-repo` run on three small repos, captured for the site
 
-The site's home page plays a `/cortex` run step by step. This records the output it plays, so the
+The site's home page plays a `/setup-repo` run step by step. This records the output it plays, so the
 walkthrough is what Cortex prints and not a copy somebody typed. It builds three repos in the OS
 temp dir, runs the indexer, the findings and the loop on each, and removes them:
 
@@ -299,7 +370,7 @@ node tools/cortex-site-demo.mjs --check <file>   # exit 1 when <file> is not wha
 
 Byte-identical across runs: no timings, no absolute paths, no commit ids. The apply step is not
 run, because a model does that; each loop row names the paths it would write and the site shows
-those. It needs `git` on the path, calls no network, and exits 2 when a CLI fails. `/site-sync`
+those. It needs `git` on the path, calls no network, and exits 2 when a CLI fails. `/sync-website`
 refreshes the file together with `site-facts.json`; nothing checks it on every push, since a
 reworded loop row is not drift until a release ships it.
 
@@ -323,7 +394,7 @@ problem or a missing front door.
 **It reads a directory holding everything the user has ever typed, and extracts skill names and
 timestamps only** — no prompt text, in any output mode. `tools/test/skill-usage.test.sh` asserts that
 first, before it asserts any counting, and points every case at `CORTEX_SESSIONS_DIR` so no test ever
-reads real transcripts. `/skill-audit` is the ritual around it.
+reads real transcripts. `/trim-agent-docs` is the ritual around it.
 
 ## `cortex-skill-graph.mjs` — which rituals reach which
 
@@ -334,14 +405,13 @@ maintained list would be a second copy, which is the failure it exists to catch.
 ```bash
 node tools/cortex-skill-graph.mjs               # in/out counts, plus anything stranded
 node tools/cortex-skill-graph.mjs --check       # exit 1 if a ritual is isolated both ways
-node tools/cortex-skill-graph.mjs cortex-brief  # one ritual's neighbourhood
+node tools/cortex-skill-graph.mjs write-area-brief  # one ritual's neighbourhood
 ```
 
 Isolated in one direction is normal — a router is nearly all outbound, a shared discipline nearly
 all inbound. Isolated in **both** is the defect, and it has no error state: the ritual still works
-when you type its name, it is just never reached. `/wizard` and `/team-add` each sat that way, so
-every ritual that scaffolded a repo needing manual credential setup re-explained the steps instead of
-handing off to the skill that writes the script.
+when you type its name, it is just never reached. `/join-team` sat that way: `/create-team` created a
+team-brain and never named the command a member runs to join it.
 
 A ritual genuinely triggered from outside declares `reached-by: <what triggers it>` under its
 frontmatter's `metadata:` map and is reported rather than failed. `tools/test/skill-graph.test.sh` pins all of it,
@@ -379,5 +449,5 @@ Without the variable the same file runs against a Next.js-shaped repo it builds 
 which is what keeps it working on every machine — a test that names a path on somebody's disk runs
 on exactly one.
 
-When you do want the real thing, `/cortex-install` is the ritual, and it asks before the first
+When you do want the real thing, `/setup-repo` is the ritual, and it asks before the first
 write.

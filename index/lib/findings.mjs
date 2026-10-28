@@ -5,11 +5,13 @@ import { scan } from "../../core/scrub.js";
 import { MAX_TEXT_BYTES, scannedForSecrets, textSource } from "./repo-text.mjs";
 import { buildCoverage, testStem } from "./coverage.mjs";
 import { UNRESOLVED_LANGUAGES } from "./imports.mjs";
+import { inTestPath, isTestData } from "./langs.mjs";
 import { findOrphans } from "./orphans.mjs";
 import { ENRICHED_REL } from "./enrich.mjs";
-import { readState } from "./next.mjs";
+import { contextLayer } from "./next.mjs";
 import { claudeSetupFindings } from "./claude-setup.mjs";
 import { leavesNotLoaded, leavesNote } from "./instructions.mjs";
+import { glanceLine, graphReport } from "./graph-report.mjs";
 
 // Findings are PROPOSALS. Nothing here edits a repository — this module returns data and the
 // caller writes exactly one report file. The skill that finds things and the skill that changes
@@ -92,7 +94,8 @@ export { testStem };
  * was the subset in directories dense enough to list, the 26 was everything, and neither surface
  * said which it was. The predicate lives here once; the grouping below is a view of it.
  *
- * `testable` is non-test `code` files — the denominator every coverage figure divides by.
+ * `testable` is non-test `code` files outside a fixture directory — the denominator every coverage
+ * figure divides by.
  */
 export function codeCoverage(index, text) {
   // Three signals, because each alone misreports. Naming catches `paths.js` ← `paths.test.js` even
@@ -104,11 +107,16 @@ export function codeCoverage(index, text) {
   const testable = [];
   const untested = [];
   for (const f of index.files) {
-    if (f.category !== "code" || f.isTest) continue;
+    if (!needsTest(f)) continue;
     testable.push(f.path);
     if (!coverage.isCovered(f.path)) untested.push(f.path);
   }
   return { coverage, testable, untested };
+}
+
+/** Code a test should cover. A fixture is what a test reads, so it never needs a test of its own. */
+function needsTest(f) {
+  return f.category === "code" && !f.isTest && !isTestData(f.path);
 }
 
 /** Production modules that no test covers: the total, and the directories dense enough to list. */
@@ -117,7 +125,7 @@ function untestedAreas(index, { untested }) {
 
   const byDir = new Map();
   for (const f of index.files) {
-    if (f.category !== "code" || f.isTest) continue;
+    if (!needsTest(f)) continue;
     const covered = !missing.has(f.path);
     const dir = f.path.includes("/") ? f.path.split("/").slice(0, -1).join("/") : ".";
     if (!byDir.has(dir)) byDir.set(dir, { dir, code: 0, untested: 0, commits: 0, examples: [] });
@@ -198,7 +206,7 @@ export function analyse(index, root, { text = textSource(root, { index }) } = {}
   // prints `nextLine()` as its footer — so a repo whose only agent doc was `.cursorrules` was told
   // "No agent context file" and, four lines later, "Reconcile the agent docs that were already
   // here". The claim was not merely narrow, it was false: an agent does load that file.
-  const layer = readState(root, index);
+  const layer = contextLayer(root);
 
   if (!layer.rootBrief && !has("CLAUDE.md")) {
     // A repo carrying another tool's brief is not starting from zero, and the offer is not the same
@@ -242,7 +250,7 @@ export function analyse(index, root, { text = textSource(root, { index }) } = {}
           `AGENTS.md is ${size}`,
           canCut
             ? "A single large context file is loaded in full on every turn, whether or not it is relevant. Splitting the area-specific parts into scoped leaves with a routing table keeps the root small and loads detail only where work happens."
-            : "A single large context file is loaded in full on every turn, whether or not it is relevant. This root already routes to a leaf for every area that wants one, so there is nothing left to split out — what has grown is the root's own prose. That is a reading job rather than a structural one: run `/optimize-context` on this file. Cortex does not offer to do it here, because measuring the size of a document is not the same as knowing which of its sentences is redundant.",
+            : "A single large context file is loaded in full on every turn, whether or not it is relevant. This root already routes to a leaf for every area that wants one, so there is nothing left to split out — what has grown is the root's own prose. That is a reading job rather than a structural one: run `/trim-agent-docs` on this file. Cortex does not offer to do it here, because measuring the size of a document is not the same as knowing which of its sentences is redundant.",
           [],
           // Split into leaves — never re-scaffold. The root file here is curated, and the
           // never-clobber rule is the whole reason it survives a second install.
@@ -305,7 +313,7 @@ export function analyse(index, root, { text = textSource(root, { index }) } = {}
   const MARKER = "cortex:allow-secrets";
   const MARKER_HEADER_LINES = 10;
   // Kept in step with tools/test/dormant-exemptions.test.sh, which enforces the same rule on this
-  // repo. Two different answers to "is this file exempt" is the drift /cortex-review exists to find.
+  // repo. Two different answers to "is this file exempt" is the drift /review-change exists to find.
   const markerLine = (text) => {
     const head = text.split("\n", MARKER_HEADER_LINES);
     const i = head.findIndex((l) => l.includes(MARKER));
@@ -375,20 +383,25 @@ export function analyse(index, root, { text = textSource(root, { index }) } = {}
     // single match was a test fixture, a placeholder or a comment. A tool that cries wolf on four
     // of six respected repos teaches people to skip the section, and then it fails on the one that
     // matters. So: critical only when something outside a test path matched.
-    const inTestPath = (p) => /(^|\/)(tests?|testdata|__tests__|spec|fixtures?|examples?|mocks?)(\/|$)/i.test(p);
     const production = leaky.filter((l) => !inTestPath(l.path));
+    const fixtures = leaky.filter((l) => inTestPath(l.path));
     const allFixtures = production.length === 0;
+    const files = (n, what = "file") => `${n} ${what}${n === 1 ? "" : "s"}`;
+    // The title counts what the list shows, production first. It once counted production alone
+    // over a list of every match, so the critical heading said 4 above 11 rows.
     out.push(
       finding(
         allFixtures ? "medium" : "critical",
         "security",
         allFixtures
-          ? `Secret-shaped strings in ${leaky.length} test file${leaky.length === 1 ? "" : "s"}`
-          : `Possible secrets in ${production.length} file${production.length === 1 ? "" : "s"}`,
+          ? `Secret-shaped strings in ${files(leaky.length, "test file")}`
+          : `Possible secrets in ${files(production.length)}` +
+              (fixtures.length ? `, and ${files(fixtures.length, "test file")}` : ""),
         allFixtures
           ? "Every match sits under a test or fixture path, so this is very likely intentional — test certificates and dummy credentials are normal. Reported rather than hidden because Cortex cannot tell a fixture from a real key that was filed in the wrong place. Add a `cortex:allow-secrets` marker in the file's first 10 lines to settle it — a marker further down is read as prose about the mechanism, not as a claim about the file."
-          : "Cortex refuses to write memory containing these patterns, and they should not be in the repo either. Verify each one — some will be test fixtures or examples, which is exactly why this is reported rather than acted on.",
-        leaky.slice(0, 20).map((l) => `${l.path}: ${l.hits.map((h) => h.kind).join(", ")}`),
+          : "Cortex refuses to write memory containing these patterns, and they should not be in the repo either. Verify each one — some will be test fixtures or examples, which is exactly why this is reported rather than acted on." +
+              (fixtures.length ? " The files outside a test path are listed first; the test files after them are very likely fixtures." : ""),
+        [...production, ...fixtures].slice(0, 20).map((l) => `${l.path}: ${l.hits.map((h) => h.kind).join(", ")}`),
         // Show and stop. There is deliberately no action here that edits a file: some hits are
         // fixtures, and one false positive acted on destroys trust in every other finding.
         offer(
@@ -442,7 +455,7 @@ export function analyse(index, root, { text = textSource(root, { index }) } = {}
         "low",
         "structure",
         `Import graph does not cover ${blind.join(", ")}`,
-        "Cortex reads imports by convention rather than with a compiler, and it cannot resolve this language's module system. Files in it are left out of the unreferenced list, and `/cortex-impact` will report no dependents for them — that is Cortex being blind, not the files being unused. Treat any structural claim about them as absent rather than negative.",
+        "Cortex reads imports by convention rather than with a compiler, and it cannot resolve this language's module system. Files in it are left out of the unreferenced list, and `/change-impact` will report no dependents for them — that is Cortex being blind, not the files being unused. Treat any structural claim about them as absent rather than negative.",
         [],
       ),
     );
@@ -615,6 +628,8 @@ export function render(index, findings, { day }) {
     briefs: [...paths].filter((p) => p.endsWith("/AGENTS.md")),
     exists: (p) => paths.has(p),
   });
+  // Information, never a finding: it carries no offer and moves nothing in the ranking (ADR 0006).
+  const graph = glanceLine(graphReport(index));
 
   const lines = [
     `# Cortex findings — ${day}`,
@@ -629,6 +644,7 @@ export function render(index, findings, { day }) {
     // An empty language map rendered as a bare "- " bullet.
     ...(langs ? [`- ${langs}`] : []),
     `- ${index.areas.length} structural areas`,
+    ...(graph ? [graph] : []),
     index.commit ? `- indexed at \`${index.commit.slice(0, 7)}\`` : "- not a git repository",
     // A fact, not a finding: nothing in the repo can change it. See instructions.mjs.
     ...(leaves ? [`- ${leavesNote(leaves)}`] : []),
@@ -665,7 +681,7 @@ export function render(index, findings, { day }) {
       "## What happens next",
       "",
       "Nothing, until you say so. This is a **greenfield** repo, so scaffolding is the whole job —",
-      "run `/cortex-scaffold` to write the context layer (`AGENTS.md`, `CONTEXT.md`, `docs/adr/`).",
+      "run `/write-context-docs` to write the context layer (`AGENTS.md`, `CONTEXT.md`, `docs/adr/`).",
       "Scoped briefs and enrichment wait until there is code to describe.",
       "",
     );
@@ -675,8 +691,8 @@ export function render(index, findings, { day }) {
   lines.push(
     "## What happens next",
     "",
-    "Nothing, until you say so. Tell Cortex which findings to act on, or run `/cortex-scaffold`",
-    "to add the context layer (`AGENTS.md`, `CONTEXT.md`, `docs/adr/`) and `/cortex-brief` to",
+    "Nothing, until you say so. Tell Cortex which findings to act on, or run `/write-context-docs`",
+    "to add the context layer (`AGENTS.md`, `CONTEXT.md`, `docs/adr/`) and `/write-area-brief` to",
     "create scoped briefs for the areas listed above.",
     "",
   );

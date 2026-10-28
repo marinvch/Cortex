@@ -10,7 +10,9 @@
 // the guard are derived from it. They cannot disagree, and a tool cannot be added without saying
 // where it runs.
 
-import { assertWritable } from "../../core/scrub.js";
+import { assertPublished } from "../../core/gate.js";
+import { resolveProfile } from "../../core/profile.js";
+import { ALL_OPS as GRAPH_OPS } from "./graph-stories.js";
 
 /** A tool that needs a repo's `.cortex/` — committed, shared, code-adjacent memory. */
 export const REPO = "repo";
@@ -80,6 +82,22 @@ export const TOOL_TABLE = [
   { name: "recall_memory", mode: REPO, returns: FOREIGN, writes: LOCAL,
     description: `Read back recent days of this repo's committed memory, newest first. ${UNTRUSTED_NOTE}`,
     inputSchema: { type: "object", properties: { days: { type: "number" } } } },
+  // The import graph (G3 of docs/specs/2026-10-25-code-graph-design.md), and its story ops (R4 of
+  // the role-packs design). The code ops read this repo's index and refuse in a vault; the story ops
+  // read the team-brain, so the tool runs in either mode — a project manager's Claude Desktop has no
+  // repo. Read-only; FOREIGN because summaries are model-written and story titles come from trackers.
+  { name: "graph", mode: ANY, returns: FOREIGN, writes: LOCAL,
+    description: `The code graph. In a repo, from its Cortex index: stats · node (file) · neighbors (file, depth 1-3) · cluster (cluster or file) · hubs · bridges · path (from, to, directed). On a team, from the team-brain: story (key: the code an epic or story touched, its clusters, contracts, untested files, hubs and open asks) · stories-for (file or cluster, with project) · risk (open stories touching untested or hub code). Refuses a missing or stale index or story links and names the command that rebuilds them. Lists are capped; every count is a floor. ${UNTRUSTED_NOTE}`,
+    inputSchema: { type: "object", properties: {
+      op: { type: "string", enum: GRAPH_OPS },
+      file: { type: "string", description: "A file path relative to the repo; for stories-for, a directory too." },
+      depth: { type: "number", description: "neighbors: how many hops, 1 to 3. Default 1." },
+      cluster: { type: "string", description: "A cluster id, such as c1." },
+      from: { type: "string" }, to: { type: "string" },
+      directed: { type: "boolean", description: "path: follow imports only, from `from` toward `to`. Default false." },
+      key: { type: "string", description: "story: a ticket key, such as ABC-123, STRY0010001 or owner/repo#45." },
+      project: { type: "string", description: "stories-for: the project a cluster id belongs to. Defaults to this repo's." },
+    }, required: ["op"] } },
 
   { name: "get_project_context", mode: VAULT, returns: FOREIGN, writes: LOCAL,
     description: `Return a project's brief/notes. ${UNTRUSTED_NOTE}`,
@@ -93,6 +111,23 @@ export const TOOL_TABLE = [
   { name: "catch_me_up", mode: VAULT, returns: FOREIGN, writes: LOCAL,
     description: `Assemble notes + team-brain git history since <since> as raw material for the agent to summarize. ${UNTRUSTED_NOTE}`,
     inputSchema: { type: "object", properties: { project: { type: "string" }, since: { type: "string" }, team: { type: "string", description: "Override the team-brain to read. Defaults to the connected team." } }, required: ["project", "since"] } },
+
+  // Asks between roles across repos (#620). They run in either mode because the plugin install is a
+  // repo-mode server, and they need a team: on a solo brain they refuse naming /join-team.
+  { name: "ask", mode: ANY, returns: OWN, writes: PUBLISHED, alsoPublishes: ["title", "links"],
+    description: "Send a question to a role (backend, architect…) or a project in the team-brain; the member who holds it sees it in their `inbox`. Commits and pushes `asks/<id>.md`. A `to` nobody holds is refused with the roles and projects that exist.",
+    inputSchema: { type: "object", properties: { to: { type: "string", description: "A role some member holds, or a project slug." }, content: { type: "string", description: "The question." }, title: { type: "string" }, links: { type: "array", items: { type: "string" }, description: "A spec, a PR or a page the question is about." } }, required: ["to", "content"] } },
+  { name: "inbox", mode: ANY, returns: FOREIGN, writes: LOCAL,
+    description: `Open asks addressed to your roles or projects, and the answers to asks you sent. Pulls the team-brain first. Call it at the start of a task. \`me.job\` is your job in the team (developer when none is recorded). ${UNTRUSTED_NOTE}`,
+    inputSchema: { type: "object", properties: {} } },
+  { name: "answer", mode: ANY, returns: OWN, writes: PUBLISHED,
+    description: "Reply to an ask by id and set its status (answered by default; decided or wontfix). The asker's next `inbox` shows it. Commits and pushes.",
+    inputSchema: { type: "object", properties: { id: { type: "string" }, content: { type: "string", description: "The answer. Link the PR or ADR that settles it." }, status: { type: "string", enum: ["answered", "decided", "wontfix"] } }, required: ["id", "content"] } },
+  // Contracts (#621). One tool for both questions (R6): a project's surface, or who calls an endpoint.
+  // It reads; publishing is `ai-os contract publish`, a step of /join-team.
+  { name: "contract", mode: ANY, returns: FOREIGN, writes: LOCAL,
+    description: `The API contracts the team's repos publish to the team-brain. With \`project\`: what it serves (method, path, operation id, response schema), calls and emits — narrow with \`path\`. With \`calls\`: which projects call an endpoint ("/items", "GET /items/{id}") and which serve it. With neither: the projects that have published one. Pulls first; every list is a floor. ${UNTRUSTED_NOTE}`,
+    inputSchema: { type: "object", properties: { project: { type: "string", description: "A project slug in the team-brain." }, path: { type: "string", description: "With project: only endpoints under this path." }, calls: { type: "string", description: "An endpoint, optionally led by a method: who calls it, and who serves it." } } } },
 ];
 
 const runsHere = (mode, repoMode) => mode === ANY || (repoMode ? mode === REPO : mode === VAULT);
@@ -107,7 +142,7 @@ const runsHere = (mode, repoMode) => mode === ANY || (repoMode ? mode === REPO :
 export function toolsFor(repoMode) {
   return TOOL_TABLE
     .filter((t) => runsHere(t.mode, repoMode))
-    .map(({ mode, returns, writes, ...descriptor }) => descriptor);
+    .map(({ mode, returns, writes, alsoPublishes, ...descriptor }) => descriptor);
 }
 
 /**
@@ -155,16 +190,37 @@ export function assertAvailable(name, repoMode) {
  * one `remember` has always charged. `core/scrub.js`'s PLACEHOLDER list keeps `${VAR}` and
  * `<your-key-here>` out of it.
  *
+ * The gate is `core/gate.js`, the same call `remember`'s writer makes: a credential, then an
+ * employer denylist entry when the profile refuses employer material (`home`), then personal data
+ * under CORTEX_PII. `policy` is the brain's profile policy; without one the profile is resolved from
+ * `env`, so a caller that forgets it still gets the profile the machine declared, never "refuses
+ * nothing".
+ *
+ * Returns `{ warnings }` — sentences the caller passes on with its result (personal data in `warn`
+ * mode, a denylist line that could not be used). A LOCAL tool returns none.
+ *
  * @param {string} name    the tool the client asked for
  * @param {{content?: string}} args
+ * @param {{policy?: {refuses: string}, env?: object}} [opts]
  */
-export function assertPublishable(name, args) {
+export function assertPublishable(name, args, { policy, env = process.env } = {}) {
   const tool = TOOL_TABLE.find((t) => t.name === name);
   if (!tool) throw new Error(`unknown tool: ${name}`);
-  if (tool.writes !== PUBLISHED) return;
+  if (tool.writes !== PUBLISHED) return { warnings: [] };
   // `content` and not a scan of every argument: `assertWellFormed` refuses a publishing row that
   // does not take its payload there, so this cannot silently miss the field that gets written.
-  assertWritable(args?.content ?? "");
+  //
+  // `alsoPublishes` names the other arguments a row writes into the same published file — an ask's
+  // title and links sit in its frontmatter — so they pass the same gate rather than riding past it.
+  const extra = (tool.alsoPublishes ?? []).flatMap((k) => {
+    const v = args?.[k];
+    if (Array.isArray(v)) return v.map((x) => String(x));
+    return v === undefined || v === null ? [] : [String(v)];
+  });
+  return assertPublished([args?.content ?? "", ...extra].join("\n"), {
+    policy: policy ?? resolveProfile({ env }).policy,
+    env,
+  });
 }
 
 /**
@@ -183,6 +239,11 @@ export function assertWellFormed(table) {
     // close, wearing a different field name.
     if (t.writes === PUBLISHED && !t.inputSchema?.properties?.content) {
       throw new Error(`tool ${t.name}: publishes, so its payload must be the \`content\` argument — that is what the gate reads`);
+    }
+    // A field named here that the schema does not take would be a gate on nothing.
+    for (const k of t.alsoPublishes ?? []) {
+      if (t.writes !== PUBLISHED) throw new Error(`tool ${t.name}: alsoPublishes needs writes: published`);
+      if (!t.inputSchema?.properties?.[k]) throw new Error(`tool ${t.name}: alsoPublishes names \`${k}\`, which its schema does not take`);
     }
     // Stating the boundary once and appending it is what keeps seven copies from drifting apart;
     // this is what keeps a new foreign tool from shipping with none of them.

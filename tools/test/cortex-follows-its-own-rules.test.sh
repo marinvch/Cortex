@@ -29,7 +29,7 @@ const read = (p) => {
   let src;
   try { src = readFileSync(join(root, p), "utf8"); } catch { return null; }
   // --plant puts one known breach in memory — never on disk — so the test can see the check fire.
-  if (plant && p === "skills/ship/SKILL.md") src = src.replace(/^---\r?\n/, "---\ncapability: judgment\n");
+  if (plant && p === "skills/merge-work/SKILL.md") src = src.replace(/^---\r?\n/, "---\ncapability: judgment\n");
   return src;
 };
 const skills = index.files.filter((f) => /^skills\/[^/]+\/SKILL\.md$/.test(f.path)).length;
@@ -44,8 +44,9 @@ out="$(node "$WORK/own-rules.mjs" "$REPO_ROOT" 2>&1)"; rc=$?
 assert_eq "0" "$rc" "the checker runs over this repository without crashing"
 
 # An index that saw no skills would pass by checking nothing — the silent version of this test.
+# The floor is well under the 40 rituals shipped since 2.42.0, so a fold does not trip it.
 seen="$(printf '%s\n' "$out" | sed -n 's/^skills-seen //p')"
-if [ "${seen:-0}" -gt 40 ]; then
+if [ "${seen:-0}" -ge 30 ]; then
   _pass "the checker walked the rituals ($seen SKILL.md files)"
 else
   _fail "the checker walked the rituals" "saw ${seen:-none} — an empty walk would pass for the wrong reason"
@@ -60,4 +61,4 @@ fi
 # And it can fail: one top-level custom key, planted in memory, must surface as a finding.
 planted="$(node "$WORK/own-rules.mjs" "$REPO_ROOT" plant 2>&1)"
 assert_contains "$planted" "FINDING claude-setup/skill-unknown-key" "a planted top-level capability: key is reported"
-assert_contains "$planted" "skills/ship/SKILL.md — capability" "and names the skill and the key"
+assert_contains "$planted" "skills/merge-work/SKILL.md — capability" "and names the skill and the key"

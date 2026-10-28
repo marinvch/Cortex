@@ -12,7 +12,8 @@ the reason the rules below have to be written down: the layering test will not c
 ## `.sh` or `.mjs` — decided by the reader, not by taste
 
 - **`.sh`** when a *user* runs it on a machine that may not have Node. `cortex-init.sh` is
-  curl-pipeable into any repo; that is the whole reason it exists in bash.
+  one self-contained file that runs in any repo; that is the whole reason it exists in bash. The
+  docs show it run from a tagged clone, never piped from `master` (SECURITY.md).
 - **`.mjs`** when the script reads structured state the product already models — the version sites,
   the capability floors, the profile policy. It imports that model instead of re-deriving it.
   `cortex-preflight.mjs` is the clearest case: reimplementing `core/profile.js` in bash would be a
@@ -27,11 +28,54 @@ as cwd. Anything they read from Cortex (templates) or print as a command resolve
 `import.meta.url`, never from cwd. Preflight used to print `node index/cortex-index.mjs .`, a path
 that does not exist in the repo it was printed to.
 
+**`cortex-setup.mjs` writes into other agents' configs (#623), so its formats are pinned.** The
+logic lives in `_setup-agents.mjs` (a library: the leading `_`), whose header holds each agent's
+config path, format, doc URL and the date it was checked. Re-check those pages before changing a
+format, and change the fixture in `test/fixtures/setup/` in the same commit —
+`test/cortex-setup.test.sh` compares every generated file with it. The JSON merge is
+`core/json-text.js`, shared with `index/lib/shared-plugin.mjs`; the TOML half is a scanner that
+refuses what it cannot read and only ever appends. A committed config never holds a path on one
+machine: it starts `${CORTEX_HOME}/mcp/server.js`, and an agent that expands no variables (Codex)
+gets user scope instead.
+
+## A pack skill is portable
+
+`cortex-pack.mjs` builds a role pack from `skills/` for people who do not run Claude Code, and the
+design leaves "portable" to be defined. It is defined narrowly here, checked by `judgeSkill` in
+`_pack.mjs`, and each point is failed on a fixture in `test/cortex-pack.test.sh`. A skill is
+portable when, after the adaptation, every file it ships:
+
+1. names no variable only Claude Code sets: `CLAUDE_PLUGIN_ROOT`, `CLAUDE_PROJECT_DIR`;
+2. runs no Cortex script: no `node`, `bash` or `sh` command naming a path under `tools/`, `index/`
+   or `mcp/`, in prose or in a code fence. Outside Claude Code there is no checkout to run them
+   from, and the design sends a pack skill to the team-brain through the MCP tools;
+3. and the skill does not carry `disable-model-invocation: true`. Other assistants have no such
+   switch, and the flag marks a ritual that must not start by itself;
+4. has frontmatter that parses, a name equal to its folder (at most 64 of a-z, 0-9, -) and a
+   description of at most 1,024 characters;
+5. links only to files that exist: inside its folder as written, outside it to a file in this
+   repository, which the link is rewritten to name on the release tag;
+6. is a text file the check can read (`.md`, `.yaml`, `.yml`, `.json`, `.txt`).
+
+The adaptation is mechanical and never touches prose: frontmatter keeps only the Agent Skills keys
+(`name`, `description`, `license`, `compatibility`, `metadata`, `allowed-tools`), out-of-folder
+links become release URLs, line endings become LF. A skill that would need its prose rewritten to
+pass is not packed. It is listed under "needs Claude Code", with the reason, and the fix belongs in
+the skill. Do not widen the definition to let a skill in: a pack skill that tells an assistant to
+run `node tools/...` fails on the first person who tries it, and nothing reports that.
+
+The Claude Desktop entry carries `CORTEX_TEAM` and `CORTEX_TEAM_REPO` placeholders beside
+`CORTEX_ROOT`. Desktop has no repo, so the team cannot come from a connector; `mcp/lib/resolve.js`
+reads the two where none is found. `whats-changed` stays out of the pm pack because it runs a
+script; `story-map`, which is in it, covers the catch-up through the `catch_me_up` tool.
+
 ## The copies that are deliberate, and the tests that pin them
 
 Five rules exist in more than one place **on purpose**, because the files needing them cannot share
 code. `cortex-init.sh` is a zero-dependency installer copied into other repos and parses no JSON.
-`tools/server/cortex-cron.sh` lands on a server beside only `server-setup.sh`. The viewer's slug runs
+`tools/server/cortex-cron.sh` lands on a server beside only `server-setup.sh` (it reaches
+`tools/cortex-scrub.mjs` by path, or `CORTEX_SCRUB`, and skips the API call when neither is there —
+never a bash copy of the gate). The viewer's slug runs
 in a browser. Each hook template is stamped alone into a repo that has no library to source.
 
 | Rule | Copies | Pinned by |
@@ -73,6 +117,25 @@ fixed in-file lists). That last claim used to live in a plan document from 2026-
 reader of the script would ever find it. A marker on a file that has stopped deleting anything is a
 failure too — a blanket permission nobody re-reads, the same rule `dormant-exemptions.test.sh`
 applies to the secrets marker.
+
+## `cortex-parsers.mjs` is the one tool that downloads code
+
+It installs the parser add-on ([ADR 0029](../docs/adr/0029-code-parsers-are-an-add-on-the-user-installs.md)),
+and its header holds the rules. The ones a change must keep:
+
+- **Nothing is requested before `checkUrl`** has run the address through `assertDestination` with
+  kind `npm`, and every redirect is checked again before it is followed. Plain http is allowed only
+  to a loopback host, which is what the tests' fake registry is.
+- **Nothing is unpacked before the sha512 matches the lock, and nothing is written before every
+  package has been fetched and checked.** The install lands in a temporary directory, is verified
+  against the lock, and is renamed into place, so a failure leaves the previous install or none.
+- **The tar reader refuses, it never skips.** An unsafe name or a link anywhere in the archive
+  refuses the whole package, wanted entry or not, and files are written to paths computed from the
+  lock, never from the archive.
+- **A delete goes through `resolveInRoot` (`core/paths.js`)** with `~/.cortex/parsers` as the root.
+  `destructive-guard.test.sh` scans shell tools only, so this file's guard is pinned by
+  `index/test/parsers-install.test.mjs`, which also runs the command against a loopback registry.
+  No test reaches the network.
 
 ## Tests: behaviour, not syntax
 
@@ -126,20 +189,22 @@ about itself, so nothing surfaces until a reader is misled.
 | `test/cortex-follows-its-own-rules.test.sh` | the `claude-setup/` findings Cortex reports on other repos find anything in this one. Fix the repo, not the checker |
 | `cortex-skill-usage.mjs --unused` | (reports, does not fail) which skills the session record shows nobody ever reached |
 | `cortex-plugin-check.mjs --check` | the running plugin is behind the repo, so a correct fix looks broken |
+| `cortex-pack.mjs --check` | a role pack holds a skill that is not portable, or a zip it built does not read back. A skill that drops out of a pack is not a failure here; `test/cortex-pack.test.sh` pins each pack's contents for that |
 | `cortex-sync-skills.sh --check` | the gitignored `.claude/skills/` mirror has drifted from `skills/` |
 
 **The graph check cannot see a front door.** It fails only on `out.length === 0 && in.length === 0`
 (`cortex-skill-graph.mjs:110`), so a ritual keeps passing however thoroughly its *inbound* edges are
-stripped — one outbound edge is enough. Keep that `&&`: a router like `/cortex-next` is nearly all
-outbound and a shared discipline like `/writing-for-agents` nearly all inbound, so failing on a low
+stripped — one outbound edge is enough. Keep that `&&`: a router like `/resume-work` is nearly all
+outbound and a shared discipline like `/write-agent-docs` nearly all inbound, so failing on a low
 inbound count would force exactly the decorative "see also" edges that make a graph look healthier
 than it is. The consequence is worth stating plainly, because the surrounding prose implies more:
 the check proves a ritual is **wired to something**, not that anything leads **to** it. It catches
 total disconnection, which is real and worth catching, and nothing short of it.
 
-Inbound edges are also not equal, and counting them hides that. `/connect-brain` and
-`/migrate-engine` have one each — from `/setup-plugins` and `/install-project`, both causally
-correct, and both from rituals the session record shows at 0/0. A door behind a door nobody opens.
+Inbound edges are also not equal, and counting them hides that. `/connect-mcp` and
+`/migrate-legacy-engine` had one each until 2.42.0 — from `/setup-plugins` and `/install-project`, both causally
+correct, and both from rituals the session record showed at 0/0. A door behind a door nobody opens;
+both of those rituals were folded away for it.
 `cortex-skill-usage.mjs` is the instrument for that half; no static graph can answer it.
 
 A tool added here that answers a question about the repo should get a `--check` mode and a test. The

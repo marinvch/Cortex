@@ -14,7 +14,7 @@
 // (plugins/install, "Choose an install scope"). Every sentence that offers this says so.
 //
 // Which repos are a team's is `teamServed`: the `work` profile (core/profile.js, ADR 0015), or a
-// team-brain connector at `.cortex/connector.json` (`/team-add`). A `home` or `lab` repo with no
+// team-brain connector at `.cortex/connector.json` (`/join-team`). A `home` or `lab` repo with no
 // connector is one person's, and is never offered this.
 //
 // `mergeSharedPlugin` is the only writer, and it merges — it never replaces. `.claude/settings.json`
@@ -34,6 +34,13 @@
 // The two entries are a block inside a shared file, like the hooks merged into the same file, so
 // they are not in the stamp record (`stamps.mjs` tracks whole files only).
 //
+// Where the marketplace entry points is not this file's to decide (#622). An organisation that runs
+// Cortex from its own fork sets the source, and `core/source.js` resolves it — `--source`, then
+// `CORTEX_SOURCE`, then the `source` in `.cortex/connector.json`, then `marinvch/Cortex` — into one
+// of the documented source shapes (github, git, directory). `mergeSharedPlugin` takes the resolved
+// object and writes it into a NEW cortex entry only; an entry already there, from whatever source,
+// is still left exactly as it is. With nothing set the entry is byte-for-byte the default's.
+//
 // Auto-update is a separate choice, off unless asked (`{ autoUpdate: true }`). The settings reference
 // documents it as "an optional `autoUpdate` Boolean" on the marketplace entry: `true` makes every
 // teammate's Claude Code refresh the marketplace and update Cortex in the background after startup,
@@ -45,21 +52,25 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { WORK, resolveProfile } from "../../core/profile.js";
+import { CONNECTOR_REL, DEFAULT_MARKETPLACE_SOURCE, cloneUrl, connectorSource, resolveSource } from "../../core/source.js";
+import { insertUnder, skipWs, textStyle } from "../../core/json-text.js";
 
 export const SETTINGS_REL = ".claude/settings.json";
-export const CONNECTOR_REL = ".cortex/connector.json";
+export { CONNECTOR_REL };
 
-/** The marketplace entry, keyed by the name the plugin id uses after its `@`. */
-export const CORTEX_MARKETPLACE = { name: "cortex", entry: { source: { source: "github", repo: "marinvch/Cortex" } } };
+/** The default marketplace entry, keyed by the name the plugin id uses after its `@`. */
+export const CORTEX_MARKETPLACE = { name: "cortex", entry: { source: { ...DEFAULT_MARKETPLACE_SOURCE } } };
 export const CORTEX_PLUGIN = "cortex@cortex";
 
 // What a merge adds, in order. `keys` lists the spellings Claude Code reads for the same setting:
 // `additionalMarketplaces` is the documented alias of `extraKnownMarketplaces`, so a file that uses
-// it gets the entry there rather than a second, competing key beside it.
-const WANTS = [
-  { keys: ["extraKnownMarketplaces", "additionalMarketplaces"], name: CORTEX_MARKETPLACE.name, value: CORTEX_MARKETPLACE.entry, marketplace: true },
+// it gets the entry there rather than a second, competing key beside it. `source` is a resolved
+// marketplace source object (`core/source.js`); the default when none is given.
+const wantsFor = (source = DEFAULT_MARKETPLACE_SOURCE) => [
+  { keys: ["extraKnownMarketplaces", "additionalMarketplaces"], name: CORTEX_MARKETPLACE.name, value: { source: { ...source } }, marketplace: true },
   { keys: ["enabledPlugins"], name: CORTEX_PLUGIN, value: true },
 ];
+const WANTS = wantsFor();
 
 /** A settings file Cortex will not write into. `code` lets a caller tell it from a bug. */
 export class SettingsUnreadable extends Error {
@@ -78,12 +89,12 @@ const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 /**
  * `{ team, why }`: whether this repo is served for a team, and the evidence. The `work` profile or a
  * team-brain connector; anything else is `{ team: false, why: null }`. A profile value that is not
- * one of the three is not read as `work` — `/cortex-profile` reports that error, this does not throw.
+ * one of the three is not read as `work` — `/set-profile` reports that error, this does not throw.
  */
 export function teamServed(root, env = process.env) {
   if (existsSync(join(root, ...CONNECTOR_REL.split("/")))) {
     // Only the two-field shape names its team. The old `{ slug, teamBrainRepo }` connector holds the
-    // PROJECT's slug (`/team-add` wrote it from --slug), and only the MCP resolver, with the vault's
+    // PROJECT's slug (`/join-team` wrote it from --slug), and only the MCP resolver, with the vault's
     // clones in hand, can tell what it meant — so here it is a team brain, unnamed. Reading the slug
     // as the team said every repo of a real workspace belonged to a team named after itself.
     let team = null;
@@ -105,6 +116,18 @@ export function teamServed(root, env = process.env) {
   return { team: false, why: null };
 }
 
+// --- where Cortex comes from ----------------------------------------------------------------------------
+
+/**
+ * The source a new cortex entry would point at, for this repo: `resolveSource` (`core/source.js`)
+ * fed the repo's connector, plus the URL CI would clone it from (`null` for a directory source).
+ * Throws `SourceRefused` for a source that is set and unusable; nothing here falls back past it.
+ */
+export function sharedPluginSource(root, { argument = null, env = process.env } = {}) {
+  const r = resolveSource({ argument, env, connector: connectorSource(root) });
+  return { ...r, cloneUrl: cloneUrl(r.source) };
+}
+
 // --- what is on disk ----------------------------------------------------------------------------------
 
 function parseSettings(text) {
@@ -120,8 +143,8 @@ function parseSettings(text) {
 }
 
 /** For each wanted entry: the key it lives or would live under, and whether it is there already. */
-function plan(doc) {
-  return WANTS.map((w) => {
+function plan(doc, wanted = WANTS) {
+  return wanted.map((w) => {
     const key = w.keys.find((k) => own(doc, k)) ?? w.keys[0];
     if (own(doc, key) && !isObject(doc[key])) {
       throw new SettingsUnreadable(`\`${key}\` is not an object in ${SETTINGS_REL}, so Cortex will not write into it`);
@@ -172,109 +195,38 @@ export function sharedPluginStatus(root) {
 
 // --- the merge ----------------------------------------------------------------------------------------
 //
-// A scanner over text already known to be valid JSON (it was parsed first), so it only has to find
-// where things are, never to judge them.
-
-const WS = new Set([" ", "\t", "\n", "\r"]);
-const skipWs = (t, i) => { while (i < t.length && WS.has(t[i])) i++; return i; };
-
-function skipString(t, i) {
-  for (i++; i < t.length && t[i] !== '"'; i++) if (t[i] === "\\") i++;
-  return i + 1;
-}
-
-function skipValue(t, i) {
-  if (t[i] === '"') return skipString(t, i);
-  if (t[i] === "{" || t[i] === "[") {
-    let depth = 0;
-    for (; i < t.length; i++) {
-      if (t[i] === '"') { i = skipString(t, i) - 1; continue; }
-      if (t[i] === "{" || t[i] === "[") depth++;
-      else if ((t[i] === "}" || t[i] === "]") && --depth === 0) return i + 1;
-    }
-  }
-  while (i < t.length && !WS.has(t[i]) && t[i] !== "," && t[i] !== "}" && t[i] !== "]") i++;
-  return i;
-}
-
-/** The members of the object whose `{` is at `open`, and where its `}` is. */
-function objectAt(t, open) {
-  const members = [];
-  let i = skipWs(t, open + 1);
-  if (t[i] === "}") return { members, close: i };
-  for (;;) {
-    // Unreachable on text that parsed as an object; it stops a broken caller from scanning forever.
-    if (t[i] !== '"') throw new Error(`no object member at offset ${i} of ${SETTINGS_REL}`);
-    const keyStart = i;
-    const keyEnd = skipString(t, i);
-    const valueStart = skipWs(t, skipWs(t, keyEnd) + 1);
-    const valueEnd = skipValue(t, valueStart);
-    members.push({ key: JSON.parse(t.slice(keyStart, keyEnd)), keyStart, valueStart, valueEnd });
-    i = skipWs(t, valueEnd);
-    if (t[i] === "}") return { members, close: i };
-    i = skipWs(t, i + 1);
-  }
-}
-
-/** The whitespace a line starts with — the indentation of whatever sits at `pos`. */
-function lineIndent(t, pos) {
-  const start = t.lastIndexOf("\n", pos - 1) + 1;
-  let end = start;
-  while (t[end] === " " || t[end] === "\t") end++;
-  return t.slice(start, end);
-}
-
-/** Insert `"name": value` as the last member of the object at `open`, in the file's own style. */
-function insertMember(t, open, name, value, style) {
-  const { members, close } = objectAt(t, open);
-  const key = JSON.stringify(name);
-  if (!members.length) {
-    const outer = lineIndent(t, open);
-    const indent = outer + style.unit;
-    const body = JSON.stringify(value, null, style.unit).split("\n").join(style.eol + indent);
-    return t.slice(0, open + 1) + style.eol + indent + `${key}: ${body}` + style.eol + outer + t.slice(close);
-  }
-  const last = members[members.length - 1];
-  const between = t.slice(open + 1, members[0].keyStart);
-  if (!between.includes("\n")) {
-    // A one-line object stays one line.
-    return t.slice(0, last.valueEnd) + `, ${key}: ${JSON.stringify(value)}` + t.slice(last.valueEnd);
-  }
-  const indent = lineIndent(t, members[0].keyStart);
-  const body = JSON.stringify(value, null, style.unit).split("\n").join(style.eol + indent);
-  return t.slice(0, last.valueEnd) + "," + style.eol + indent + `${key}: ${body}` + t.slice(last.valueEnd);
-}
+// The scanner and the text insertion are `core/json-text.js`, shared with `tools/cortex-setup.mjs`.
+// What is added, and that an entry already there is kept, is decided here.
 
 /**
  * Merge Cortex's two entries into a `.claude/settings.json` text (`null` when there is no file).
  * Returns `{ text, added, kept, autoUpdate }`, with `added` and `kept` as `key.name` and
  * `autoUpdate` as `autoUpdateOutcome` says. `{ autoUpdate: true }` asks for it on a new cortex entry.
+ * `{ source }` is the marketplace source object a NEW cortex entry points at — `resolveSource(...)
+ * .source` from `core/source.js` — and the default's when omitted. An existing entry keeps its own.
  * Throws `SettingsUnreadable` for a file it will not write into. Pure: the caller writes `text`, and
  * only when `added` is not empty.
  */
-export function mergeSharedPlugin(text, { autoUpdate = false } = {}) {
+export function mergeSharedPlugin(text, { autoUpdate = false, source = DEFAULT_MARKETPLACE_SOURCE } = {}) {
+  const wanted = wantsFor(source);
   if (text === null || text === undefined) {
     const doc = {};
-    for (const w of WANTS) doc[w.keys[0]] = { [w.name]: valueFor(w, autoUpdate) };
+    for (const w of wanted) doc[w.keys[0]] = { [w.name]: valueFor(w, autoUpdate) };
     return {
       text: JSON.stringify(doc, null, 2) + "\n",
-      added: WANTS.map((w) => `${w.keys[0]}.${w.name}`),
+      added: wanted.map((w) => `${w.keys[0]}.${w.name}`),
       kept: [],
       autoUpdate: autoUpdate === true ? "set" : "not asked",
     };
   }
 
   const doc = parseSettings(text);
-  const wants = plan(doc);
+  const wants = plan(doc, wanted);
   const bom = text.startsWith("\uFEFF") ? "\uFEFF" : "";
   let t = text.slice(bom.length);
   const root = skipWs(t, 0);
-  const first = objectAt(t, root).members[0];
-  const style = {
-    eol: t.includes("\r\n") ? "\r\n" : "\n",
-    // The file's own indent unit, read off its first top-level member; two spaces for a file with none.
-    unit: first && t.slice(root + 1, first.keyStart).includes("\n") ? lineIndent(t, first.keyStart) || "  " : "  ",
-  };
+  // The file's own line ending and indent unit; two spaces for a file with none.
+  const style = textStyle(t, root);
 
   const expected = structuredClone(doc);
   const added = [];
@@ -284,14 +236,9 @@ export function mergeSharedPlugin(text, { autoUpdate = false } = {}) {
     if (w.present) { kept.push(id); continue; }
     added.push(id);
     const value = valueFor(w, autoUpdate);
-    const top = objectAt(t, root).members.filter((m) => m.key === w.key).pop();
-    if (top) {
-      expected[w.key][w.name] = value;
-      t = insertMember(t, top.valueStart, w.name, value, style);
-    } else {
-      expected[w.key] = { [w.name]: value };
-      t = insertMember(t, root, w.key, { [w.name]: value }, style);
-    }
+    if (own(expected, w.key)) expected[w.key][w.name] = value;
+    else expected[w.key] = { [w.name]: value };
+    t = insertUnder(t, root, w.key, w.name, value, style);
   }
 
   // The text edit is trusted only once the parser agrees it is exactly the intended merge.

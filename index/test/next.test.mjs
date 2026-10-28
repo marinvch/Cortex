@@ -2,10 +2,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 
 import { fileURLToPath } from "node:url";
-import { LEGACY_ENGINES, readState, nextSteps, nextLine } from "../lib/next.mjs";
+import { LEGACY_ENGINES, contextLayer, readState, nextSteps, nextLine, nextLineOf } from "../lib/next.mjs";
 import { adoptStamp, recordStamp, runningCortex, writeStamps } from "../lib/stamps.mjs";
 import { SHIPPED_SECTIONS } from "../lib/shipped-sections.mjs";
 import { sectionKeep } from "../lib/sections.mjs";
@@ -35,11 +36,11 @@ test("a bare repo starts at step one", () => {
   const plan = nextSteps(root);
   assert.equal(plan.next.id, "index");
   assert.equal(plan.done, 0);
-  // `/cortex`, not `/cortex-install`. The sequence is what a user gets walking it one command at a
+  // `/setup-repo`, not a sub-step. The sequence is what a user gets walking it one command at a
   // time; the front door exists so they do not have to, and one run of it satisfies index through
   // skills. Naming the sub-step here would send someone who asked "what now" back to the menu.
-  assert.match(nextLine(root), /\/cortex\b/);
-  assert.doesNotMatch(nextLine(root), /cortex-install/);
+  assert.match(nextLine(root), /\/setup-repo\b/);
+  assert.doesNotMatch(nextLine(root), /\/write-context-docs/);
   rmSync(root, { recursive: true, force: true });
 });
 
@@ -118,7 +119,7 @@ test("once the context layer exists, an old AGENTS.md is Cortex's own and not a 
   rmSync(root, { recursive: true, force: true });
 });
 
-// --- /migrate-engine step 1 reads this state rather than scanning by hand (#548, item 13) ---------
+// --- /migrate-legacy-engine step 1 reads this state rather than scanning by hand (#548, item 13) ---------
 //
 // The ritual tells its reader to take `state.legacyEngine` as the answer for the engine's two
 // directories and to scan by hand only for the rest. That is a promise about this module made in
@@ -141,8 +142,8 @@ test("the state names each engine directory that exists, and nothing when there 
   rmSync(both, { recursive: true, force: true });
 });
 
-test("/migrate-engine step 1 cites the key this state returns and every directory it looks for", () => {
-  const skill = readFileSync(fileURLToPath(new URL("../../skills/migrate-engine/SKILL.md", import.meta.url)), "utf8");
+test("/migrate-legacy-engine step 1 cites the key this state returns and every directory it looks for", () => {
+  const skill = readFileSync(fileURLToPath(new URL("../../skills/migrate-legacy-engine/SKILL.md", import.meta.url)), "utf8");
   const step1 = skill.slice(skill.indexOf("## Step 1 "), skill.indexOf("## Step 2 "));
   assert.ok(step1.length > 200, "step 1 was found");
   assert.match(step1, /cortex-next\.mjs" \. --json/, "it runs the command that prints the state");
@@ -181,7 +182,7 @@ test("a hand-written copilot-instructions beside the context layer is offered fo
   const plan = nextSteps(root);
   const step = plan.steps.find((s) => s.id === "reconcile");
   assert.ok(step, "the step is there although CONTEXT.md exists");
-  assert.equal(step.cmd, "/optimize-context", "the ritual that never deletes prose without a yes");
+  assert.equal(step.cmd, "/trim-agent-docs", "the ritual that never deletes prose without a yes");
   assert.equal(step.done, false);
   assert.match(step.why, /\.github\/copilot-instructions\.md/, "it names the file");
   assert.match(step.why, /AGENTS\.md/);
@@ -278,7 +279,7 @@ test("a finished repo reports complete and names the per-change rituals", () => 
   const plan = nextSteps(root);
   assert.equal(plan.complete, true);
   assert.equal(plan.next, null);
-  assert.match(nextLine(root), /cortex-review/);
+  assert.match(nextLine(root), /review-change/);
   rmSync(root, { recursive: true, force: true });
 });
 
@@ -408,11 +409,11 @@ test("a memory directory holding only a stray file has not been started", () => 
   rmSync(root, { recursive: true, force: true });
 });
 
-// --- the second round: what one /cortex pass cannot close -----------------------------------------
+// --- the second round: what one /setup-repo pass cannot close -----------------------------------------
 //
-// evals and bands are blocked until /cortex writes CLAUDE.md and REVIEW.md, so they only become
+// evals and bands are blocked until /setup-repo writes CLAUDE.md and REVIEW.md, so they only become
 // `missing` AFTER the pass that could have written them — and then each waits on history a second
-// pass cannot invent. The loop row used to answer that with "Next → /cortex", again and forever, on
+// pass cannot invent. The loop row used to answer that with "Next → /setup-repo", again and forever, on
 // a real install (pmndrs/zustand) whose owner had rightly deferred bands for want of a metric.
 
 function servedFirstPass({ put }) {
@@ -432,18 +433,18 @@ function servedFirstPass({ put }) {
   put(".github/workflows/cortex-review.yml", "name: cortex-review\njobs:\n  review:\n    steps:\n      - run: node \"$CORTEX/index/cortex-review.mjs\" --since \"$BASE\"\n");
 }
 
-test("after the first pass, next names /cortex evals — not /cortex again", () => {
+test("after the first pass, next names /setup-repo evals — not /setup-repo again", () => {
   const root = repo(servedFirstPass);
   const plan = nextSteps(root);
   const loop = plan.steps.find((s) => s.id === "loop");
   assert.equal(loop.done, true, "everything one pass can write is written");
   assert.match(loop.why, /wait on history/);
   assert.equal(plan.next.id, "evals");
-  assert.equal(plan.next.cmd, "/cortex evals");
+  assert.equal(plan.next.cmd, "/setup-repo evals");
   assert.match(plan.next.why, /task history/, "it says what it is waiting for");
-  assert.match(nextLine(root), /^Next → \/cortex evals /);
+  assert.match(nextLine(root), /^Next → \/setup-repo evals /);
   const bands = plan.steps.find((s) => s.id === "bands");
-  assert.equal(bands.cmd, "/cortex bands");
+  assert.equal(bands.cmd, "/setup-repo bands");
   assert.equal(bands.optional, true, "a repo with no production metric is finished without bands");
   rmSync(root, { recursive: true, force: true });
 });
@@ -499,8 +500,8 @@ test("a team section an earlier release wrote is a required row; one the team ed
   const outdated = withSection(renderTemplate(OLD, roster));
   const r = row(outdated);
   assert.ok(r, "an outdated section is a row");
-  assert.equal(r.optional, false, "required: a /cortex pass has a decision to make");
-  assert.equal(r.cmd, "/cortex");
+  assert.equal(r.optional, false, "required: a /setup-repo pass has a decision to make");
+  assert.equal(r.cmd, "/setup-repo");
   assert.match(r.why, /CLAUDE\.md § Working as a team is Cortex 2\.41\.0's text/);
   assert.match(r.why, /cortex-section\.mjs \./);
 
@@ -529,7 +530,7 @@ test("with a real eval case written and bands deferred, the sequence ends", () =
   rmSync(root, { recursive: true, force: true });
 });
 
-test("before the first pass, the second-round rows do not appear — /cortex reaches them itself", () => {
+test("before the first pass, the second-round rows do not appear — /setup-repo reaches them itself", () => {
   const root = repo(({ put }) => {
     put(".cortex/index/index.json", INDEX);
     put(".cortex/findings/2026-01-01.md");
@@ -560,7 +561,7 @@ test("a skill the repo contradicts gets its own row, and a clean one adds nothin
   const row = nextSteps(root, index).steps.find((s) => s.id === "skill-drift");
   assert.ok(row, "the drifted skill surfaces");
   assert.equal(row.done, false);
-  assert.equal(row.cmd, "/cortex-skills");
+  assert.equal(row.cmd, "/suggest-skills");
   assert.match(row.why, /^t \(2\) — 2 lines/);
   assert.deepEqual(row.drift[0].findings.map((f) => [f.line, f.kind]), [[6, "path"], [6, "tests"]]);
   assert.equal(nextSteps(root, index).steps.find((s) => s.id === "skills").done, true, "the skill still exists");
@@ -607,7 +608,7 @@ test("a stamped file behind this release's template is a required row, and it cl
   assert.ok(row, "the out-of-date file surfaces");
   assert.equal(row.done, false);
   assert.ok(!row.optional, "an update is a fix not applied — it holds the sequence open");
-  assert.equal(row.cmd, "/cortex");
+  assert.equal(row.cmd, "/setup-repo");
   assert.match(row.why, /1 to update/);
   assert.match(row.why, /cortex-stamps\.mjs \./);
 
@@ -695,4 +696,70 @@ test("a damaged record is a required row naming the file, never a silent pass", 
   assert.ok(!row.optional);
   assert.match(row.why, /stamps\.json/);
   rmSync(root, { recursive: true, force: true });
+});
+
+test("a record the repo's own .gitignore hides is read as ignored, from git and not from a guess", () => {
+  const root = repo((r) => {
+    r.put("src/app.ts");
+    r.put(".gitignore", ".cortex/\n");
+    stampedReview(r, "# Review\n");
+  });
+  assert.equal(spawnSync("git", ["init", "-q"], { cwd: root }).status, 0);
+  const ignored = readState(root).stampsIgnored;
+  assert.equal(ignored.source, ".gitignore");
+  assert.equal(ignored.line, 1);
+  rmSync(root, { recursive: true, force: true });
+});
+
+// --- one read per command ------------------------------------------------------------------------
+
+test("nextLineOf gives the line from a sequence already read, and reads nothing itself", () => {
+  const root = repo(({ put }) => put("src/app.ts"));
+  const seq = nextSteps(root);
+  assert.equal(nextLineOf(seq), nextLine(root));
+  assert.equal(nextLineOf(seq), "Next → " + seq.next.cmd + "   (" + seq.next.title.toLowerCase() + ")");
+  assert.match(nextLineOf({ next: null }), /^Next → sequence complete\./);
+  assert.equal(nextLineOf({ next: { cmd: "/x", title: "Do The Thing" } }), "Next → /x   (do the thing)");
+  rmSync(root, { recursive: true, force: true });
+});
+
+test("contextLayer is the same six facts readState holds, without the rest of the state", () => {
+  const root = repo(({ put }) => {
+    put("AGENTS.md", "# brief");
+    put(".cursorrules", "rules");
+    put("docs/adr/0001-first.md", "# 1");
+  });
+  const layer = contextLayer(root);
+  assert.deepEqual(Object.keys(layer).sort(), ["adrDir", "adrWhy", "adrs", "glossary", "priorDocs", "rootBrief"]);
+  assert.equal(layer.rootBrief, true);
+  assert.equal(layer.glossary, false);
+  assert.deepEqual(layer.adrs, ["0001-first.md"]);
+  assert.equal(layer.adrDir, "docs/adr");
+  assert.ok(layer.priorDocs.includes(".cursorrules"));
+  const state = readState(root);
+  for (const k of Object.keys(layer)) assert.deepEqual(state[k], layer[k], `readState and contextLayer disagree on ${k}`);
+  rmSync(root, { recursive: true, force: true });
+});
+
+test("the state's keys keep their order, because the state is printed as JSON", () => {
+  const root = repo(({ put }) => put("src/app.ts"));
+  const keys = Object.keys(readState(root));
+  const at = (k) => keys.indexOf(k);
+  assert.deepEqual(keys.slice(0, 6), ["root", "legacyEngine", "indexed", "findings", "view", "enriched"]);
+  assert.ok(at("rootBrief") < at("glossary") && at("glossary") < at("adrs") && at("adrWhy") < at("briefs"));
+  assert.ok(at("memoryLatest") < at("priorDocs") && at("priorDocs") < at("standaloneDocs"));
+  rmSync(root, { recursive: true, force: true });
+});
+
+test("a command that holds its plan prints the last line from it, and findings reads only the context layer", () => {
+  const src = (rel) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8");
+  for (const cli of ["../cortex-next.mjs", "../cortex-view.mjs"]) {
+    assert.doesNotMatch(src(cli), /\bnextLine\(/, `${cli} reads the repo again for its last line`);
+    assert.match(src(cli), /\bnextLineOf\(/);
+  }
+  assert.doesNotMatch(src("../lib/findings.mjs"), /\breadState\(/, "findings.mjs reads the whole state for the context layer");
+  // cortex-loop reads again only when the plan holds answers that are not on disk.
+  const loop = src("../cortex-loop.mjs");
+  assert.equal((loop.match(/\bloopLine\(/g) ?? []).length, 1, "cortex-loop has one reading call, behind lastLine");
+  assert.match(loop, /asOnDisk \? loopLineOf\(plan\) : loopLine\(root, index\)/);
 });

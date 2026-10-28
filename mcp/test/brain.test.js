@@ -32,7 +32,7 @@ const SERVER = join(MCP_DIR, "server.js");
  * commit. A bare git repo on disk is a complete remote, and a local clone needs no remote at all —
  * nothing here touches the network.
  */
-function fixture({ slug = "acme", subject = "capture: unis session cookies" } = {}) {
+function fixture({ slug = "acme", subject = "capture: shop session cookies" } = {}) {
   const base = tempDir("brain-");
   // Every test that touches $HOME overrides it: git must not read this machine's global config,
   // and a test that writes into a developer's home directory is a test that fails on the next one.
@@ -48,8 +48,8 @@ function fixture({ slug = "acme", subject = "capture: unis session cookies" } = 
     JSON.stringify({ slug, teamBrainRepo: "ssh://git/acme.git" }),
   );
 
-  mkdirSync(join(vault, "projects", "unis"), { recursive: true });
-  writeFileSync(join(vault, "projects", "unis", "n1.md"), "PingID change landed for unis");
+  mkdirSync(join(vault, "projects", "shop"), { recursive: true });
+  writeFileSync(join(vault, "projects", "shop", "n1.md"), "SSO change landed for shop");
 
   const clone = join(vault, "team", slug);
   mkdirSync(clone, { recursive: true });
@@ -132,7 +132,7 @@ function server(f, tool, args, extra = {}) {
 
 test("catch-up through the CLI reaches the team clone without being told the team", () => {
   const f = fixture();
-  const r = cli(f, ["catch-up", "--project", "unis", "--since", "2000-01-01"]);
+  const r = cli(f, ["catch-up", "--project", "shop", "--since", "2000-01-01"]);
   assert.equal(r.status, 0, `ai-os catch-up failed:\n${r.stderr}`);
   const out = JSON.parse(r.stdout);
   // The whole defect: this came back `[]` and exit 0. An empty list that looks like a success is
@@ -146,7 +146,7 @@ test("catch-up through the CLI reaches the team clone without being told the tea
 test("--team stays an override, not the switch that turns team mode on", () => {
   // Passing it explicitly must still work — it is how you read a team you are not standing in.
   const f = fixture();
-  const r = cli(f, ["catch-up", "--project", "unis", "--since", "2000-01-01", "--team", "acme"]);
+  const r = cli(f, ["catch-up", "--project", "shop", "--since", "2000-01-01", "--team", "acme"]);
   assert.equal(r.status, 0, r.stderr);
   assert.ok(JSON.parse(r.stdout).commits.some((c) => c.includes("session cookies")));
 });
@@ -157,8 +157,8 @@ test("--team stays an override, not the switch that turns team mode on", () => {
 
 test("both adapters answer the same question identically from the same cwd and env", async () => {
   const f = fixture();
-  const viaCli = JSON.parse(cli(f, ["catch-up", "--project", "unis", "--since", "2000-01-01"]).stdout);
-  const { result } = await server(f, "catch_me_up", { project: "unis", since: "2000-01-01" });
+  const viaCli = JSON.parse(cli(f, ["catch-up", "--project", "shop", "--since", "2000-01-01"]).stdout);
+  const { result } = await server(f, "catch_me_up", { project: "shop", since: "2000-01-01" });
   const viaServer = JSON.parse(result.content[0].text);
 
   assert.deepEqual(viaCli, viaServer, "the same inputs must produce the same answer in both adapters");
@@ -170,7 +170,7 @@ test("both adapters answer the same question identically from the same cwd and e
 test("the server's startup line is the record's own description", async () => {
   const f = fixture();
   const expected = openBrain({ cwd: f.cwd, env: envFor(f) }).describe();
-  const { stderr } = await server(f, "catch_me_up", { project: "unis", since: "2000-01-01" });
+  const { stderr } = await server(f, "catch_me_up", { project: "shop", since: "2000-01-01" });
   assert.ok(
     stderr.split("\n").some((l) => l.trim() === expected),
     `the server must describe the brain the module resolved.\nexpected: ${expected}\ngot:\n${stderr}`,

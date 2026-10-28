@@ -45,7 +45,7 @@ test("isContextDoc governs code; it deliberately does not include another tool's
 // --- a doc for another tool: a pointer at AGENTS.md, or text of its own (#548, item 13) -----------
 
 test("the shims Cortex writes for another tool point at the root brief", () => {
-  // The two texts in circulation: /install-project's template and tools/cortex-init.sh's.
+  // The two texts in circulation: the retired /install-project template's and tools/cortex-init.sh's.
   assert.ok(pointsAtRootBrief("All project context and conventions live in AGENTS.md at the repo root. Follow it.\n"));
   assert.ok(pointsAtRootBrief("All project context and conventions live in `AGENTS.md` at the repo root. Read and follow it.\n"));
   assert.ok(pointsAtRootBrief("@AGENTS.md\n"));
@@ -69,7 +69,7 @@ test("a doc that names AGENTS.md and goes on for longer than a pointer holds its
 
 test("only a doc Cortex has a shim for is checked", () => {
   // .cursorrules and .windsurfrules have no Cortex shim to offer in their place, and CLAUDE.md and
-  // GEMINI.md are Cortex's own to judge: /cortex appends sections to CLAUDE.md on purpose.
+  // GEMINI.md are Cortex's own to judge: /setup-repo appends sections to CLAUDE.md on purpose.
   assert.deepEqual(SHIMMED_DOC_NAMES, [".github/copilot-instructions.md"]);
   for (const name of SHIMMED_DOC_NAMES) assert.ok(AGENT_DOC_NAMES.includes(name), `${name} is an agent doc`);
 });

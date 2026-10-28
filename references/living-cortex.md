@@ -13,7 +13,7 @@ AI always knows the latest and records things without you copying files by hand.
 
 > This is the server-side build-out of the **Cadence** layer in [[vault-architecture]] — the
 > autonomy that follows [[operating-principles]] ("lowest autonomy that works," built only once the
-> manual version holds). Register the in-session half with the `/connect-brain` ritual.
+> manual version holds). Register the in-session half with the `/connect-mcp` ritual.
 
 Almost all of this already exists in `mcp/`. This doc is the wiring plan. **Nothing here runs from a
 Cowork/Claude session** — you run it on your machines + server, because it touches SSH, a Claude API
@@ -131,9 +131,18 @@ stderr instead of quietly writing a digest with no summary.
 
 - `git pull` the brain,
 - gathers notes changed since the last run,
+- runs that diff through `tools/cortex-scrub.mjs` — credentials, the employer denylist on a `home`
+  profile, personal data under `CORTEX_PII` — and stops the run (exit 3, nothing sent or pushed)
+  on a finding, naming only its kind and line,
 - optionally summarizes them with the Claude API,
+- scrubs the digest the same way before writing it,
 - writes `digests/<date>.md` (daily) or `audits/<date>.md` (weekly),
 - `git commit` + `git push`.
+
+The scrubber needs Node and a Cortex checkout. Without them the run skips the API call and writes
+the deterministic digest; set `CORTEX_SCRUB` in `cron.env` when the cron script lives somewhere other
+than `tools/server/` of a checkout. A team brain on a work server sets `CORTEX_PROFILE=work` there
+too, or a `home` default applies whatever denylist that machine holds.
 
 Next time you open the brain from any machine, `pull` brings the digest down. The AI "wrote something
 while you were away" — the living part.

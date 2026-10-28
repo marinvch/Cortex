@@ -6,16 +6,16 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
-  PLUGIN_UPDATE_COMMANDS, STAMPS_REL, STAMPS_FORMAT, adoptStamp, adoptionCandidates, forgetStamp, hashText, ignoreAdvice,
-  olderPlugin, planUpdates, readStamps, recordStamp, runningCortex, stampDiff, stampStatus, stampsIgnoreRule, writeStamps,
+  PLUGIN_UPDATE_COMMANDS, STAMPS_REL, STAMPS_FORMAT, adoptStamp, adoptionCandidates, forgetStamp, hashText, ignoreAdvice, olderPlugin, planUpdates, readStamps, recordStamp, runningCortex, stampDiff, stampStatus, stampsIgnoreRule, writeStamps, VALUE_DEFAULTS, StampRefused, applyUpdates, stampFile, stampReport, STATES, TEMPLATES_DIR,
 } from "../lib/stamps.mjs";
 import { LOOP_STAMPS } from "../lib/loop.mjs";
 import { lineDiff } from "../lib/linediff.mjs";
+import { PLUGIN_ROOT, cortexDigest } from "../lib/cortex-digest.mjs";
 import { tempDir } from "./tmp.mjs";
 
 // A target repo and a templates directory, both on disk, each file stated by the test. Every state
 // below is reached by editing one side after a record was taken, which is how it happens for real:
-// /cortex writes and records, then the team edits the file or a release edits the template.
+// /setup-repo writes and records, then the team edits the file or a release edits the template.
 function world({ files = {}, templates = {} } = {}) {
   const repoRoot = tempDir("cortex-stamps-repo-");
   const templatesDir = tempDir("cortex-stamps-tpl-");
@@ -600,7 +600,7 @@ test("lineDiff is empty for equal text and marks each changed line with context"
 
 const REAL_TEMPLATES = fileURLToPath(new URL("../../templates/", import.meta.url));
 
-test("loop files at /cortex's locations with no record are adoption candidates", () => {
+test("loop files at /setup-repo's locations with no record are adoption candidates", () => {
   const w = world({ files: { "REVIEW.md": "# ours\n", ".claude/hooks/protected-paths.sh": "x\n", "src/app.ts": "x\n" } });
   assert.deepEqual(adoptionCandidates(w.repoRoot, null, LOOP_STAMPS), [
     { path: ".claude/hooks/protected-paths.sh", template: "loop/protected-paths.sh" },
@@ -670,4 +670,331 @@ test("forgetStamp drops one entry and nothing else, purely", () => {
   assert.equal(next.cortex, "2.40.0");
   assert.equal(JSON.stringify(r), before);
   assert.throws(() => forgetStamp(r, "zzz.md"), /not in the record/);
+});
+
+// --- settings: a placeholder with a default (the debate's round limit) --------------------------------
+
+test("a template that gains a setting updates a file stamped before it, at the default, and records it", () => {
+  assert.equal(VALUE_DEFAULTS.DEBATE_ROUNDS, "2");
+  const w = stamped();
+  w.putTemplate("loop/REVIEW.md", TPL + "Limit: {{DEBATE_ROUNDS}}\n");
+  const plan = planUpdates({ running: RUNNING, repoRoot: w.repoRoot, record: w.record, templatesDir: w.templatesDir });
+  assert.deepEqual(plan.refused, []);
+  assert.equal(plan.updates[0].text, OUT + "Limit: 2\n");
+  assert.equal(plan.updates[0].values.DEBATE_ROUNDS, "2", "the value is recorded, so the next update renders the same file");
+  assert.equal(plan.updates[0].values.NIT_CAP, "3");
+  assert.equal(w.record.files["REVIEW.md"].values.DEBATE_ROUNDS, undefined, "planning changes no record");
+  const d = stampDiff({ repoRoot: w.repoRoot, record: w.record, templatesDir: w.templatesDir, path: "REVIEW.md" });
+  assert.match(d.diff, /^\+Limit: 2$/m, "the diff shows the file the update would write");
+
+  // A template that does not use the setting records none: the record holds what rendered the file.
+  const other = stamped();
+  other.putTemplate("loop/REVIEW.md", TPL + "\nNew rule.\n");
+  const plain = planUpdates({ running: RUNNING, repoRoot: other.repoRoot, record: other.record, templatesDir: other.templatesDir });
+  assert.deepEqual(plain.updates[0].values, { NIT_CAP: "3" });
+});
+
+test("a recorded setting outranks its default, and a setting does not excuse another unfilled placeholder", () => {
+  const w = stamped();
+  const record = recordStamp(w.record, { path: "REVIEW.md", template: "loop/REVIEW.md", version: "2.40.0", templateText: TPL, fileText: OUT, values: { NIT_CAP: "3", DEBATE_ROUNDS: "4" } });
+  w.putTemplate("loop/REVIEW.md", TPL + "Limit: {{DEBATE_ROUNDS}}\n");
+  const kept = planUpdates({ running: RUNNING, repoRoot: w.repoRoot, record, templatesDir: w.templatesDir });
+  assert.equal(kept.updates[0].text, OUT + "Limit: 4\n");
+
+  w.putTemplate("loop/REVIEW.md", TPL + "Limit: {{DEBATE_ROUNDS}}\nOwner: {{OWNER}}\n");
+  const plan = planUpdates({ running: RUNNING, repoRoot: w.repoRoot, record: w.record, templatesDir: w.templatesDir });
+  assert.deepEqual(plan.updates, []);
+  assert.match(plan.refused[0].why, /adds \{\{OWNER\}\}, which/);
+  assert.doesNotMatch(plan.refused[0].why, /DEBATE_ROUNDS/);
+});
+
+// The template as it shipped before the digest pin (docs/adr/0028): no CORTEX_SHA256 line and no
+// verify step. Built from today's template so the test follows it rather than a frozen copy.
+function withoutPin(template) {
+  const out = template
+    .replace('      CORTEX_SHA256: "{{CORTEX_SHA256}}"\n', "")
+    .replace(/ {6}# Nothing from the clone runs before this[\s\S]*?' "\$RUNNER_TEMP\/cortex"\n/, "");
+  assert.ok(!out.includes("{{CORTEX_SHA256}}") && !out.includes("Verify Cortex"), "the pin was stripped");
+  return out;
+}
+const PINNED_REF = `v${runningCortex()}`;
+
+test("cortex-review.yml stamped before {{CORTEX_REPO}} existed keeps its upstream URL on update, and records it (#622)", () => {
+  const UPSTREAM = "https://github.com/marinvch/Cortex.git";
+  assert.equal(VALUE_DEFAULTS.CORTEX_REPO, UPSTREAM);
+  const now = readFileSync(join(TEMPLATES_DIR, "loop", "cortex-review.yml"), "utf8");
+  // The template as it shipped before #622: the URL written in, CORTEX_REF the only placeholder.
+  const before = withoutPin(now).replace("{{CORTEX_REPO}}", UPSTREAM);
+  assert.notEqual(before, now);
+  const file = before.replace("{{CORTEX_REF}}", "v2.44.1");
+  const w = world({ files: { ".github/workflows/cortex-review.yml": file }, templates: { "loop/cortex-review.yml": before } });
+  const record = recordStamp(null, {
+    path: ".github/workflows/cortex-review.yml", template: "loop/cortex-review.yml", version: RUNNING,
+    templateText: before, fileText: file, values: { CORTEX_REF: "v2.44.1" },
+  });
+  // Today's template minus the pin: the #622 property alone, the URL default giving the old bytes.
+  w.putTemplate("loop/cortex-review.yml", withoutPin(now));
+  const plan = planUpdates({ running: RUNNING, repoRoot: w.repoRoot, record, templatesDir: w.templatesDir });
+  assert.deepEqual(plan.refused, []);
+  assert.equal(plan.updates[0].text, file, "the old workflow, byte for byte");
+  assert.deepEqual(plan.updates[0].values, { CORTEX_REF: "v2.44.1", CORTEX_REPO: UPSTREAM });
+
+  // A fork's URL, given at stamp time, is what the record holds and what an update keeps.
+  const fork = world({ templates: { "loop/cortex-review.yml": now } });
+  const done = stampFile({
+    repoRoot: fork.repoRoot, templatesDir: fork.templatesDir, path: ".github/workflows/cortex-review.yml", template: "loop/cortex-review.yml",
+    values: { CORTEX_REF: PINNED_REF, CORTEX_REPO: "https://github.com/acme/cortex.git" }, version: RUNNING,
+  });
+  assert.deepEqual(done.unfilled, []);
+  assert.equal(readStamps(fork.repoRoot).files[".github/workflows/cortex-review.yml"].values.CORTEX_REPO, "https://github.com/acme/cortex.git");
+  assert.match(readFileSync(join(fork.repoRoot, ".github", "workflows", "cortex-review.yml"), "utf8"), /CORTEX_REPO: https:\/\/github\.com\/acme\/cortex\.git\n/);
+});
+
+// The act fills {{CORTEX_REPO}} from the resolved source, so /setup-repo never has to (#622).
+test("stampFile fills CORTEX_REPO from the connector's source, upstream by default, and refuses a directory", () => {
+  const now = readFileSync(join(TEMPLATES_DIR, "loop", "cortex-review.yml"), "utf8");
+  const stampReview = (w) => stampFile({
+    repoRoot: w.repoRoot, templatesDir: w.templatesDir, path: ".github/workflows/cortex-review.yml",
+    template: "loop/cortex-review.yml", values: { CORTEX_REF: PINNED_REF }, version: RUNNING,
+  });
+  const saved = process.env.CORTEX_SOURCE;
+  delete process.env.CORTEX_SOURCE;
+  try {
+    const plain = world({ templates: { "loop/cortex-review.yml": now } });
+    stampReview(plain);
+    assert.equal(readStamps(plain.repoRoot).files[".github/workflows/cortex-review.yml"].values.CORTEX_REPO, "https://github.com/marinvch/Cortex.git");
+
+    const fork = world({ files: { ".cortex/connector.json": JSON.stringify({ team: "t", project: "p", source: "acme/cortex" }) }, templates: { "loop/cortex-review.yml": now } });
+    stampReview(fork);
+    assert.match(readFileSync(join(fork.repoRoot, ".github", "workflows", "cortex-review.yml"), "utf8"), /CORTEX_REPO: https:\/\/github\.com\/acme\/cortex\.git\n/);
+
+    process.env.CORTEX_SOURCE = process.platform === "win32" ? "C:\\cortex" : "/srv/cortex";
+    const local = world({ templates: { "loop/cortex-review.yml": now } });
+    assert.throws(() => stampReview(local), (e) => e.code === "directory_source" && /cannot clone a path/.test(e.message));
+    assert.equal(existsSync(join(local.repoRoot, ".github", "workflows", "cortex-review.yml")), false, "nothing written");
+  } finally {
+    if (saved === undefined) delete process.env.CORTEX_SOURCE;
+    else process.env.CORTEX_SOURCE = saved;
+  }
+});
+
+// --- the digest pin: CORTEX_SHA256 and CORTEX_REF, filled by the act (docs/adr/0028) -----------------
+
+test("stampFile pins cortex-review.yml to the running release and its code digest, and records both", () => {
+  const now = readFileSync(join(TEMPLATES_DIR, "loop", "cortex-review.yml"), "utf8");
+  const w = world({ templates: { "loop/cortex-review.yml": now } });
+  const done = stampFile({ repoRoot: w.repoRoot, templatesDir: w.templatesDir, path: ".github/workflows/cortex-review.yml", template: "loop/cortex-review.yml", values: {}, version: RUNNING });
+  assert.deepEqual(done.unfilled, []);
+  const values = readStamps(w.repoRoot).files[".github/workflows/cortex-review.yml"].values;
+  assert.equal(values.CORTEX_REF, PINNED_REF, "the ref is the release doing the stamping");
+  assert.equal(values.CORTEX_SHA256, cortexDigest(PLUGIN_ROOT), "the digest is this plugin's own code");
+  assert.match(values.CORTEX_SHA256, /^[0-9a-f]{64}$/);
+  const text = readFileSync(join(w.repoRoot, ".github", "workflows", "cortex-review.yml"), "utf8");
+  assert.match(text, new RegExp(`CORTEX_SHA256: "${values.CORTEX_SHA256}"\\n`));
+  assert.equal(readStamps(w.repoRoot).files[".github/workflows/cortex-review.yml"].renderable, true, "the pin is a value, so the file re-renders");
+});
+
+test("a CORTEX_REF for another release is refused: its code is not here to hash", () => {
+  const now = readFileSync(join(TEMPLATES_DIR, "loop", "cortex-review.yml"), "utf8");
+  const w = world({ templates: { "loop/cortex-review.yml": now } });
+  assert.throws(
+    () => stampFile({ repoRoot: w.repoRoot, templatesDir: w.templatesDir, path: ".github/workflows/cortex-review.yml", template: "loop/cortex-review.yml", values: { CORTEX_REF: "v0.0.1" }, version: RUNNING }),
+    (e) => e instanceof StampRefused && e.code === "ref_not_running" && e.message.includes(PINNED_REF),
+  );
+  assert.equal(existsSync(join(w.repoRoot, ".github", "workflows", "cortex-review.yml")), false, "nothing written");
+});
+
+test("a cortex-review.yml stamped before the pin is offered as an update that pins the running release", () => {
+  const UPSTREAM = "https://github.com/marinvch/Cortex.git";
+  const now = readFileSync(join(TEMPLATES_DIR, "loop", "cortex-review.yml"), "utf8");
+  const before = withoutPin(now);
+  const values = { CORTEX_REF: "v2.44.1", CORTEX_REPO: UPSTREAM };
+  const file = before.replace("{{CORTEX_REF}}", values.CORTEX_REF).replace("{{CORTEX_REPO}}", UPSTREAM);
+  const w = world({ files: { ".github/workflows/cortex-review.yml": file }, templates: { "loop/cortex-review.yml": before } });
+  const record = recordStamp(null, { path: ".github/workflows/cortex-review.yml", template: "loop/cortex-review.yml", version: RUNNING, templateText: before, fileText: file, values });
+  w.putTemplate("loop/cortex-review.yml", now);
+
+  assert.equal(stampStatus({ repoRoot: w.repoRoot, record, templatesDir: w.templatesDir })[0].state, "update", "untouched, template moved: an update");
+  const plan = planUpdates({ running: RUNNING, repoRoot: w.repoRoot, record, templatesDir: w.templatesDir });
+  assert.deepEqual(plan.refused, [], "not refused for a placeholder no recorded value fills");
+  const u = plan.updates[0];
+  assert.deepEqual(u.values, { CORTEX_REF: PINNED_REF, CORTEX_REPO: UPSTREAM, CORTEX_SHA256: cortexDigest(PLUGIN_ROOT) });
+  assert.doesNotMatch(u.text, /\{\{CORTEX_/, "every Cortex placeholder is filled");
+  assert.match(u.text, /Verify Cortex is the code that was stamped/);
+  // What the per-file question shows is what the update writes.
+  const d = stampDiff({ repoRoot: w.repoRoot, record, templatesDir: w.templatesDir, path: ".github/workflows/cortex-review.yml" });
+  assert.ok(d.diff.includes(`CORTEX_SHA256: "${u.values.CORTEX_SHA256}"`), "the diff shows the pin the update writes");
+
+  // Once recorded, the pair is kept as written, like every other value: a later template change
+  // re-renders with the same ref and digest.
+  const next = recordStamp(record, { path: u.path, template: u.template, version: RUNNING, templateText: u.templateText, fileText: u.text, values: u.values });
+  writeFileSync(join(w.repoRoot, ".github", "workflows", "cortex-review.yml"), u.text);
+  w.putTemplate("loop/cortex-review.yml", now + "# a later comment\n");
+  const later = planUpdates({ running: RUNNING, repoRoot: w.repoRoot, record: next, templatesDir: w.templatesDir });
+  assert.deepEqual(later.updates[0].values, u.values);
+});
+
+// --- the stamp act: render, write and record as one call ----------------------------------------------
+
+const act = (w, extra = {}) => stampFile({ repoRoot: w.repoRoot, templatesDir: w.templatesDir, path: "REVIEW.md", template: "loop/REVIEW.md", values: { NIT_CAP: "3" }, version: RUNNING, ...extra });
+const onDisk = (w, rel = "REVIEW.md") => readFileSync(join(w.repoRoot, ...rel.split("/")), "utf8");
+
+test("stampFile writes the render and records it, so the file is current from the first read", () => {
+  const w = world({ templates: { "loop/REVIEW.md": TPL } });
+  const done = act(w);
+  assert.equal(done.action, "created");
+  assert.equal(onDisk(w), OUT);
+  assert.deepEqual(done.unfilled, []);
+  const record = readStamps(w.repoRoot);
+  assert.deepEqual(record, done.record, "what it returns is what it wrote");
+  assert.deepEqual(record.files["REVIEW.md"].values, { NIT_CAP: "3" });
+  assert.equal(record.files["REVIEW.md"].renderable, true);
+  assert.deepEqual(stateOf(w, record).map((e) => [e.path, e.state]), [["REVIEW.md", "current"]]);
+});
+
+test("stampFile writes LF whatever the template was checked out as, and makes the folders", () => {
+  const w = world({ templates: { "loop/REVIEW.md": TPL.replace(/\n/g, "\r\n") } });
+  act(w, { path: ".claude/agents/deep/REVIEW.md" });
+  assert.equal(onDisk(w, ".claude/agents/deep/REVIEW.md"), OUT);
+});
+
+test("stampFile names the placeholders it left as written", () => {
+  const w = world({ templates: { "loop/REVIEW.md": TPL + "Owner: {{OWNER}}\n" } });
+  assert.deepEqual(act(w).unfilled, ["OWNER"]);
+  assert.match(onDisk(w), /Owner: \{\{OWNER\}\}/);
+});
+
+test("stampFile never writes over a file Cortex did not record", () => {
+  const w = world({ files: { "REVIEW.md": "# Ours\n" }, templates: { "loop/REVIEW.md": TPL } });
+  assert.throws(() => act(w), (e) => e instanceof StampRefused && e.code === "not_ours" && /Cortex did not write it/.test(e.message));
+  assert.equal(onDisk(w), "# Ours\n");
+  assert.equal(readStamps(w.repoRoot), null, "and a refusal records nothing");
+  assert.equal(act(w, { force: true }).action, "replaced");
+  assert.equal(onDisk(w), OUT);
+  // What is recorded is the file it wrote, not the one it replaced.
+  assert.deepEqual(stateOf(w, readStamps(w.repoRoot)).map((e) => e.state), ["current"]);
+});
+
+test("stampFile never writes over a stamped file the team edited since", () => {
+  const w = world({ templates: { "loop/REVIEW.md": TPL } });
+  act(w);
+  const before = readStamps(w.repoRoot);
+  w.put("REVIEW.md", OUT + "Our own rule.\n");
+  assert.throws(() => act(w, { values: { NIT_CAP: "5" } }), (e) => e instanceof StampRefused && e.code === "edited");
+  assert.equal(onDisk(w), OUT + "Our own rule.\n");
+  assert.deepEqual(readStamps(w.repoRoot), before, "the record still holds the values the file was rendered with");
+});
+
+test("stampFile replaces its own untouched file with new values, and leaves an identical one alone", () => {
+  const w = world({ templates: { "loop/REVIEW.md": TPL } });
+  act(w);
+  assert.equal(act(w).action, "unchanged");
+  const again = act(w, { values: { NIT_CAP: "5" } });
+  assert.equal(again.action, "replaced");
+  assert.equal(onDisk(w), "# Review\n\nAt most 5 suggestions.\n");
+  assert.deepEqual(readStamps(w.repoRoot).files["REVIEW.md"].values, { NIT_CAP: "5" });
+  // A file that is already what the render gives, written by anyone, is recorded and not refused.
+  const same = world({ files: { "REVIEW.md": OUT }, templates: { "loop/REVIEW.md": TPL } });
+  assert.equal(act(same).action, "unchanged");
+  assert.equal(readStamps(same.repoRoot).files["REVIEW.md"].renderable, true);
+});
+
+test("stampFile refuses a missing template and a path outside the repo before any write", () => {
+  const w = world({ templates: { "loop/REVIEW.md": TPL } });
+  assert.throws(() => act(w, { template: "loop/gone.md" }), (e) => e instanceof StampRefused && e.code === "no_template");
+  assert.throws(() => act(w, { path: "../REVIEW.md" }), TypeError);
+  assert.throws(() => act(w, { values: { NIT_CAP: 3 } }), TypeError, "a value that is not a string");
+  assert.equal(existsSync(join(w.repoRoot, "REVIEW.md")), false);
+  assert.equal(readStamps(w.repoRoot), null);
+});
+
+test("applyUpdates writes each planned file, records it, and reads current afterwards", () => {
+  const w = stamped();
+  writeStamps(w.repoRoot, w.record);
+  w.putTemplate("loop/REVIEW.md", TPL + "\nNew rule, cap {{NIT_CAP}}.\n");
+  const plan = planUpdates({ running: RUNNING, repoRoot: w.repoRoot, record: w.record, templatesDir: w.templatesDir });
+  assert.deepEqual(applyUpdates({ repoRoot: w.repoRoot, record: w.record, plan, version: RUNNING }), ["REVIEW.md"]);
+  assert.equal(onDisk(w), OUT + "\nNew rule, cap 3.\n");
+  assert.deepEqual(stateOf(w, readStamps(w.repoRoot)).map((e) => e.state), ["current"]);
+  // An empty plan writes nothing, not even the record.
+  const idle = stamped();
+  assert.deepEqual(applyUpdates({ repoRoot: idle.repoRoot, record: idle.record, plan: { updates: [], refused: [] }, version: RUNNING }), []);
+  assert.equal(readStamps(idle.repoRoot), null);
+});
+
+// --- the stamp report: what the status command prints and what cortex-next ranks from ----------------
+
+const SITES = [{ path: "REVIEW.md", template: "loop/REVIEW.md" }, { path: "intent/README.md", template: "loop/intent-README.md" }];
+// A git that counts how often it is asked, and answers with one ignore rule or none.
+const countingGit = (rule = null) => {
+  const g = () => { g.calls++; return rule ? { status: 0, stdout: `${rule}\t.cortex/stamps.json\n` } : { status: 1, stdout: "" }; };
+  g.calls = 0;
+  return g;
+};
+const report = (w, extra = {}) => stampReport(w.repoRoot, { sites: SITES, templatesDir: w.templatesDir, running: RUNNING, git: countingGit(), ...extra });
+
+test("stampReport on a repo Cortex never touched is empty, and does not ask git", () => {
+  const w = world({ templates: { "loop/REVIEW.md": TPL } });
+  const git = countingGit(".gitignore:1:.cortex/");
+  const r = report(w, { git });
+  assert.deepEqual(r, { recorded: false, cortex: null, running: RUNNING, olderPlugin: null, files: null, counts: null, adopt: [], ignored: null, empty: true });
+  assert.equal(git.calls, 0, "an untouched repo costs no git process");
+  // A first install asks anyway, to offer the fix before the record is written.
+  const first = report(w, { git, whenEmpty: true });
+  assert.ok(git.calls > 0, "and then git is asked");
+  assert.deepEqual({ source: first.ignored.source, line: first.ignored.line }, { source: ".gitignore", line: 1 });
+  assert.equal(first.empty, true);
+});
+
+test("stampReport with no record names what an older /setup-repo left, and files stay null", () => {
+  const w = world({ files: { "REVIEW.md": "# old\n" }, templates: { "loop/REVIEW.md": TPL } });
+  const git = countingGit();
+  const r = report(w, { git });
+  assert.deepEqual(r.adopt, [{ path: "REVIEW.md", template: "loop/REVIEW.md" }]);
+  assert.equal(r.files, null, "null is no record; an empty list would read as all current");
+  assert.equal(r.counts, null);
+  assert.equal(r.empty, false);
+  assert.ok(git.calls > 0, "something to adopt is something to ask about");
+});
+
+test("stampReport with a record gives each file's state and the count per state", () => {
+  const w = stamped();
+  writeStamps(w.repoRoot, w.record);
+  const r = report(w);
+  assert.equal(r.recorded, true);
+  assert.equal(r.cortex, "2.40.0");
+  assert.deepEqual(r.files, stateOf(w), "the same per-file status stampStatus gives");
+  assert.deepEqual(Object.keys(r.counts), STATES, "every state is counted, the zeros too");
+  assert.equal(r.counts.current, 1);
+  assert.equal(Object.values(r.counts).reduce((a, b) => a + b, 0), r.files.length);
+  assert.deepEqual(r.adopt, [], "nothing is adopted once a record exists");
+  w.put("REVIEW.md", OUT + "ours\n");
+  assert.equal(report(w).counts.edited, 1);
+  assert.equal(report(w).counts.current, 0);
+});
+
+test("stampReport says when the record was written by a newer Cortex, and when it is ignored", () => {
+  const w = stamped();
+  writeStamps(w.repoRoot, w.record);
+  assert.equal(report(w).olderPlugin, null);
+  const behind = report(w, { running: "2.39.0" });
+  assert.deepEqual(behind.olderPlugin, olderPlugin(w.record, "2.39.0"));
+  assert.equal(behind.olderPlugin.stamped, "2.40.0");
+  assert.equal(behind.running, "2.39.0");
+  assert.equal(report(w, { git: countingGit(".gitignore:4:.cortex/") }).ignored.line, 4);
+});
+
+test("stampReport refuses a damaged record and a missing list of sites", () => {
+  const w = world({ files: { ".cortex/stamps.json": "{ not json" } });
+  assert.throws(() => report(w), /not readable as JSON/);
+  const ok = world();
+  assert.throws(() => stampReport(ok.repoRoot, { running: RUNNING }), TypeError);
+});
+
+test("the templates this plugin ships are found from the library, in one place", () => {
+  assert.ok(existsSync(join(TEMPLATES_DIR, "loop", "REVIEW.md")));
+  for (const file of ["../lib/next.mjs", "../lib/team.mjs", "../lib/sections.mjs", "../cortex-stamps.mjs"]) {
+    const src = readFileSync(fileURLToPath(new URL(file, import.meta.url)), "utf8");
+    assert.doesNotMatch(src, /new URL\("[./]*templates\/"/, `${file} resolves the templates folder itself`);
+  }
 });

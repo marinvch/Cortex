@@ -5,6 +5,671 @@ this project now versions independently of any package manager (see `VERSION`).
 
 ## [Unreleased]
 
+### Added
+
+- **Skills for Codex and Gemini CLI.** Those two agents read skills only from `.agents/skills/`.
+  `/suggest-skills` now asks once whether the team uses either. On a yes it writes an identical copy
+  of each skill there, and `.claude/skills/` stays the source. `cortex-skills.mjs` reports a copy
+  that has drifted as `mirror` drift. Rules stay in `AGENTS.md` and nested `<dir>/AGENTS.md`, which
+  every major agent reads, so Cortex writes no `.claude/rules/`. [ADR 0031](docs/adr/0031-one-instruction-file-and-a-skills-copy-for-agents-that-need-it.md)
+  holds the support table this rests on.
+
+- **Stories, traced to code** (R3 and R4 of the role-packs design).
+  - **The story mirror.** `ai-os integrations add <kind> --stories` turns it on per tracker. Each
+    full `ai-os sync` writes the team's epics and stories to `stories/<key>.md` in the team-brain:
+    key, title, status, epic, assignee and link, never a description. Every file passes the publish
+    gate, the key on its own first. On `work`, an assignee is written only when they are a roster
+    member, and the tracker host must be an approved destination.
+  - **Story links.** `node index/cortex-stories.mjs . --out .cortex/index/stories.json` finds the
+    ticket keys in a repo's commit messages (`extracted`) and branch names (`inferred`), and the
+    files and clusters each touched. `ai-os stories publish --file …` publishes them as
+    `projects/<slug>/stories.json`. `/join-team` offers both.
+  - **`graph story <key>`, `graph stories-for <path|cluster>` and `graph risk`**, in the MCP tool
+    and the CLI. They answer from the team-brain, so `graph` now runs in a vault too.
+  - **`/story-map`**: a plain status per epic for a project manager, with what it touches, what is
+    blocked on an open ask and where the risk is. It never estimates. The pm role pack carries it.
+  - **`CORTEX_TEAM` and `CORTEX_TEAM_REPO`** name the team where no connector is found, as in
+    Claude Desktop. The role pack's Desktop entry sets both.
+
+- **Symbols: which function calls which, from an optional parser add-on.** `node
+  tools/cortex-parsers.mjs install` downloads the parser packages pinned in
+  `index/parsers.lock.json` and installs them under `~/.cortex/parsers/`. Without it, nothing
+  changes.
+  - **The add-on.** The WebAssembly build of the tree-sitter parser, and grammars for JavaScript,
+    TypeScript, TSX and Python: four MIT packages, about 5.7 MB, from registry.npmjs.org or a
+    mirror named with `--registry`.
+    - Each tarball's sha512 must match the lock, then each file's sha256. One mismatch refuses
+      the whole install and writes nothing.
+    - The tar reader is Cortex's own. It refuses a tarball with a `..` path, an absolute path, a
+      link or a device in it.
+    - On a `work` profile the registry must be an approved destination.
+    - `status` compares what is installed with the lock, and `remove` deletes it.
+  - **The index.** With the add-on, `cortex-index.mjs` writes `index.symbols`:
+    - every function, class and method a file defines, as `path#name` or `path#Class.method`;
+    - each call between them, with its line and a confidence: `extracted`, `inferred` or
+      `ambiguous`;
+    - the calls that resolve to nothing, counted by reason.
+  - Clusters weigh calls between files as well as imports. `index.parser` says which parser built
+    the index: `regex`, or `tree-sitter@<lock digest>`.
+  - Parsed files are cached in `.cortex/index/symbols/`, keyed by content, so a warm run writes
+    the same bytes as a cold one.
+  - Without the add-on the index is the same as before, plus `parser: "regex"`. An install that is
+    partial or does not match the lock is not loaded, and the index says why in one line.
+
+- **A job for each team member.** `team.json` members take an optional `job`: `developer`,
+  `architect`, `lead`, `pm` or `qa`. It changes what is offered first, never what anyone may run.
+  - `ai-os team member --job <job>` records it. A job that is not one of the five is refused, and
+    updating your roles keeps the job already recorded.
+  - A member with no job is a developer, so older rosters keep working. A wrong job in a
+    hand-edited `team.json` is reported and read as developer; the member keeps their place.
+  - `inbox` returns the job as `me.job`.
+  - `/join-team` asks for it, and `/create-team` records the lead's. `/setup-repo` and
+    `/resume-work` read it and shape what they propose: a project manager is offered the report
+    and `/whats-changed`, a tester the untested code and `/change-impact`, an architect the
+    context layer, a lead the parts the whole team shares.
+
+- **Role packs, for people who do not run Claude Code.** `node tools/cortex-pack.mjs <job>` builds
+  one job's pack from `skills/`. Each release attaches one zip per job.
+  - A pack holds the job's skills that work outside Claude Code, in the Agent Skills format, as
+    folders and as zips to upload to claude.ai or Claude Desktop.
+  - It also holds the MCP entry for Claude Desktop, Copilot, Gemini CLI and Codex, with a
+    placeholder where a path goes.
+  - A skill is packed only when it is portable: no `${CLAUDE_PLUGIN_ROOT}`, no `node tools/`,
+    `index/` or `mcp/` command, no `disable-model-invocation`, and no link that leads nowhere
+    (`tools/AGENTS.md`). The rest are listed in the pack's README with the reason.
+  - Frontmatter keeps only the Agent Skills keys, and a link out of a skill's folder names the
+    file on the release.
+  - Packs are generated and never committed. Two builds are the same bytes, and a pack holds no
+    credential and no path on the machine that built it.
+  - Today the architect pack holds `challenge-plan`, `define-terms` and `design-spec`; the lead
+    pack `set-profile`; the pm pack `challenge-plan`. The developer and qa packs hold only the MCP
+    entry: everything they are offered runs Cortex scripts.
+  - `--list` and `--check` write nothing. The release workflow runs `--check`, then attaches the
+    packs in the command that creates the release.
+
+- **The `graph` MCP tool, and `ai-os graph` for agents without MCP.** Questions about a repo's
+  import graph, answered from its index. It writes nothing and runs in repo mode only.
+  - `stats`: files, edges, clusters and cycles, and how old the index is.
+  - `node`: one file's cluster, area, imports and importers, the tests that import it, and its
+    summary when the enrichment is current.
+  - `neighbors`: imports and importers out to three hops.
+  - `cluster`: a cluster's members, hub, cohesion and areas.
+  - `hubs` and `bridges`: the graph report's lists, the same as `cortex-graph.mjs --json` prints.
+  - `path`: the shortest import path between two files. Each step says which way the import goes,
+    and the answer says whether it followed imports only.
+  - A missing, unreadable or stale index is refused with the command that rebuilds it, never
+    answered from.
+  - A file argument that leaves the repo is refused by the root guard.
+  - Lists stop at 50 and give the full count.
+  - The scoring, the area and fixture rules, and the index and enrichment readers moved into
+    `core/` so both packages use one copy. `index/` re-exports each name.
+
+- **The graph report: hubs, bridges, cycles and untested clusters.** `node index/cortex-graph.mjs .`
+  prints it, and `--json` gives the same report as data. It writes nothing.
+  - **Hubs** are the ten files with the most import links. Tests, fixtures, test helpers and
+    vendored files are left out. Files that import the same files and are imported by the same
+    files share one row, so a Go package is one hub, not eight.
+  - **Bridges** are imports from one cluster into another, least expected first, each with its
+    reasons. Crossing areas scores 2 and crossing clusters 1. An import of a file three or more
+    clusters share, or a re-export, scores 2 less. One row per importing file.
+  - **Cycles** show one shortest loop per group of files that import each other. A group made only
+    of tests and fixtures is counted, not listed.
+  - **Untested clusters** are the clusters where coverage found no test for any member.
+  - `/repo-map` shows the report on the Areas tab, under the clusters. The findings report's
+    glance gains one line: the cluster count, the most-linked files and the cycle count. It adds
+    no finding and no offer.
+
+- **Clusters: which files form one feature.** The index groups files that import each other more
+  than they import the rest of the repo. It uses the Leiden method on the import graph, with a fixed
+  visiting order, so the same tree gives the same clusters every time. Each cluster is named by its
+  hub, the file with the most import links. It also has a size, a cohesion score and the areas it
+  spans. A cluster that holds over a quarter of the repo, or one that is loosely connected, is split
+  again. A file with no import edge has `cluster: null`.
+  - `/repo-map`'s Map groups files by cluster: one box per cluster, packed across the full
+    width. The bar switches to areas or to import depth. The Areas tab lists the clusters beside
+    the folders.
+  - The index format moves to version 2. An older index is refused with the command that rebuilds
+    it.
+
+- **A plan for the code graph.** The design spec, `docs/specs/2026-10-25-code-graph-design.md`,
+  covers:
+  - clusters of files that form one feature;
+  - hubs, unexpected links between distant code, and cycles;
+  - a `graph` MCP tool;
+  - functions and calls through tree-sitter;
+  - a confidence label on every edge.
+
+  [ADR 0029](docs/adr/0029-code-parsers-are-an-add-on-the-user-installs.md) amends ADR 0004. Code
+  parsers may run as an add-on the user installs, checked against pinned hashes. The shipped tree
+  still imports nothing.
+
+- **Cortex checks itself in CI.** `tools/test/cortex-checks-itself.test.sh` indexes a clean clone
+  of this repository and runs the findings. It fails on any critical finding and on any import
+  cycle inside `core/`, `index/` or `mcp/`.
+
+### Changed
+
+- **Breaking: every ritual has a plain name.** Each one is now named for the job it does, in words
+  an engineer, a project manager or a team lead reads without a glossary: `/cortex` is
+  `/setup-repo`, `/cortex-review` is `/review-change`, `/ship` is `/merge-work`,
+  `/grilling` is `/challenge-plan`, and so on for all 36. The old commands no longer exist.
+  Each description keeps the common phrasings, so asking in the old words still reaches the
+  ritual. [docs/renamed-rituals.md](docs/renamed-rituals.md) maps every old name to its new one.
+  - Three rituals were folded into others. `/cortex-install` is the report-only path of
+    `/setup-repo`: index, findings and the offers, with nothing written. `/cortex-next` is part of
+    `/resume-work`, which now also says where a repo is in the setup and the one command to run.
+    `/skill-audit` is the skill-collection mode of `/trim-agent-docs`.
+  - Script names do not change: `index/cortex-*.mjs` and `tools/cortex-*` are the CLI, not
+    rituals.
+  - Files Cortex stamped into a repo name the old commands. A re-run of `/setup-repo` offers them
+    as updates. The team section in `CLAUDE.md` is recognised under its old text and offered the
+    same way. The verification block changed only in its opening comment, which is never written
+    into a repo, so a repo that holds it has nothing to update.
+- **Seven rituals and one reference rewritten in Cortex's own words.** `/debug-issue`, `/define-terms`
+  (with `CONTEXT-FORMAT.md` and `ADR-FORMAT.md`), `/challenge-plan`, `/handover-notes`,
+  `/architecture-review` (with `HTML-REPORT.md`), `/resolve-conflicts`,
+  `/write-agent-docs` (with `SKILL-MECHANICS.md`) and `references/codebase-design.md`. What each
+  ritual does is unchanged. No adapted text remains, so the third-party section for it is gone from
+  `THIRD_PARTY_NOTICES.md`.
+
+### Removed
+
+- **`/wizard`.** `/write-context-docs` now lists the manual setup it finds instead of pointing at it.
+
+### Security
+
+- **On a `work` profile, nothing leaves the machine except to an approved destination.** Every
+  push, pull, clone and tracker request is checked first against `~/.cortex/allowed-destinations`,
+  or the file in `CORTEX_DESTINATIONS`. One `git:`, `https:` or `npm:` line per approved host, with
+  an optional owner or path. The host matches exactly and the path by whole segments.
+- **No list on `work` means nothing is approved.** Existing work installs stop pushing until the
+  file exists. Captures, asks and answers are still committed locally, and the result says why
+  they were not pushed. `tools/cortex-preflight.mjs` says how to fix it.
+- **`tools/cortex-destinations.mjs`** shows the list (`status`) and checks one URL (`check`).
+- **`cortex-cron.sh` checks the API URL and the brain's remote.** On `work`, an unapproved API
+  means a plain digest. An unapproved remote means the digest is committed and not pushed, exit 4.
+  Without the checker, a `work` or `lab` server sends nothing. `lab` no longer pushes to a remote
+  host.
+- **`server-setup.sh` checks the remote before it clones or pushes**, with the same rule.
+- **The scheduled tracker sync reads its approved list from an Actions variable,**
+  `CORTEX_APPROVED_DESTINATIONS`, because the runner has no `~/.cortex`. A repository stamped with
+  an older `sync.yml` needs `ai-os integrations workflow --write` again.
+- **Personal data is refused by default on `work`.** `CORTEX_PII` still overrides it.
+  [ADR 0030](docs/adr/0030-on-a-work-profile-nothing-leaves-except-to-an-approved-destination.md),
+  [ADR 0027](docs/adr/0027-personal-data-in-committed-memory-is-warned-about-and-erasable.md) amended.
+
+### Fixed
+
+- **The README's "What Cortex runs, sends and fetches" names `tools/server/cortex-cron.sh`.** That
+  script sends the scrubbed changes to the Anthropic API when a key is set, and the list never said
+  so.
+- **The site's page map covers the 2.45.0 sections.** `/sync-website` routes the README's fork, mixed
+  agents, asks, trackers, contracts and licence sections, ADRs 0026–0028, `docs/erasure.md` and
+  `SECURITY.md` to the site pages drafted from them. Before this, the next sync would have missed
+  them.
+- **`/repo-map`'s Map can be read.** It used two-thirds of the screen, and its legend covered
+  the right edge. It drew 630 import lines too faint to follow. Rows by import depth scattered
+  each cluster across every row, so colouring by cluster looked random. Test helpers were named
+  as if they were key files, and labels sat on dots.
+  - Files are grouped into boxes across the whole canvas. Imports between two boxes are one line
+    with its count.
+  - Pointing at a file lights exactly its imports and importers.
+  - Only the most-imported files that are neither tests nor test helpers get a name. A name that
+    would cover a dot or another name is dropped.
+  - The legend is a column beside the Map that folds away. The Map has keyboard pan and zoom, zoom
+    buttons, and a label for screen readers.
+- **One meaning of "area" on the viewer.** The Map keyed an area on the first folder of a path.
+  The Overview, the Areas tab and `index.areas` use `layerKeyFor`. On this repo the Map's legend
+  listed 8 areas beside an Overview that said 16. zustand's `src/react`, `src/vanilla` and
+  `src/middleware` were drawn as one `src`, and their cards on the Areas tab came out grey. The Map
+  now uses the index's areas. Its legend says how many of them hold code and how many hold only
+  docs or config.
+- **The critical secrets heading counts what its list shows.** It counted only files outside a test
+  path while listing every file. It now lists those files first and counts the test files after
+  them: "Possible secrets in 4 files, and 7 test files".
+- **A quoted value that only names environment variables is not a secret.** The tracker modules'
+  `CREDENTIALS` constants were reported as critical. Every word must be an upper-case name with an
+  underscore, or `or`, `and` or `then`.
+- **Fixtures are test data, not untested code.** Code under a `fixture`, `fixtures`,
+  `__fixtures__` or `testdata` directory no longer appears in the untested finding or on the
+  viewer's Gaps tab. The eval harness's reference patches moved to `evals/harness/fixture/solutions/`.
+- **`mcp/lib/asks.js` and `mcp/lib/sync.js` no longer import each other.** The ask file's format
+  moved to `mcp/lib/ask-file.js`, which both read.
+
+## [2.45.0] — 2026-10-24
+
+A team-brain now carries work between people, not just notes. A question goes to a role and comes
+back answered. Each repo's API is readable from the other repos. Copilot, Gemini CLI and Codex
+teammates reach the same brain, and GitHub, ServiceNow and Jira stay in step with it. The publish
+gate gained an employer denylist and a personal-data scan, and stamped CI verifies the Cortex it
+runs.
+
+### Changed
+
+- **The Claude Code rules match the docs as of 2026-10-24 (#625).** The Code Review page split into
+  six pages. Its rules now cite `code-review-customize`, `code-review-pull-requests` and
+  `code-review-local`. Three rules changed meaning, not only wording:
+  - A `CLAUDE.md` violation is a finding at whatever severity fits. It is no longer always a nit
+    (`review.claude-md.violation-is-a-finding`).
+  - The managed reviewer no longer promises to flag a `CLAUDE.md` that a change made outdated.
+    That rule is removed. The stamped `REVIEW.md` already asks for it, and `/cortex-review`
+    still checks it.
+  - A `PreToolUse` hook now wins over a user's mod whenever Claude Code's built-in mod guard loads,
+    which happens with managed settings or a Team or Enterprise login. `protected-paths.sh`, the
+    team README and ADR 0021 now name only the case without the guard (`mod.guard.pretooluse-wins`,
+    `mod.guard.loads-when`).
+- New rules: `review.review-md.subdirectory` and `review.local-command.no-review-md`. The local
+  `/code-review` reads `CLAUDE.md` but not `REVIEW.md`. `autoCompactWindow` is now a known
+  subagent frontmatter key.
+- The hook exit-1 rule and two Opus 5.5 rules cite the reworded sentences. Their meaning is
+  unchanged.
+
+### Fixed
+
+- **Graphify's output is no longer indexed as the repo's own code.** Graphify writes
+  `graphify-out/` untracked at the repo root. The indexer counts untracked files that are not
+  ignored, so one Graphify run put a generated graph of the repo into Cortex's index.
+  `graphify-out` now joins the directories the indexer always skips.
+
+### Added
+
+- **Asks reach GitHub, ServiceNow and Jira, with two-way sync (#624).** A team picks none, one or
+  several trackers with `ai-os team init --integrations github,servicenow,jira` or later with
+  `ai-os integrations add|remove|list`. The choice goes to `team.json → integrations`, with a
+  `primary` for status (the agile tracker when one is selected, otherwise GitHub) and optional
+  `routes` per role or project. `team.json` refuses a credential, by its shape or by its key's name.
+  Credentials come from the environment only: `GITHUB_TOKEN`/`GH_TOKEN`,
+  `SERVICENOW_TOKEN` or `SERVICENOW_USER` + `SERVICENOW_PASSWORD`, `JIRA_EMAIL` + `JIRA_API_TOKEN`.
+  - The adapters live in `mcp/lib/trackers/` behind one interface (`create`, `read`, `comment`,
+    `close`) and use the global `fetch`, so there is still no dependency. A GitHub issue goes to the
+    repo in the ask's project file. A ServiceNow record goes to a configurable table (`rm_story` by
+    default) with its field and state mapping in config. A Jira issue uses REST v3, with ADF bodies
+    and a transition to close it. Each adapter's header records the vendor doc URLs and the date
+    they were checked.
+  - `ask`, `answer` and `inbox` sync the asks they touch. `ai-os sync` syncs all of them, with
+    `--dry-run` for the plan and `--status` for links stuck `pending`. Sync is idempotent: the
+    link is written before the create call, and the tracker is searched for the ask's marker before
+    anything is created, so a retry after a timeout makes no duplicate. The primary tracker wins on
+    status and the brain wins on the ask's text. Comments are de-duplicated by origin id. Each run
+    that changes anything is one commit, such as `sync: servicenow 1 updated, github 1 created`.
+  - Every text sent to a tracker and every comment pulled into the brain passes the secret gate. A
+    tracker comment carrying a credential is withheld, and the brain records only that it was.
+  - `templates/team-brain/sync.yml` is a scheduled GitHub Actions sync for the brain. Its actions
+    are pinned by SHA, and it clones Cortex at the stamping release. `team init` prints it, and
+    `--write-sync-workflow` or `ai-os integrations workflow --write` commits it.
+  - With no tracker selected, nothing but `git` touches the network, and a test proves it with a
+    `fetch` that throws. On `lab` no tracker is called. No MCP tool was added.
+- **Copilot, Gemini CLI and Codex get the same brain as Claude Code (#623).**
+  `node tools/cortex-setup.mjs --agents copilot,gemini,codex` registers the Cortex MCP server in
+  each agent's own config. Copilot in VS Code gets `.vscode/mcp.json` and Gemini CLI gets
+  `.gemini/settings.json`, both project scope so the team commits them once. Codex gets
+  `~/.codex/config.toml` at user scope, because Codex expands no variables and a committed file
+  would hold one machine's path. Claude Code gets nothing new: the plugin already starts the
+  server. The committed files start `${CORTEX_HOME}/mcp/server.js`, so each developer sets
+  `CORTEX_HOME` once. The command prints its plan and writes only with `--write`. It never replaces
+  an existing `cortex` entry, and it refuses a file it cannot parse. If any file is refused, it
+  writes none. Each agent's path and format was checked against its docs on 2026-10-24, and a
+  test compares every generated file with a fixture.
+  - The same run adds `.github/copilot-instructions.md`, pointing at `AGENTS.md`, for Copilot in
+    JetBrains and Visual Studio, which do not read `AGENTS.md`, and the `GEMINI.md` shim. Each is
+    added only when it is missing. On a team's repo, `AGENTS.md` gains one line telling any agent to call
+    `inbox` at the start of a task.
+  - `ai-os help` lists every team command: `team init|add|member`, `ask`, `inbox`, `answer`,
+    `contract` and `catch-up`.
+- **Cortex can run from an organisation's fork (#622).** One source setting holds a GitHub
+  `owner/repo`, a git URL or an absolute local path. It is read from `--source`, then the
+  `CORTEX_SOURCE` variable, then the `source` in `.cortex/connector.json`, and defaults to
+  `marinvch/Cortex`. The `cortex` marketplace entry `cortex-shared-plugin.mjs` adds to
+  `.claude/settings.json` points at it, and a stamped `cortex-review.yml` clones it, through a new
+  `{{CORTEX_REPO}}` placeholder that the stamp command fills from the source and records in
+  `.cortex/stamps.json`. A directory source is not stamped into CI, because a runner cannot clone
+  a local path. A URL carrying a credential is
+  refused. With nothing set, every file Cortex writes is what it was, and an existing `cortex`
+  entry is still left as it is. `core/source.js` holds the shapes and the order.
+- **A team-brain carries its fork.** `ai-os team init --source <owner/repo|git-url>` writes it to
+  the brain's `team.json`, and `team add` copies it into each repo's connector, so members pass no
+  flag. The README's "Running from your organisation's fork" says how to take an upstream release
+  into the fork, and that `autoUpdate` follows the fork.
+- **Asks between roles across repos (#620).** Three MCP tools, in repo and vault mode alike, on a
+  brain joined to a team. `ask` sends a question to a role or a project; it writes `asks/<id>.md`
+  to the team-brain, commits and pushes it. `inbox` pulls the brain, then returns the open asks for
+  your roles and projects and the answers to the asks you sent. `answer` appends a reply and sets
+  the status: `answered`, `decided` or `wontfix`. A `to` that no member holds and no project
+  matches is refused with the lists. The CLI has the same three: `ai-os ask`, `ai-os inbox [--json]`
+  and `ai-os answer`. On a solo brain they refuse and name `/team-add`; on `lab` they commit and do
+  not push. The ask's title and links pass the secret gate with its text.
+- **A team roster.** The team-brain's `team.json` gains `members`: each member's handle, roles and
+  projects. A handle is the memory author name (`CORTEX_AUTHOR`, or your git `user.name` as a
+  slug). `ai-os team member --roles a,b --projects x` adds or updates yours and pushes it, and
+  `/team-add` asks the joining member for their role. A caller who is not in the roster still sees
+  the asks for the repo they are in, and `inbox` says what to set.
+- **The MCP server says at start-up how many asks wait for you.** On a team its `initialize` result
+  carries `instructions`: the count of open asks, and to call `inbox` at the start of a task. It
+  reads the local clone, does not pull, and leaves the count out when it cannot read it.
+- In a product repo the team-brain is cloned on first use from the connector's `teamBrainRepo`, to
+  `.cortex/team/<team>/`, and that directory is added to the repo's `.gitignore` before the clone.
+  The `.gitignore` writer moved to `core/gitignore.js`, shared by `index/` and `mcp/`.
+- **Each repo publishes a contract to the team-brain (#621).** `index/cortex-contract.mjs` writes
+  a deterministic summary of what a repo serves, calls and emits: `serves` from an OpenAPI or
+  Swagger file (JSON, or YAML through a small built-in reader) with operation ids and response
+  schema names, else from the route handlers the index detects; `calls` with method, path and
+  host; `events` from an AsyncAPI file and Kafka or RabbitMQ topics in code; and `unread`, what it
+  could not read and why. It holds no code, no line numbers, no query strings and no environment
+  values. A repo with no HTTP surface gets an empty contract with a `reason`.
+  `ai-os contract publish --file <it>` writes `projects/<slug>/contract.json` and `contract.md`,
+  commits `contract: update <slug>` only when the content changed, and pushes (not on `lab`). The
+  whole text passes the secret gate first. `/team-add` offers both steps.
+- **A `contract` MCP tool.** With `project` it returns that project's contract, narrowed by `path`;
+  with `calls` it returns which projects call an endpoint and which serve it. A method prefix, a
+  trailing slash and `:id` or `{id}` all match. The CLI has `ai-os contract show | who-calls |
+  list`. `catch_me_up` reports each project's contract drift since the date — endpoints added,
+  removed and changed — from the brain's git history.
+- **The route map reads more back ends.** Route handlers now come from Express-style routers
+  (`app.get`, `router.route().get()`), NestJS decorators with a literal global prefix, and FastAPI
+  and Flask decorators with a same-file router prefix, beside Spring. Python calls through
+  `requests`, `httpx` or a client object are read, a generated client's `client.post({ url })`
+  takes its method from the verb, and a host is read past `user:pass@`. `cortex-routes.mjs` gains
+  these too. The path normal form moved to `core/route-path.js`.
+
+### Security
+
+- **On `home`, a published write that names your employer is refused.** Keep an employer denylist
+  outside every repository — `~/.cortex/employer-denylist`, or the file `CORTEX_DENYLIST` names —
+  with one `org:`, `domain:`, `owner:`, `ticket:` (a regex such as `EXC-\d+`) or `pattern:` per
+  line. `remember`, `capture`, `ask`, `answer`, project files and contracts are refused when their
+  text matches a line; the refusal names the line and its kind, never the text. `work` and `lab`
+  do not apply it. No file means no check, and `cortex-preflight.mjs` prints `denylist  empty`; a
+  `CORTEX_DENYLIST` that names no file refuses every published write until it is fixed. A bad line
+  is reported with its number and skipped. [ADR 0026](docs/adr/0026-the-employer-firewall-checks-the-names-you-give-it.md).
+- **Personal data is caught at the same gate.** Email addresses, phone numbers, IBANs (mod-97) and
+  card numbers (Luhn) in a published write produce a `warnings` sentence on the tool result, or on
+  stderr from the CLIs. `CORTEX_PII=refuse` refuses instead, `off` stops the scan. The gate is now
+  one module, `core/gate.js`, for both of its callers. [`docs/erasure.md`](docs/erasure.md) is the
+  procedure for removing personal data from committed memory's history.
+  [ADR 0027](docs/adr/0027-personal-data-in-committed-memory-is-warned-about-and-erasable.md).
+- **`tools/server/cortex-cron.sh` scrubs what leaves the server.** It used to send up to 60 KB of the
+  brain's raw diff to the Anthropic API and push the result with no gate on either. The diff now
+  passes the new `tools/cortex-scrub.mjs` (the same gate as above) before the API call, and the
+  digest before it is written and pushed; a finding stops the run with exit 3, nothing sent or
+  pushed, and the log names only the kind and line. With no scrubber available the API is not
+  called and the deterministic digest is written as before. `CORTEX_SCRUB` names the scrubber when
+  the cron script lives outside a Cortex checkout.
+- **A stamped `cortex-review.yml` verifies the Cortex it clones.** It cloned by release tag, and a
+  tag can be moved. The template gains `{{CORTEX_SHA256}}`, a digest of the `core/` and `index/` code
+  taken from the plugin at stamp time; a step after the clone recomputes it and fails the job on a
+  mismatch before anything from the clone runs. The stamp act fills it with `CORTEX_REF` (as
+  `v<VERSION>`), and a workflow stamped before is offered as an update that pins the running
+  release. [ADR 0028](docs/adr/0028-stamped-ci-verifies-cortex-by-content-digest.md).
+- **`agent-evals.yml` installs Claude Code by a pinned npm version** instead of piping
+  `claude.ai/install.sh` into bash, with the auto-updater off. `tools/README.md` no longer pipes
+  `master` into a shell; it clones a release tag.
+- **`SECURITY.md`**: supported versions, private reporting through GitHub security advisories,
+  scope, and what to expect.
+- **`THIRD_PARTY_NOTICES.md`** carries the full MIT notice of the outside skill collection and the
+  files that adapted it, states that the quotations of Anthropic's documentation in `core/claude-code.js` are
+  © Anthropic and not under Cortex's licence, and grants the files Cortex stamps into your
+  repository under MIT-0 — no attribution required, and no header added to them.
+- **Tracker sync passes the whole publish gate, both ways.** A tracker comment coming into the
+  team-brain, and a brain entry going out to a tracker, used to meet only the credential scan.
+  They now meet the employer denylist on `home` and personal data in `refuse` mode too. A comment
+  the gate refuses is withheld, and the brain records only that it was.
+
+## [2.44.1] — 2026-10-13
+
+Three commands read what they need once, and three decisions moved to where a test can reach them.
+Nothing a command prints has changed.
+
+### Changed
+
+- The stamp status and `/cortex-next` read the stamp record through one function (`stampReport` in
+  `index/lib/stamps.mjs`). They assembled the same facts separately. What either prints is
+  unchanged.
+- `cortex-next`, `cortex-view` and `cortex-loop` read the repo once per run. Each read it a second
+  time to print its last line. The findings report reads only the context layer, where it read the
+  whole state for four facts. What each prints is unchanged; they run 10 to 25% faster.
+- The `ai-os` CLI's three decisions moved into `mcp/lib/`, where a test can import them: which
+  sources a catch-up reads, what `project check` counts as a problem, and the order of a join. The
+  CLI parses flags and prints. What it prints and its exit codes are unchanged.
+
+## [2.44.0] — 2026-10-12
+
+Stamping a file is one command. It was two, with the path, the template and the values carried
+between them by hand.
+
+### Added
+
+- **`cortex-stamps.mjs stamp <repo> <path> <template>`** renders the template, writes the file and
+  records it in `.cortex/stamps.json`, as one act. `/cortex` uses it for every whole file it
+  stamps, the agent team's included.
+- **It refuses to write over a file it did not record, or one edited since it was stamped.** It
+  exits 3 and writes nothing. `--force` writes over it once the developer has agreed. "Never
+  clobber a curated file" was an instruction in the ritual and is now kept by the command.
+
+### Changed
+
+- `/cortex` no longer redirects `render` into a file, so a shell cannot change the file's
+  encoding on the way. `render` stays for a block appended to a shared file.
+- `record` is now only for a file a formatter rewrote after it was stamped, or one settled by
+  hand.
+- `update` writes through the same function as `stamp` (`applyUpdates` in
+  `index/lib/stamps.mjs`). Its behaviour is unchanged.
+
+## [2.43.1] — 2026-10-12
+
+### Fixed
+
+- **On a `home` profile, `ai-os team add` no longer joins a project it has to withhold.** When a
+  teammate's `projects/<slug>.md` held an employer-shaped link, the command printed "withheld on
+  this profile" and wrote the connector anyway. It now refuses: the file is left as it is and no
+  connector is written. The same join works on a `work` install.
+
+### Changed
+
+- ADR 0008 records that the maintainer confirmed the three choices made for `CORTEX_ROOT` in
+  2.41.x: the new name wins, `AI_OS_ROOT` is not deprecated, and the `ai-os` command keeps its name.
+
+## [2.43.0] — 2026-10-12
+
+The agent team's debate limit is a setting. It was fixed at two rounds.
+[ADR 0019](docs/adr/0019-the-agent-team-is-written-into-the-repo-and-run-by-the-main-session.md)
+is amended.
+
+### Added
+
+- **`--rounds <1-5>` on `cortex-loop.mjs . --team`.** It sets how many rounds of cited objections
+  the team runs before open disagreements go to the developer. The default is still 2. Ask
+  `/cortex` for another limit and it writes the team skill again with it.
+- The limit is recorded in `.cortex/stamps.json`, so a later run and a template update keep it.
+
+### Changed
+
+- **The number is stated in one file.** `.claude/skills/team/SKILL.md` says "The round limit in
+  this repo is N". The Architect, the Tester, the Reviewer and the playbook in `CLAUDE.md` now say
+  "the round limit" and no number.
+- **A repo with a team is offered these as updates.** The agents and the team skill update from
+  the stamp record; a skill stamped before this release gets the default, 2. The playbook
+  section reads `outdated` and is replaced on a yes.
+- An update no longer refuses a template that gains a setting. It still refuses one that gains
+  any other placeholder with no recorded value.
+
+## [2.42.0] — 2026-10-12
+
+The ritual collection is sized by use: 45 rituals become 40, and the ones a request can reach
+go from 39 to 28. [ADR 0025](docs/adr/0025-the-collection-is-sized-by-use.md) has the measurement.
+
+### Changed
+
+- **Five command names are gone, and what each did is in the ritual that had the job.** This is
+  the breaking part.
+
+  | Was | Is now |
+  |---|---|
+  | `/audit` | `/cortex-audit score` |
+  | `/reindex` | `/cortex-audit graph` |
+  | `/skill-creator` | `/writing-for-agents`, which follows its `NEW-SKILL.md` |
+  | `/setup-plugins` | the first half of `/connect-brain` |
+  | `/install-project` | `/cortex`; `/cortex-skills` offers `/plan-feature` and `/investigate-bug` |
+
+- **Six rituals run only when typed:** `/capture`, `/daily`, `/weekly-review`, `/level-up`,
+  `/scan-projects` and `/wizard`. "Capture this" no longer reaches `/capture`; type the command.
+  This overturns part of ADR 0020, which is amended.
+- **The skill listing is 6,302 characters, down from 8,142.** Claude Code gives every plugin's
+  descriptions together 1% of the context window and drops the rest. The cap the tests hold is
+  now 6,800, down from 8,500.
+- `/cortex` and `/cortex-install` install a plugin tier with the command itself, because the
+  ritual that did it is now typed.
+
+### Fixed
+
+- **The prompt gate never routed a bug to `/diagnosing-bugs`.** It named another plugin's
+  debugging skill only.
+
+## [2.41.60] — 2026-10-12
+
+The rule ledger reads a rule that names a type, and stops counting an appended shim as a brief.
+
+### Fixed
+
+- **`cortex-review --rules` counted no test for a rule that named one as a type.** A brief for a
+  Java, Kotlin, C# or Swift repo says "Covered by `ShipmentServiceTest.someMethod`", not a path.
+  On the first repo `/cortex-brief` was run on after 2.41.59, seven rules named a real test that
+  way and the ledger reported that none did. A type name, alone or followed by one member, now
+  counts when exactly one indexed file is named for it. The name must start with a capital
+  letter, so `build` or `index` in a sentence is never read as a file.
+- **A `CLAUDE.md` that `/cortex` appended a section to was reported as a brief with no rules
+  section.** It is the `@AGENTS.md` shim with the verification block under it. A file that
+  imports the root brief is counted as a brief only once it states rules of its own.
+
+## [2.41.59] — 2026-10-12
+
+`/cortex-brief` writes rules the rule ledger can read, and reports what they rest on.
+
+### Changed
+
+- **`/cortex-brief` heads a leaf's two lists `## Invariants` and `## Gotchas`.** Those are the
+  headings `cortex-review.mjs --rules` reads, so the rules a leaf states appear in the ledger.
+- **It names the test in the item when one already fails with the invariant.** Only a test it
+  opened and read. It never writes a test to have one to name.
+- **Its report ends with the ledger for the leaves it wrote:** how many rules name a test file,
+  how many name other files only, and which name no test, each with its line. That list is stated
+  as it is and nothing is fixed from it.
+
+## [2.41.58] — 2026-10-12
+
+Two long rituals account for what they opened before they finish.
+
+### Changed
+
+- **`/diagnosing-bugs` closes its hypothesis list.** After cleanup it marks each hypothesis from
+  Phase 3 confirmed, ruled out or not tested, and reports the list with the fix. One left not
+  tested that would change the fix is tested first, or reported as open: two causes can produce
+  one symptom, and a fix for the first leaves the second in place.
+- **`/analyze-spec` accounts for every question the brainstorm raised.** Before asking for
+  approval, each one is in the spec as a locked decision, under Not yet specified, or under Out of
+  scope, and any that is in none of the three is named.
+
+## [2.41.57] — 2026-10-12
+
+One command lists the rules a repo's briefs state and the test files each rule names.
+
+### Added
+
+- **`node index/cortex-review.mjs --rules` lists every rule in the briefs and what it names.** A
+  rule is a list item under a heading that says invariants, gotchas or rules, in `AGENTS.md` at any
+  depth and in a `CLAUDE.md` or `GEMINI.md` with text of its own. Each rule is in one of three
+  states: it names a test file, it names other files and no test, or it names no file. The
+  command prints the three counts and the rules in the last two states, and `--json` lists every
+  row. It reads the whole repo, takes no change set, writes nothing and always exits 0.
+- **It reports what a rule names and never whether the rule holds.** A gotcha states a limit no
+  test could pin, and a test can hold a rule that does not name it. A brief that keeps its rules
+  under another heading lists nothing, and the command says how many briefs that is.
+- **No ritual runs it yet, and it is not a finding in the install report.** On six public repos
+  only one brief had such a section. The numbers are in
+  `docs/specs/2026-10-12-rule-ledger-design.md`.
+
+## [2.41.56] — 2026-10-11
+
+The role reviewer loads with its description and its tool list on Windows again.
+
+### Fixed
+
+- **`cortex-role-reviewer` lost its description and its tool list on a Windows checkout.** Its
+  description read "Read-only: it never edits". Claude Code repairs an unquoted `": "` when the
+  file has LF endings and rejects the block when it has CRLF, so on Windows the agent loaded under
+  its filename with every tool, and `/cortex-review` dispatched a reviewer that could edit. The
+  sentence is reworded, and a test now reads the frontmatter of every agent, skill and stamped
+  template Cortex ships.
+- **`subagent-frontmatter-unreadable` and `skill-frontmatter-unreadable` report three more
+  shapes.** They reported only a block that never closes. They now report a value that ends in a
+  colon, a continuation line holding a colon, and prose pasted unindented under a description,
+  which `claude plugin validate` rejects on any platform. A one-line value holding `": "` is
+  reported as unreadable on a CRLF checkout. Checked against the validator on fourteen public
+  plugins: it rejects four files and the finding names the same four.
+- **The stamped `REVIEW.md` uses Code Review's severity names.** It said blocking and suggestion.
+  It now says Important, Nit and Pre-existing, the levels a managed review reports. A repo
+  stamped earlier is offered the change by `/cortex` like any other template update.
+- **The drift-agent design no longer plans `Write(path)` allow rules.** Claude Code checks paths
+  against `Edit` and `Read` rules only, so the agent's writes would have been denied.
+
+## [2.41.55] — 2026-10-11
+
+Three findings read the rules 2.41.54 vendored.
+
+### Added
+
+- **Three findings about a repo's settings file and what it believes is hidden.**
+  `permission-rule-never-matched` reports a path rule written for `Write`, `NotebookEdit`,
+  `MultiEdit` or `Glob`: Claude Code accepts it and checks paths against `Edit` and `Read` rules
+  only, so a deny in that shape protects nothing. `default-mode-ignored-in-project` reports
+  `permissions.defaultMode` set to `auto` or `bypassPermissions` in a project or local file, where
+  it does nothing. `claudeignore-no-effect` reports a `.claudeignore`, which Claude Code does not
+  read. Each cites its rule and page. Run on eleven public repos, where they matched a plain grep
+  of the same files.
+
+### Fixed
+
+- **A plugin subagent that sets `initialPrompt` is reported.** The components page lists four keys
+  a plugin agent ignores; the finding checked three.
+- **`hook-script-not-executable` cites the sentence that states it.** `hook.script.executable`,
+  from the hooks guide, replaces a rule about exit codes.
+
+## [2.41.54] — 2026-10-11
+
+Fifty-eight more Claude Code rules, each with the sentence that states it. The daily docs check
+now watches 116 rules on 24 pages.
+
+### Added
+
+- **Eight more rules from the skills page are vendored and watched by the daily docs check.**
+  `skill.frontmatter.first-line`, `skill.metadata.must-be-map`, `skill.name.reserved-namespace`,
+  `skill.frontmatter.portable-keys`, `skill.listing.budget-fraction`,
+  `skill.compaction.kept-tokens`, `skill.compaction.shared-budget-tokens` and
+  `skill.allowed-tools.ignores-workspace-trust`. No finding reads them yet.
+- **The settings and permissions pages are vendored: 16 rules, and the daily check watches both.**
+  The `settings.*` rules say what a committed `.claude/settings.json` does for a teammate: strict
+  JSON, allow rules that wait for workspace trust, deny and ask rules that do not, the two
+  `defaultMode` values a project file cannot set. The `permission.*` rules say how a rule and a
+  hook combine, that file rules are matched for `Edit` and `Read` only, that `.claudeignore` has no
+  effect, and that a `claude -p` run skips a project subagent's frontmatter hooks. No finding
+  reads them yet.
+- **Four plugin pages are vendored: 21 rules from the manifest reference, the marketplace
+  reference, components and loading.** They cover where a plugin's files go, the path rules, which
+  manifest keys replace a default folder, the reserved name prefixes, and the version rules: a
+  manifest that sets `version` keeps every user on the copy they have until the string changes,
+  and auto-update is off by default for a marketplace that is not Anthropic's. A test holds
+  Cortex's own `plugin.json` and `marketplace.json` to the required fields and the name rule.
+- **Thirteen rules a Cortex template or ritual already relied on are vendored**, from the memory,
+  code review, agent teams and worktrees pages: when a nested `CLAUDE.md` or `AGENTS.md` loads,
+  what the managed Code Review does with `REVIEW.md` and `CLAUDE.md`, that agent teams are off by
+  default and a teammate does not take a definition's `skills`, and that `.claude/worktrees/`
+  belongs in `.gitignore`. The plugin evals page is left out, as decision 10 of the plugin eval
+  design says.
+
+### Changed
+
+- **ADR 0020 and a test comment said Claude Code does not state the skill listing's budget.** The
+  page states it now: 1% of the model's context window. Both cite the rule.
+
 ## [2.41.53] — 2026-10-11
 
 The Claude Code docs drift in #595.
@@ -3778,8 +4443,7 @@ Deliberately not for `ts`/`js`: `src/test-utils.ts` is a helper, not a test.
 ## [2.22.0] — 2026-08-19
 
 ### Added — `/diagnosing-bugs`, ported and given the repo's map
-The last unharvested skill from [mattpocock/skills](https://github.com/mattpocock/skills) that fit
-Cortex. Phases 1–6 are upstream and sound: **build a red-capable feedback loop before forming any
+The last unharvested skill from an outside MIT skill collection that fit Cortex. Phases 1–6 are upstream and sound: **build a red-capable feedback loop before forming any
 theory**, reproduce, minimise, generate 3–5 falsifiable hypotheses before testing one, instrument
 one variable at a time, fix with a regression test, clean up.
 
@@ -4846,12 +5510,12 @@ Four rituals covered two jobs. Typing either removed name now resolves to nothin
   carries the fork explicitly — on the index's file count, not on a guess about the repo. Also
   fixes the stray `- ` bullet an empty language map rendered.
 - **MIT attribution on `/improve-codebase-architecture`.** It was ported from
-  [mattpocock/skills](https://github.com/mattpocock/skills) by a parallel session without the
+  an outside MIT skill collection by a parallel session without the
   footer every other ported file carries. A licence obligation, not a style nit.
 
 ### Documented
 
-- `docs/superpowers/specs/2026-08-17-mattpocock-harvest.md` — the full survey of upstream's 18
+- The 2026-08-17 harvest spec (no longer in the repo) — the full survey of upstream's 18
   engineering + 7 productivity skills against what Cortex already ships: 5 already ported, 2 not
   ours to take, 5 already covered by the bundle, 4 worth porting, 9 skipped with reasons. The
   original survey was run by a parallel session on 2026-08-15 that recorded nothing and was closed,
@@ -4987,8 +5651,8 @@ install does, then run the rituals against a real unrelated repository — found
 - **Semantic enrichment** (`/cortex-enrich`) — optional summaries, roles and tags on top of the
   index. Deterministic batching, and validation that assumes the model's output is wrong.
 - New rituals: `/cortex-install`, `/cortex-scaffold`, `/cortex-brief`, `/cortex-enrich`, `/dream`,
-  plus `/wizard`, `/domain-modeling` and `/resolving-merge-conflicts` ported from
-  `mattpocock/skills` (MIT).
+  plus `/wizard`, `/domain-modeling` and `/resolving-merge-conflicts` ported from an outside
+  MIT skill collection.
 - `references/codebase-design.md` — vocabulary for how code is shaped.
 - `tools/cortex-vault-extract.sh` — moves the personal vault to its own repo. Dry run by default.
 
@@ -5141,6 +5805,19 @@ bash — no Node, no Python, no engine. **Breaking:** the Node installer is reti
 - Demonstrated end-to-end on a real repo: brain installed, old engine migrated (10 verified
   memory facts harvested), nested briefs created for auth / webhooks / RAG.
 
+[2.45.0]: https://github.com/marinvch/Cortex/releases/tag/v2.45.0
+[2.44.1]: https://github.com/marinvch/Cortex/releases/tag/v2.44.1
+[2.44.0]: https://github.com/marinvch/Cortex/releases/tag/v2.44.0
+[2.43.1]: https://github.com/marinvch/Cortex/releases/tag/v2.43.1
+[2.43.0]: https://github.com/marinvch/Cortex/releases/tag/v2.43.0
+[2.42.0]: https://github.com/marinvch/Cortex/releases/tag/v2.42.0
+[2.41.60]: https://github.com/marinvch/Cortex/releases/tag/v2.41.60
+[2.41.59]: https://github.com/marinvch/Cortex/releases/tag/v2.41.59
+[2.41.58]: https://github.com/marinvch/Cortex/releases/tag/v2.41.58
+[2.41.57]: https://github.com/marinvch/Cortex/releases/tag/v2.41.57
+[2.41.56]: https://github.com/marinvch/Cortex/releases/tag/v2.41.56
+[2.41.55]: https://github.com/marinvch/Cortex/releases/tag/v2.41.55
+[2.41.54]: https://github.com/marinvch/Cortex/releases/tag/v2.41.54
 [2.41.53]: https://github.com/marinvch/Cortex/releases/tag/v2.41.53
 [2.41.52]: https://github.com/marinvch/Cortex/releases/tag/v2.41.52
 [2.41.51]: https://github.com/marinvch/Cortex/releases/tag/v2.41.51

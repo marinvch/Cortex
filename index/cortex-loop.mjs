@@ -3,9 +3,10 @@
 //
 //   node index/cortex-loop.mjs .          # the loop by stage, with ✓ / → / ·
 //   node index/cortex-loop.mjs . --line   # one line, for another tool's footer
-//   node index/cortex-loop.mjs . --json   # the worklist, for /cortex to walk
-//   node index/cortex-loop.mjs . --team tester,reviewer [--as <agent path>=<role|none> ...]
-//                                          # after the picks: the team files, values and roster
+//   node index/cortex-loop.mjs . --json   # the worklist, for /setup-repo to walk
+//   node index/cortex-loop.mjs . --team tester,reviewer [--as <agent path>=<role|none> ...] [--rounds N]
+//                                          # after the picks: the team files, values and roster;
+//                                          # --rounds sets the debate's round limit, 1 to 5
 //   node index/cortex-loop.mjs . --as <agent path>=<role|none|ask> --remember [--json]
 //                                          # keep the answers, so the next run does not ask again
 //
@@ -13,12 +14,12 @@
 // the one exception, and it writes one file: the `--as` answers of this call go to
 // `.cortex/agents.json` (lib/agent-answers.mjs). Without the flag an answer lasts for one call.
 //
-// This is `/cortex`'s script the way the findings report is `/cortex-install`'s (ADR 0006). The
-// ritual walks `missing` top-down, so the rank in `lib/loop.mjs` is control flow — it decides which
+// This is `/setup-repo`'s script for the loop, the way the findings report is its script for the
+// offers (ADR 0006). The ritual walks `missing` top-down, so the rank in `lib/loop.mjs` is control flow — it decides which
 // artifact a user is offered first, not merely how a report reads.
 
 import { ANSWERS_REL, rememberAgentAnswers } from "./lib/agent-answers.mjs";
-import { loopPlan, loopLine, STAGES } from "./lib/loop.mjs";
+import { loopPlan, loopLine, loopLineOf, STAGES } from "./lib/loop.mjs";
 import { teamValues } from "./lib/team.mjs";
 import { normalizeChangedPath } from "./lib/changed.mjs";
 import { openTarget } from "./lib/open.mjs";
@@ -26,10 +27,10 @@ import { openTarget } from "./lib/open.mjs";
 // `index: "optional"` — the loop is mostly file facts, and the two rows that read the index
 // (`brief` cites the stack, `hooks` cites generated paths) degrade to an honest "nothing detected"
 // rather than to a wrong answer. Running this before the indexer is the ordinary case on a repo
-// where `/cortex` has only just started.
+// where `/setup-repo` has only just started.
 const { root, args, index } = openTarget(process.argv.slice(2), {
-  usage: "usage: node index/cortex-loop.mjs [root] [--line] [--json] [--team ROLES|none] [--as PATH=ROLE|none|ask ...] [--remember]",
-  flags: { "--json": "boolean", "--line": "boolean", "--index": "value", "--team": "list", "--as": "multi", "--remember": "boolean" },
+  usage: "usage: node index/cortex-loop.mjs [root] [--line] [--json] [--team ROLES|none] [--as PATH=ROLE|none|ask ...] [--rounds 1-5] [--remember]",
+  flags: { "--json": "boolean", "--line": "boolean", "--index": "value", "--team": "list", "--as": "multi", "--rounds": "value", "--remember": "boolean" },
   root: "positional",
   index: "optional",
   freshness: (a) => !a.json && !a.line && !a.team.length,
@@ -53,6 +54,8 @@ for (const kv of args.as) {
   if (said === "ask") forget.push(path);
   else as[path] = said === "none" ? null : said;
 }
+// The limit is written into the team skill, so it is asked for with the picks and nowhere else.
+if (args.rounds !== null && !args.team.length) fail("--rounds sets the limit the team skill is written with, so it needs --team <roles|none>");
 if (args.remember && !args.as.length) fail("--remember keeps the answers given with --as, and none was given");
 if (forget.length && !args.remember) fail(`--as ${forget[0]}=ask takes back a remembered answer, so it needs --remember`);
 
@@ -60,14 +63,23 @@ if (forget.length && !args.remember) fail(`--as ${forget[0]}=ask takes back a re
 // does not have, so a refused answer is never recorded. Then the plan is read again, off the file,
 // which is what the next run will see.
 let plan;
+// Answers given for this run only are not on disk. The last line says what the next run will see,
+// so it is read again when the plan holds any; otherwise the plan in hand is that read.
+const answers = {
+  ...(Object.keys(as).length ? { agentsAs: as } : {}),
+  ...(args.rounds !== null ? { debateRounds: args.rounds } : {}),
+};
+let asOnDisk = !Object.keys(answers).length;
+const lastLine = () => (asOnDisk ? loopLineOf(plan) : loopLine(root, index));
 try {
-  plan = loopPlan(root, index, Object.keys(as).length ? { agentsAs: as } : {});
+  plan = loopPlan(root, index, answers);
   if (args.remember) {
     if (!plan.state.agentTeam) fail("no index, so the agents already here cannot be read — run node index/cortex-index.mjs first");
     rememberAgentAnswers(root, { ...as, ...Object.fromEntries(forget.map((p) => [p, undefined])) });
     process.stderr.write(`Recorded ${args.as.length} answer(s) in ${ANSWERS_REL} — commit it, so the next run and your teammates are not asked again.
 `);
     plan = loopPlan(root, index, {});
+    asOnDisk = true;
   }
 } catch (e) {
   fail(e.message);
@@ -78,7 +90,7 @@ const team = plan.state.agentTeam;
 const agents = team?.report ?? null;
 
 // After the picks (plan step 14): which files to write, with which values, and the roster the
-// playbook names — so /cortex renders exactly the team that was picked. `none` picks no role, for a
+// playbook names — so /setup-repo renders exactly the team that was picked. `none` picks no role, for a
 // repo whose existing agents are the whole team. Writes nothing.
 if (args.team.length) {
   if (!team) fail("no index, so the agents already here cannot be read — run node index/cortex-index.mjs first");
@@ -97,7 +109,7 @@ if (args.json) {
   process.exit(0);
 }
 if (args.line) {
-  console.log(loopLine(root, index));
+  console.log(lastLine());
   process.exit(0);
 }
 
@@ -157,7 +169,7 @@ for (const stage of STAGES) {
     if (e.mark === "blocked") console.log(`      ${dim("needs: " + (e.needs.join("; ") || "an earlier artifact"))}`);
     if (e.mark !== "present") console.log(`      ${dim(e.paths.join("  "))}`);
     if (e.mark === "missing" && e.effect) console.log(`      ${dim("changes: " + e.effect)}`);
-    // Said on the row, because it is the row a headless /cortex leaves missing while reporting
+    // Said on the row, because it is the row a headless /setup-repo leaves missing while reporting
     // success: Claude Code never auto-approves a write under .claude/, and `claude -p` has nobody
     // to ask. Naming the flag here is the difference between a gap and a gap with a way through.
     if (e.mark === "missing" && e.protectedWrites?.length) {
@@ -209,5 +221,5 @@ if (agents?.agents.length) {
   console.log("");
 }
 
-console.log(loopLine(root, index));
-console.log(dim("`/cortex` stamps what is missing, in one pass, after one confirmation."));
+console.log(lastLine());
+console.log(dim("`/setup-repo` stamps what is missing, in one pass, after one confirmation."));

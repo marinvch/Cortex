@@ -22,6 +22,37 @@ here, which is why the directory is small and stays small.
   failure than declining it with a reason.
 - **No error message may echo a secret.** `redact()` exists for this; `RefusedWriteError` names
   the *kind* of secret and its line, never the value.
+- **`gate.js` is the publish gate, and both callers go through it** — `append()` here and
+  `assertPublishable` in `mcp/lib/tools.js`. Three checks, in order: a credential (`scrub.js`), the
+  employer denylist (`denylist.js`, only where `policy.refuses === "employer"`), personal data
+  (`scanPersonal`, by `CORTEX_PII`, else `policy.pii`). Add a fourth check here, never at one caller. Every refusal is a
+  `RefusedWriteError` subclass with its own `code` (`employer_denylist`, `personal_data`), so a
+  handler written for credentials still stops the write. [ADR 0026](../docs/adr/0026-the-employer-firewall-checks-the-names-you-give-it.md),
+  [ADR 0027](../docs/adr/0027-personal-data-in-committed-memory-is-warned-about-and-erasable.md).
+- **`denylist.js` matches names the person gave it; it detects nothing.** The file lives outside any
+  repo (`CORTEX_DENYLIST`, else `~/.cortex/employer-denylist`) and never ships in a fixture with a
+  real name. No file at the default path is no check, and preflight says so; a `CORTEX_DENYLIST` set
+  to no readable file refuses every published write on `home`, because a typo must not switch the
+  check off. A bad line is a `problem` with its line number and the rest still apply. A refusal names
+  the entry's kind and line in the denylist — never the matched text, never the entry. It reads
+  `policy.refuses` and no profile name; tests hand it a HOME of their own.
+- **`destinations.js` decides where an outward call may go, from `policy.destinations`** — `any`
+  (home), `approved` (work), `none` (lab, which still allows a pull or a clone). The list is
+  `CORTEX_DESTINATIONS`, else `~/.cortex/allowed-destinations`, outside any repo. On `approved` no
+  list refuses everything (`absent` and `missing` both): a list of what to allow fails closed, the
+  opposite of the denylist. The host matches exactly and case-insensitively, never by suffix; a
+  path prefix matches whole segments; a `.` or `..` segment and an address that cannot be parsed
+  never match. Local paths, `file://` and loopback http(s) are always allowed; a UNC path is a
+  remote host. A refusal is `DestinationRefusedError` (`unapproved_destination`) built from the
+  normalised host and path, so no userinfo can reach the message. A missing policy, or one without
+  `destinations`, throws a TypeError. [ADR 0030](../docs/adr/0030-on-a-work-profile-nothing-leaves-except-to-an-approved-destination.md).
+- **`policy.pii` is the personal-data mode when `CORTEX_PII` is unset** (`refuse` on work, `warn`
+  elsewhere), and `gate.js` passes the policy to `gatePersonal` for it. `CORTEX_PII` still wins.
+- **The personal-data scan reports kind and line only** — not even a redacted value, since a
+  half-starred email address is most of one. It is conservative on purpose: a phone detector that
+  fires on dates and versions is a gate people learn to skip, so add a false-positive case to
+  `test/personal-data.test.js` with every new shape. An unknown `CORTEX_PII` throws, like an unknown
+  profile.
 - **Memory is append-only.** `append()` writes with `appendFileSync` and nothing else: no entry is
   rewritten and no file is moved, renamed or split, a day file included. A feature that mutates an
   existing entry brings back the lost update
@@ -53,11 +84,12 @@ here, which is why the directory is small and stays small.
     never be silent.
   - **A name someone set and got wrong is refused**: `invalid_author`, for `CORTEX_AUTHOR` and for
     the option. It is never swapped for git.
-  - **The order is: empty, the secret gate, the root check, the author, then the disk.** A refused
+  - **The order is: empty, the publish gate (`gate.js`), the root check, the author, then the disk.** A refused
     write leaves no file and no day directory, and `append()` never creates `.cortex/`.
     `test/memory.test.js` compares the whole tree after each refusal.
-  - **`author.js` is the one module in `core/` that starts a process**: `git config user.name`, as
-    an argument array. `test/author.test.js` injects git in every case.
+  - **`author.js` and `index-file.js` are the two modules in `core/` that start a process**, each
+    one git command as an argument array: `git config user.name`, and `git ls-files` for
+    freshness. `test/author.test.js` injects git in every case; `indexFreshness` takes `tracked`.
   - `test/memory-fixture.js` builds every reader's fixture with this writer.
   [The design](../docs/specs/2026-10-09-team-memory-design.md), "What names an author".
 - **`root` means the `.cortex` directory, and `append()` enforces it.** The contract used to live
@@ -67,6 +99,73 @@ here, which is why the directory is small and stays small.
   confident wrong output rather than a failure. `assertCortexRoot()` refuses and names what it was
   given. Keep the check on the write path — it is the reason `cortex-memory.mjs` can rejoin the
   `rootProblem` check the other eight `index/` CLIs share.
+
+- **`source.js` is the one place that says where Cortex comes from** (#622). An organisation's fork
+  names itself in the marketplace entry `index/lib/shared-plugin.mjs` writes and in the clone URL
+  of `cortex-review.yml`, and both ask here. The order is `--source`, `CORTEX_SOURCE`, the
+  connector's `source`, then `marinvch/Cortex`, and an empty value is unset. A value that is set and
+  wrong is refused, never skipped for the next one down: a fork that misspelt its source must not
+  quietly get upstream. A URL carrying a credential is refused through `carriesCredential`, and the
+  message never repeats it. The default's entry stays byte-for-byte what Cortex wrote before.
+
+- **`job.js` holds the five jobs and what each is offered first** (R1 of
+  [the role-packs design](../docs/specs/2026-10-25-role-packs-design.md)). `mcp/lib/roster.js`
+  validates `members[].job` with it, and `tools/cortex-pack.mjs` builds each role pack from
+  `JOB_SKILLS`, the design's table of what each job gets, checked against `skills/` by
+  `test/job.test.js`. So the roster and the packs cannot disagree. A job decides what is offered,
+  never what is allowed: nothing may refuse an action because of it. No job is `developer`. Pure.
+- **`story-key.js` is what a ticket key is, for both leaves** (R3 of the role-packs design).
+  `index/cortex-stories.mjs` finds keys in commit messages and branch names, and `mcp/` mirrors
+  stories by key and answers `graph story <key>`, so the shapes, the stop prefixes and the
+  message-versus-branch split live here once. The split is what confidence is built on: the branch
+  in a merge subject is never read as written in the message, and a PR number is never a key.
+  `repoFromRemote` keeps only owner and name, so a token in a remote URL cannot leave. Pure.
+- **`gitignore.js` is the `.gitignore` writer both leaves share** (#620). It appends missing
+  entries under a marker line, never rewrites one, and honours a bare `.cortex/` the user wrote.
+  Which entries is the caller's: `index/lib/generated.mjs` passes the generated directories, and
+  `mcp/lib/team.js` passes `.cortex/team/` before it clones a team-brain into a product repo.
+- **`json-text.js` inserts one entry into a JSON file's text** (#623), for
+  `index/lib/shared-plugin.mjs` and `tools/cortex-setup.mjs`. It only finds and inserts, in the
+  file's own indent and line endings. Parsing first, refusing, keeping an existing entry and
+  re-parsing to compare are each caller's job, and both do all four. Pure.
+- **`route-path.js` is the one normal form for an HTTP path** (#621): `/items/{}`, every variable
+  spelling folded to `{}`. `index/lib/routes.mjs` writes the route map and the contract in it, and
+  `mcp/lib/contract.js` normalises a "who calls" question with it. `callReaches` is the route
+  map's rule — a call's `{}` meets only an endpoint's `{}` — so both leaves match the same way.
+  Pure; it reads nothing.
+
+- **`graph.js`, `path-kinds.js` and `index-file.js` are the import graph's shared half** (G3 of
+  [the code-graph design](../docs/specs/2026-10-25-code-graph-design.md)). `index/cortex-graph.mjs`
+  prints the graph report and the `graph` MCP tool returns it, and the two must agree exactly, so
+  the computation lives here rather than in either leaf. The rules a change must keep:
+  - **`graph.js` is pure**: an index in, plain data out. Hubs, bridges, cycles, the bridge score,
+    `edgeWeight` and Tarjan's `components`. Its header holds the scoring rules and why each was
+    measured.
+  - **`path-kinds.js` is what a path says alone**: the area (`layerKeyFor`), a fixture
+    (`isTestData`), code that serves tests (`inTestSupportDir`). `index/lib/langs.mjs` builds its
+    wider test-like rule from `TEST_DATA_DIRS` here, so a fixture directory is added once.
+  - **`index-file.js` reads `index.json` and `enriched.json` and decides staleness.** One
+    definition of stale, one reader of each file; `index/lib/open.mjs`, `format.mjs` and
+    `enrich.mjs` re-export them. A refusal names the kind (`absent`, `unreadable`, `version`) and
+    the command that rebuilds.
+  - Everything here is re-exported by the `index/` module that used to hold it, so `index/` still
+    asks its own modules. Do not import these from `index/` callers directly.
+
+- **`parser-lock.js` is what the parser add-on is, for its installer and its loader** (G4,
+  [ADR 0029](../docs/adr/0029-code-parsers-are-an-add-on-the-user-installs.md)).
+  `tools/cortex-parsers.mjs` installs and `index/lib/parsers.mjs` loads, and neither may import the
+  other. The rules it keeps:
+  - **The digest is of the lock's meaning**: sha256 of the parsed lock with sorted keys, so a CRLF
+    checkout names the same `~/.cortex/parsers/<digest>/`. Any edit to the lock moves the directory,
+    so an install from another lock is never loaded.
+  - **`lockProblems` is checked before anything trusts the lock**: exact versions, an https
+    registry origin, a tarball URL that names that package and version on it, sha512 integrity,
+    and file paths with no dot segments, each with a sha256.
+  - **`verifyInstall` hashes every file the lock names** and answers `absent`, `partial`,
+    `mismatch` or `ok`. Only `ok` may be loaded. It checks against the lock, never against a
+    manifest the installer wrote.
+  - It never reads the lock's path itself: the caller passes it, because the lock lives in
+    `index/` and `core/` names no leaf.
 
 - **`claude-code.js` is data, not policy code.** Anthropic's Claude Code rules, each with the
   sentence on its source page that states it. Checkers read values from it and never hard-code a

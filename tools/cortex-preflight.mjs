@@ -24,6 +24,8 @@ import { existsSync } from "node:fs";
 import { join, dirname, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { resolveProfile, UnknownProfileError } from "../core/profile.js";
+import { loadDenylist } from "../core/denylist.js";
+import { destinationStatus, destinationNotes } from "../core/destinations.js";
 import { indexFreshness } from "../index/lib/open.mjs";
 
 const args = process.argv.slice(2);
@@ -50,7 +52,7 @@ const root = toplevel ? resolve(toplevel) : cwd;
 const inGit = Boolean(toplevel);
 
 // Is this Cortex's own source, a Cortex-managed target repo, or neither? The rituals split on this:
-// /optimize-context targets other repos, /cortex-audit targets this vault, and running either in the
+// /trim-agent-docs targets other repos, /audit-notes targets this vault, and running either in the
 // wrong one produces confident nonsense.
 const kind = existsSync(join(root, "skills")) && existsSync(join(root, "references"))
   ? "cortex-source"
@@ -70,6 +72,36 @@ try {
   }
   throw err;
 }
+
+// --- the employer denylist -------------------------------------------------------------------------
+
+// The one part of the home firewall code can check (core/denylist.js, docs/adr/0026). Read here so
+// a ritual learns whether it is on — an empty list means only the project-file link check runs — and
+// so a bad line is seen before a write trips over it. `applies` is the policy's answer, not a profile
+// name compared here: home refuses employer material, work and lab do not.
+function denylistState() {
+  const l = loadDenylist({ env: process.env });
+  const kinds = {};
+  for (const e of l.entries) kinds[e.kind] = (kinds[e.kind] ?? 0) + 1;
+  return {
+    applies: profile.policy.refuses === "employer",
+    path: l.path,
+    from: l.from,
+    state: l.state,
+    entries: l.entries.length,
+    kinds,
+    problems: l.problems,
+  };
+}
+
+const denylist = denylistState();
+
+// --- approved destinations --------------------------------------------------------------------------
+
+// On work, every push, pull, clone and tracker call is refused unless its host is on the list
+// (core/destinations.js, docs/adr/0030). A work install with no list cannot publish anything, so this
+// is the place that says so before a ritual finds out from a refused push.
+const destinations = destinationStatus({ policy: profile.policy, env: process.env });
 
 // --- index freshness ----------------------------------------------------------------------------
 
@@ -103,7 +135,7 @@ const index = indexState();
 // --- the privacy check --------------------------------------------------------------------------
 
 // `git check-ignore -v` is what AGENTS.md demands before archiving personal content — "archiving is
-// not sanitizing" — and what /capture and /cortex-audit each spell out separately. One call, one
+// not sanitizing" — and what /quick-note and /audit-notes each spell out separately. One call, one
 // answer, and the reason is carried with it so a caller can quote which rule matched.
 function ignoreState(p) {
   const abs = resolve(cwd, p);
@@ -126,16 +158,16 @@ const checked = paths.map(ignoreState);
 // --- report ---------------------------------------------------------------------------------------
 
 if (asJson) {
-  console.log(JSON.stringify({ root, inGit, kind, profile, index, paths: checked }, null, 2));
+  console.log(JSON.stringify({ root, inGit, kind, profile, denylist, destinations, index, paths: checked }, null, 2));
   process.exit(0);
 }
 
 const KINDS = {
-  "cortex-source": "Cortex's own source — /cortex-audit and the contributor invariants apply here",
-  "cortex-installed": "a repo with Cortex installed — /cortex-next names the step it is on",
-  // `/cortex`, the front door — not `/cortex-install`, its read half. Preflight is the first thing
-  // `/cortex` runs, and it used to tell that very ritual that a different one was the entry point.
-  uninstalled: "no .cortex/ — /cortex is the entry point",
+  "cortex-source": "Cortex's own source — /audit-notes and the contributor invariants apply here",
+  "cortex-installed": "a repo with Cortex installed — /resume-work names the step it is on",
+  // `/setup-repo`, the front door. Preflight is the first thing `/setup-repo` runs, and it once told
+  // that very ritual that its read-only half was the entry point.
+  uninstalled: "no .cortex/ — /setup-repo is the entry point",
 };
 
 // The indexer, as a path that resolves from the TARGET repo. This file used to print
@@ -150,6 +182,36 @@ console.log(`kind      ${kind} — ${KINDS[kind]}`);
 console.log(`profile   ${profile.profile} (${profile.source})`);
 console.log(`          refuses: ${profile.policy.refuses} · outward sync: ${profile.policy.outwardSync ? "allowed" : "sealed"}`);
 console.log(`          ${profile.policy.summary}`);
+
+if (!denylist.applies) {
+  console.log(`denylist  not applied — the ${profile.profile} profile does not refuse employer material`);
+} else if (denylist.state === "absent") {
+  console.log(`denylist  empty — no file at ${denylist.path}, so no published text is checked for employer names`);
+  console.log("          add one line per name (org:, domain:, owner:, ticket:, pattern:) to turn the check on");
+} else if (denylist.state === "missing") {
+  console.log(`denylist  MISSING — CORTEX_DENYLIST names ${denylist.path}, which is not a readable file; every published write is refused until it is fixed`);
+} else {
+  const by = Object.entries(denylist.kinds).map(([k, n]) => `${k} ${n}`).join(", ");
+  console.log(`denylist  ${denylist.entries} entr${denylist.entries === 1 ? "y" : "ies"}${by ? ` (${by})` : ""} from ${denylist.path}`);
+  for (const p of denylist.problems) console.log(`          line ${p.line} ${p.why}`);
+}
+
+if (destinations.mode === "any") {
+  console.log("dests     any — the home profile may send to any destination");
+} else if (destinations.mode === "none") {
+  console.log("dests     none — the lab profile sends nothing off this machine; pulls and clones still work");
+} else if (destinations.state === "ok") {
+  const by = Object.entries(destinations.kinds).map(([k, n]) => `${k} ${n}`).join(", ");
+  console.log(`dests     ${destinations.entries} approved${by ? ` (${by})` : ""} from ${destinations.path}`);
+  for (const n of destinationNotes(destinations.problems)) console.log(`          ${n}`);
+} else {
+  const why = destinations.state === "missing"
+    ? `CORTEX_DESTINATIONS names ${destinations.path}, which is not a readable file`
+    : `no approved-destinations list at ${destinations.path}`;
+  console.log(`dests     NONE APPROVED — ${why}, so every push, pull, clone and tracker call is refused`);
+  console.log("          write one line per approved destination (git: github.com/your-org, https: your-tenant.service-now.com),");
+  console.log("          or have IT deploy the file; `node tools/cortex-destinations.mjs status` shows what is read");
+}
 
 if (!index.present) {
   console.log(`index     none — run \`${indexCmd}\` before reading one`);

@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync as fsExists, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { detectCommands, detectFormatters, readLoopState, loopPlan, LOOP_ARTIFACTS, STAGES } from "../lib/loop.mjs";
+import { detectCommands, detectFormatters, readLoopState, loopPlan, loopLine, loopLineOf, filesIn, has, LOOP_ARTIFACTS, STAGES } from "../lib/loop.mjs";
 import { mergeSharedPlugin, teamServed } from "../lib/shared-plugin.mjs";
 import { bothLayouts, newLayoutOnly } from "../../core/test/memory-fixture.js";
 
@@ -487,7 +487,7 @@ test("an index with files is not greenfield", () => {
 
 // A directory NAME is a hint; the files in it are the evidence. pmndrs/zustand keeps two
 // hand-written upgrade guides in `docs/reference/migrations/`, and the bare `migrations?/` pattern
-// reported that as a generated path — so /cortex proposed a hook refusing edits to the repo's own
+// reported that as a generated path — so /setup-repo proposed a hook refusing edits to the repo's own
 // documentation and listed it in REVIEW.md's do-not-report section.
 
 const protectedOf = (paths) => {
@@ -807,7 +807,7 @@ test("blocked artifacts do not hold complete open", () => {
 });
 
 test("rows that write under .claude/ say so, and only those", () => {
-  // The shape a headless /cortex leaves behind: everything outside .claude/ stamped, everything
+  // The shape a headless /setup-repo leaves behind: everything outside .claude/ stamped, everything
   // inside refused by Claude Code's protected-path check. The ritual reads protectedWrites to tell
   // that apart from a row the user declined, so it must be on exactly the .claude/ rows.
   const root = repo(({ put }) => {
@@ -838,7 +838,7 @@ test("rows that write under .claude/ say so, and only those", () => {
 // ---------------------------------------------------------------------------
 
 // The hooks row said "the hook that matters here is the test-file lock during a fix" on every repo
-// with a test script and nothing to protect. No template implements a test-file lock, so /cortex
+// with a test script and nothing to protect. No template implements a test-file lock, so /setup-repo
 // stamped protected-paths.sh with an empty list and format-changed.sh with no case lines — two hooks
 // that do nothing — and reported the row done.
 
@@ -887,7 +887,7 @@ test("with work to do and a hooks block on disk, the row is served", () => {
 });
 
 test("no row names an artifact that no template provides", () => {
-  // The property, not the one sentence: every file a row's text names must be a template /cortex
+  // The property, not the one sentence: every file a row's text names must be a template /setup-repo
   // stamps, a path the row itself writes, or one of the documents the artifact chain is made of.
   // And no row may promise a "lock" — the word the missing hook was sold under; a lockfile is fine.
   const here = new URL("../../templates/loop/", import.meta.url);
@@ -927,22 +927,22 @@ test("reading the plan writes nothing", () => {
 
 test("every hook script settings.hooks.json runs has a template, and the skill says where it lands", () => {
   // settings.hooks.json shipped a PostToolUse entry for format-changed.sh with no template behind
-  // it, so every repo /cortex stamped ran a hook that did not exist on each edit. The property, not
-  // the one file: any .claude/hooks/<script> a command names must be a template /cortex can write.
+  // it, so every repo /setup-repo stamped ran a hook that did not exist on each edit. The property, not
+  // the one file: any .claude/hooks/<script> a command names must be a template /setup-repo can write.
   const here = new URL("../../templates/loop/", import.meta.url);
   const settings = JSON.parse(fsRead(new URL("settings.hooks.json", here), "utf8"));
   const commands = Object.values(settings.hooks).flat().flatMap((m) => m.hooks.map((h) => h.command));
   const scripts = commands.map((c) => /\.claude\/hooks\/([^\s"']+)/.exec(c)?.[1]).filter(Boolean);
   assert.ok(scripts.length >= 2, `parsed only ${scripts.length} hook scripts from settings.hooks.json`);
-  const skill = fsRead(new URL("../../skills/cortex/SKILL.md", import.meta.url), "utf8");
+  const skill = fsRead(new URL("../../skills/setup-repo/SKILL.md", import.meta.url), "utf8");
   for (const name of scripts) {
     assert.ok(fsExists(new URL(name, here)), `settings.hooks.json runs .claude/hooks/${name}, but templates/loop/${name} does not exist`);
-    assert.ok(skill.includes(`| \`${name}\` |`), `the /cortex skill never says where ${name} lands`);
+    assert.ok(skill.includes(`| \`${name}\` |`), `the /setup-repo skill never says where ${name} lands`);
   }
 });
 
 test("every hook command runs its script through bash, quoted — never relying on the executable bit", () => {
-  // /cortex writes these scripts with a file-write tool, which sets no mode bits, and a file created
+  // /setup-repo writes these scripts with a file-write tool, which sets no mode bits, and a file created
   // on Windows is committed as 100644 — so a teammate cloning on macOS or Linux gets a script the
   // kernel refuses to exec, and the hook fails with "permission denied" on every edit. A chmod at
   // stamp time would not survive that commit. Invoking through `bash` makes the bit irrelevant on
@@ -970,15 +970,15 @@ test("the verifier template cannot reach the editing tools", () => {
   assert.match(src, /Change nothing/);
 });
 
-test("every template a row or the /cortex skill names exists on disk", () => {
-  // `/cortex` applies from templates/loop/ in step 7, after the user has already said yes. A
+test("every template a row or the /setup-repo skill names exists on disk", () => {
+  // `/setup-repo` applies from templates/loop/ in step 7, after the user has already said yes. A
   // renamed template would surface there — mid-apply, with half the chain written — rather than here.
   const here = new URL("../../templates/loop/", import.meta.url);
   for (const row of LOOP_ARTIFACTS) {
     if (!row.template) continue;
     assert.ok(fsExists(new URL(row.template, here)), `${row.id}: templates/loop/${row.template} is missing`);
   }
-  const skill = fsRead(new URL("../../skills/cortex/SKILL.md", import.meta.url), "utf8");
+  const skill = fsRead(new URL("../../skills/setup-repo/SKILL.md", import.meta.url), "utf8");
   const table = skill.slice(skill.indexOf("| Template | Lands at |"), skill.indexOf("**Never invent a command.**"));
   // Every code span in each row's first cell: one template, two, or the five team roles.
   const named = [...table.matchAll(/^\| (`[^|]+`) \|/gm)].flatMap((m) => [...m[1].matchAll(/`([^`]+)`/g)].map((x) => x[1]));
@@ -986,7 +986,7 @@ test("every template a row or the /cortex skill names exists on disk", () => {
   for (const name of named) {
     // A name with its own directory (`team/tester.md`) is under templates/, the rest under loop/.
     const at = name.includes("/") ? new URL(`../${name}`, here) : new URL(name, here);
-    assert.ok(fsExists(at), `the /cortex skill names ${name}, which is not a template on disk`);
+    assert.ok(fsExists(at), `the /setup-repo skill names ${name}, which is not a template on disk`);
   }
 });
 
@@ -996,7 +996,7 @@ test("every template a row or the /cortex skill names exists on disk", () => {
 
 const EVALS_TEMPLATE = new URL("../../templates/loop/agent-evals.yml", import.meta.url);
 
-// What `/cortex` does to the template: each bare `{{NAME}}` filled, and the setup placeholder's line
+// What `/setup-repo` does to the template: each bare `{{NAME}}` filled, and the setup placeholder's line
 // replaced by steps copied from the repo's own CI, at that line's indentation.
 function stampEvals(src, { test, setup }) {
   return src
@@ -1030,9 +1030,12 @@ test("agent-evals.yml, stamped, parses as a workflow with every field a job need
   assert.ok(uses[0]?.startsWith("actions/checkout@"), "checkout comes first");
   assert.ok(uses.includes("actions/setup-java@v4"), "the repo's own toolchain setup landed as a step");
 
-  const install = job.steps.find((s) => /claude\.ai\/install\.sh/.test(s.run ?? ""));
-  assert.ok(install, "Claude Code is installed with the documented native installer");
-  assert.match(install.run, /GITHUB_PATH/, "and put on PATH for the steps after it");
+  // A pinned npm version, never a script piped from a URL (docs/adr/0028).
+  const install = job.steps.find((s) => /@anthropic-ai\/claude-code/.test(s.run ?? ""));
+  assert.ok(install, "Claude Code is installed from npm, the documented package");
+  assert.match(install.run, /npm install -g @anthropic-ai\/claude-code@\d+\.\d+\.\d+\s*$/, "at an exact version");
+  assert.equal(install.env?.DISABLE_AUTOUPDATER, "1", "and the run stays on the version reviewed");
+  assert.doesNotMatch(fsRead(new URL("../../templates/loop/agent-evals.yml", import.meta.url), "utf8"), /curl[^\n]*\|\s*(ba)?sh/, "nothing is piped into a shell");
 
   const cases = job.steps.find((s) => /claude -p/.test(s.run ?? ""));
   assert.ok(cases, "a step runs the cases");
@@ -1062,20 +1065,20 @@ test("an unfilled setup placeholder is a parse error, not a workflow that runs w
   assert.throws(() => parseYaml(src), /SETUP_STEPS/);
 });
 
-test("agent-evals.yml carries only the placeholders the /cortex skill tells it how to fill", () => {
+test("agent-evals.yml carries only the placeholders the /setup-repo skill tells it how to fill", () => {
   const src = fsRead(EVALS_TEMPLATE, "utf8").replace(/\$\{\{[^}]*\}\}/g, "");
   const found = [...new Set([...src.matchAll(/\{\{([A-Z_]+)\}\}/g)].map((m) => m[1]))].sort();
   assert.deepEqual(found, ["SETUP_STEPS", "TEST_CMD"]);
   // Each appears once, where it is filled. A placeholder quoted in a comment would be "filled" too,
   // and the comment would then say the command is the placeholder.
   for (const name of found) assert.equal(src.split(`{{${name}}}`).length - 1, 1, `{{${name}}} appears more than once`);
-  const skill = fsRead(new URL("../../skills/cortex/SKILL.md", import.meta.url), "utf8");
+  const skill = fsRead(new URL("../../skills/setup-repo/SKILL.md", import.meta.url), "utf8");
   const row = skill.split("\n").find((l) => l.startsWith("| `agent-evals.yml`"));
   for (const name of found) assert.ok(row?.includes(name), `the skill's agent-evals.yml row does not say how to fill {{${name}}}`);
 });
 
 // ---------------------------------------------------------------------------
-// cortex-review.yml — /cortex-review on every PR, with no key and nothing installed
+// cortex-review.yml — /review-change on every PR, with no key and nothing installed
 // ---------------------------------------------------------------------------
 
 const REVIEW_TEMPLATE = new URL("../../templates/loop/cortex-review.yml", import.meta.url);
@@ -1169,7 +1172,10 @@ test("a GitHub remote is read through a worktree's .git file, and never by runni
 
 test("cortex-review.yml, stamped, is a PR workflow that needs no secret and blocks only on opt-in", async () => {
   const { parseYaml } = await import("./yaml-lite.mjs");
-  const stamped = fsRead(REVIEW_TEMPLATE, "utf8").replaceAll("{{CORTEX_REF}}", "v2.38.0");
+  const stamped = fsRead(REVIEW_TEMPLATE, "utf8")
+    .replaceAll("{{CORTEX_REF}}", "v2.38.0")
+    .replaceAll("{{CORTEX_REPO}}", "https://github.com/acme/cortex.git")
+    .replaceAll("{{CORTEX_SHA256}}", "0".repeat(64));
   assert.doesNotMatch(stamped.replace(/\$\{\{[^}]*\}\}/g, ""), /\{\{/, "a Cortex placeholder is left unfilled");
   // The deterministic half runs on a fork's PR too, where no secret is available.
   assert.doesNotMatch(stamped, /secrets\./, "it asks for no secret");
@@ -1183,6 +1189,7 @@ test("cortex-review.yml, stamped, is a PR workflow that needs no secret and bloc
   assert.equal(job?.["runs-on"], "ubuntu-latest");
   assert.ok(Number.isInteger(job["timeout-minutes"]));
   assert.equal(job.env?.CORTEX_REF, "v2.38.0", "the Cortex release is pinned, not master");
+  assert.equal(job.env?.CORTEX_REPO, "https://github.com/acme/cortex.git", "Cortex is cloned from the source stamped in, a fork's included");
   for (const step of job.steps) assert.ok(step.uses || step.run, `a step with neither uses nor run: ${JSON.stringify(step)}`);
 
   const [checkout] = job.steps;
@@ -1190,8 +1197,20 @@ test("cortex-review.yml, stamped, is a PR workflow that needs no secret and bloc
   assert.equal(String(checkout.with?.["fetch-depth"]), "0", "full history: the base and git's rename record are needed");
 
   const fetch = job.steps.find((s) => /git clone/.test(s.run ?? ""));
-  assert.match(fetch?.run ?? "", /--branch "\$CORTEX_REF"/, "Cortex is fetched at the pinned ref");
+  assert.match(fetch?.run ?? "", /--branch "\$CORTEX_REF" "\$CORTEX_REPO"/, "Cortex is fetched from the stamped source at the pinned ref");
+  assert.doesNotMatch(stamped, /marinvch\/Cortex/, "no upstream URL is left for a fork's workflow to fetch");
   assert.match(fetch.run, /\$RUNNER_TEMP\/cortex/, "outside the workspace, so the indexer never reads Cortex as this repo");
+
+  // The clone is checked against the stamped digest before anything in it runs (docs/adr/0028).
+  assert.equal(job.env?.CORTEX_SHA256, "0".repeat(64), "the digest is stamped beside the ref");
+  const iFetch = job.steps.indexOf(fetch);
+  const verify = job.steps.find((s) => /CORTEX_SHA256/.test(s.run ?? ""));
+  const iFirstRun = job.steps.findIndex((s) => /\$CORTEX\/index\//.test(s.run ?? ""));
+  assert.ok(verify, "a step verifies the clone");
+  assert.equal(job.steps.indexOf(verify), iFetch + 1, "right after the clone");
+  assert.ok(iFirstRun > job.steps.indexOf(verify), "and before any of its code runs");
+  assert.doesNotMatch(verify.run, /\$CORTEX\/|RUNNER_TEMP\/cortex\/[a-z]/, "the check does not run code from the clone it checks");
+  assert.doesNotMatch(verify.run, /BLOCKING/, "a mismatch fails whether or not the review blocks");
   assert.doesNotMatch(stamped, /npm (ci|install)|setup-node/, "nothing is installed: index/ has no dependencies");
 
   const review = job.steps.find((s) => /cortex-review\.mjs/.test(s.run ?? ""));
@@ -1203,14 +1222,20 @@ test("cortex-review.yml, stamped, is a PR workflow that needs no secret and bloc
   assert.doesNotMatch(review.run, /set -e/, "one failing command must not skip the report");
 });
 
-test("cortex-review.yml carries only the placeholder the /cortex skill tells it how to fill", () => {
+test("cortex-review.yml carries only the placeholders /setup-repo or the stamp act fills", () => {
   const src = fsRead(REVIEW_TEMPLATE, "utf8").replace(/\$\{\{[^}]*\}\}/g, "");
-  const found = [...new Set([...src.matchAll(/\{\{([A-Z_]+)\}\}/g)].map((m) => m[1]))];
-  assert.deepEqual(found, ["CORTEX_REF"]);
-  assert.equal(src.split("{{CORTEX_REF}}").length - 1, 1, "{{CORTEX_REF}} appears once, where it is filled");
-  const skill = fsRead(new URL("../../skills/cortex/SKILL.md", import.meta.url), "utf8");
+  const found = [...new Set([...src.matchAll(/\{\{([A-Z0-9_]+)\}\}/g)].map((m) => m[1]))].sort();
+  // CORTEX_REPO is where Cortex is cloned from (#622): upstream unless an organisation runs a fork.
+  // CORTEX_SHA256 is the digest of the code it clones (docs/adr/0028), filled by the stamp act.
+  assert.deepEqual(found, ["CORTEX_REF", "CORTEX_REPO", "CORTEX_SHA256"]);
+  for (const name of found) assert.equal(src.split(`{{${name}}}`).length - 1, 1, `{{${name}}} appears once, where it is filled`);
+  const skill = fsRead(new URL("../../skills/setup-repo/SKILL.md", import.meta.url), "utf8");
   const row = skill.split("\n").find((l) => l.startsWith("| `cortex-review.yml`"));
   assert.ok(row?.includes("CORTEX_REF"), "the skill's cortex-review.yml row does not say how to fill {{CORTEX_REF}}");
+  // {{CORTEX_REPO}} is filled by stampFile from the resolved source (stamps.test.mjs), not by the
+  // skill: the instruction in this row pulled /setup-repo's evals down from 0.93 to 0.71–0.79.
+  assert.ok(!row.includes("CORTEX_REPO"), "the stamp act fills {{CORTEX_REPO}}; the skill must not have to");
+  assert.ok(!row.includes("CORTEX_SHA256"), "and {{CORTEX_SHA256}}, which only the act can compute");
   assert.ok(row.includes("CORTEX_REVIEW_BLOCKING"), "and it names the switch that makes the check blocking");
 });
 
@@ -1414,11 +1439,42 @@ test("the team row says what it changes for every later session, not only which 
   assert.match(team.effect, /until you answer/);
   // The sentence describes the playbook, so both must name the same question and the same command.
   const playbook = fsRead(new URL("../../templates/team/playbook.md", import.meta.url), "utf8");
-  for (const said of ['"Single agent or team?"', "`/cortex-impact --size`"]) {
+  for (const said of ['"Single agent or team?"', "`/change-impact --size`"]) {
     assert.ok(team.effect.includes(said), `the row names ${said}`);
     assert.ok(playbook.includes(said), `and the playbook still says ${said}`);
   }
   // Rows that only add files say nothing, so the one that changes behaviour stands out.
   const others = [...plan.missing, ...plan.present, ...plan.blocked].filter((e) => e.id !== "team");
   assert.ok(others.length > 5 && others.every((e) => e.effect === null));
+});
+
+// --- the footer line, from a plan already in hand ------------------------------------------------
+
+test("loopLineOf names the first missing artifact and its stage, from the plan it is given", () => {
+  const root = repo(({ put }) => put("src/app.ts"));
+  const plan = loopPlan(root);
+  assert.ok(plan.missing.length, "a bare repo is missing something");
+  const first = plan.missing[0];
+  assert.equal(loopLineOf(plan), `Loop ${plan.served}/${plan.total} — next: ${first.paths[0]} (${first.stage})`);
+  assert.equal(loopLine(root), loopLineOf(plan), "the reading form gives the same line");
+  rmSync(root, { recursive: true, force: true });
+});
+
+test("loopLineOf reads nothing: a plan with nothing missing is closed, whatever is on disk", () => {
+  assert.equal(loopLineOf({ complete: true, served: 4, total: 4, missing: [] }), "Loop closed — 4/4 artifacts in place");
+  assert.equal(
+    loopLineOf({ complete: false, served: 1, total: 3, missing: [{ paths: ["REVIEW.md", "x"], stage: "test" }, { paths: ["y"], stage: "build" }] }),
+    "Loop 1/3 — next: REVIEW.md (test)",
+  );
+});
+
+test("has and filesIn answer for a missing directory, and filesIn sorts and filters", () => {
+  const root = repo(({ put }) => { put("docs/adr/0002-b.md"); put("docs/adr/0001-a.md"); put("docs/adr/notes.txt"); });
+  assert.equal(has(root, "docs/adr"), true);
+  assert.equal(has(root, "docs/none"), false);
+  assert.deepEqual(filesIn(root, "docs/adr"), ["0001-a.md", "0002-b.md"]);
+  assert.deepEqual(filesIn(root, "docs/adr", ".txt"), ["notes.txt"]);
+  assert.deepEqual(filesIn(root, "docs/none"), []);
+  assert.deepEqual(filesIn(root, "docs/adr/0001-a.md"), [], "a file is not a directory of files");
+  rmSync(root, { recursive: true, force: true });
 });

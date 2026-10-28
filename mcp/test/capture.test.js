@@ -5,12 +5,13 @@ import { readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { capture } from "../lib/capture.js";
 import { tempDir } from "./tmp.js";
+import { policyFor } from "../../core/profile.js";
 
 test("captures to projects/<slug>.md when project given", () => {
   const root = tempDir("vault-");
-  const { path } = capture(root, { content: "PingID cookies", project: "unis", today: "2026-07-01" });
-  assert.match(path, /projects[\\/]unis\.md$/);
-  assert.match(readFileSync(path, "utf8"), /PingID cookies/);
+  const { path } = capture(root, { content: "SSO cookies", project: "shop", today: "2026-07-01" });
+  assert.match(path, /projects[\\/]shop\.md$/);
+  assert.match(readFileSync(path, "utf8"), /SSO cookies/);
 });
 
 test("captures to inbox/<date>.md when no project", () => {
@@ -31,8 +32,8 @@ test("appends, does not overwrite", () => {
 
 test("writes tags when provided", () => {
   const root = tempDir("vault-");
-  const { path } = capture(root, { content: "x", tags: ["auth", "unis"], today: "2026-07-01" });
-  assert.match(readFileSync(path, "utf8"), /#auth #unis/);
+  const { path } = capture(root, { content: "x", tags: ["auth", "shop"], today: "2026-07-01" });
+  assert.match(readFileSync(path, "utf8"), /#auth #shop/);
 });
 
 test("a lab profile writes the team note but does not push it", () => {
@@ -41,8 +42,8 @@ test("a lab profile writes the team note but does not push it", () => {
   // rather than being handed a silent success.
   const root = tempDir("vault-");
   const res = capture(root, {
-    content: "an experiment", project: "unis", team: "acme",
-    today: "2026-07-01", noteId: "lab1", outwardSync: false,
+    content: "an experiment", project: "shop", team: "acme",
+    today: "2026-07-01", noteId: "lab1", policy: policyFor("lab"),
   });
   assert.equal(res.pushed, false);
   assert.equal(res.error, "outward_sync_disabled");
@@ -50,6 +51,6 @@ test("a lab profile writes the team note but does not push it", () => {
   assert.match(readFileSync(res.path, "utf8"), /an experiment/);
   // The same file, in the same place, as a pushing capture would write — sealing outward sync
   // changes whether it is published, and nothing else.
-  assert.match(res.path, /team[\\/]acme[\\/]projects[\\/]unis[\\/]2026-07-01-lab1\.md$/);
+  assert.match(res.path, /team[\\/]acme[\\/]projects[\\/]shop[\\/]2026-07-01-lab1\.md$/);
   assert.match(readFileSync(res.path, "utf8"), /^---\ntype: brain-note\ncreated: 2026-07-01\n---/);
 });

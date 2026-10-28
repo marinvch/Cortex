@@ -1,11 +1,11 @@
 // generated.mjs — creating a generated directory, and ignoring it in the same breath.
 //
-// The rule was written down and then attached to the wrong thing. `/cortex-scaffold` was the only
+// The rule was written down and then attached to the wrong thing. `/write-context-docs` was the only
 // place that added `.cortex/` to `.gitignore`, but it is not the only place that CREATES `.cortex/`:
-// `/cortex-brief` re-indexes when the index is stale, `/cortex-enrich plan` writes batches,
-// `/cortex-impact` tells you to build an index, and an install the user stops halfway through has
+// `/write-area-brief` re-indexes when the index is stale, `/summarize-files plan` writes batches,
+// `/change-impact` tells you to build an index, and an install the user stops halfway through has
 // already written one. Every one of those left a directory of generated artifacts showing up in
-// `git status`, and `/cortex-install`'s "gotcha" about gitignoring them is only reached by running
+// `git status`, and `/setup-repo`'s "gotcha" about gitignoring them is only reached by running
 // the skill that already does it.
 //
 // So the write moves next to the act. A directory that is generated is ignored at the moment it
@@ -15,7 +15,8 @@
 // developers share one context. The asymmetry is the point, and it is why this appends specific
 // subdirectories rather than the parent.
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
+import { ensureGitignored as ensureGitignoredIn } from "../../core/gitignore.js";
 import { join, dirname, sep } from "node:path";
 
 /** The generated subdirectories. `.cortex/memory/` is absent on purpose — it is committed. */
@@ -29,36 +30,12 @@ const MARKER = "# Cortex — generated, safe to delete. .cortex/memory/ is commi
  * Append-only and never clobbering: existing content is untouched, and an entry already present —
  * including a broader `.cortex/` the user wrote themselves — is left alone rather than duplicated.
  * Returns the entries it added, so a caller can tell the user what changed rather than editing
- * their repo silently.
+ * their repo silently. The writing is `core/gitignore.js`'s, shared with `mcp/`, which ignores a
+ * team-brain clone made inside a product repo the same way; WHICH directories are generated is
+ * this file's.
  */
 export function ensureGitignored(root, dirs = GENERATED_DIRS) {
-  const file = join(root, ".gitignore");
-  let existing = "";
-  try {
-    existing = readFileSync(file, "utf8");
-  } catch {
-    existing = "";
-  }
-
-  const lines = existing.split(/\r?\n/).map((l) => l.trim());
-  // A bare `.cortex/` already covers every subdirectory. Honour it: adding narrower entries under
-  // it would be noise, and worse, it would imply memory/ is ignored when that line already ignores
-  // it — a disagreement between the file and us that the user would have to resolve.
-  if (lines.includes(".cortex/") || lines.includes(".cortex")) return [];
-
-  const missing = dirs.filter((d) => !lines.includes(d) && !lines.includes(d.replace(/\/$/, "")));
-  if (!missing.length) return [];
-
-  // Named `lead`, not `sep` — the path separator is imported under that name, and a block-scoped
-  // shadow of it inside the one function that also joins paths is a trap for the next reader.
-  const lead = existing === "" ? "" : existing.endsWith("\n") ? "\n" : "\n\n";
-  const block = `${lead}${MARKER}\n${missing.join("\n")}\n`;
-  try {
-    writeFileSync(file, existing + block);
-  } catch {
-    return []; // an unwritable .gitignore costs the entry, never the run
-  }
-  return missing;
+  return ensureGitignoredIn(root, dirs, MARKER);
 }
 
 /**

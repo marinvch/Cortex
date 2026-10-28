@@ -5,9 +5,11 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { policyFor } from "../../core/profile.js";
 import {
   TOOL_TABLE, toolsFor, assertAvailable, assertWellFormed, assertPublishable,
   REPO, VAULT, ANY, FOREIGN, OWN, LOCAL, PUBLISHED, UNTRUSTED_NOTE,
@@ -26,10 +28,10 @@ test("every tool declares a mode, exactly once", () => {
 });
 
 test("the advertised list is exactly the tools that run in that mode", () => {
-  assert.deepEqual(toolsFor(true).map((t) => t.name).sort(), ["recall", "recall_memory", "remember"]);
+  assert.deepEqual(toolsFor(true).map((t) => t.name).sort(), ["answer", "ask", "contract", "graph", "inbox", "recall", "recall_memory", "remember"]);
   assert.deepEqual(
     toolsFor(false).map((t) => t.name).sort(),
-    ["capture", "catch_me_up", "get_project_context", "list_projects", "recall"],
+    ["answer", "ask", "capture", "catch_me_up", "contract", "get_project_context", "graph", "inbox", "list_projects", "recall"],
   );
 });
 
@@ -50,6 +52,8 @@ test("the guard refuses a tool whose declared mode does not match", () => {
     assert.throws(() => assertAvailable(repoOnly, false), /only available when Cortex is pointed at a repo/, repoOnly);
     assert.doesNotThrow(() => assertAvailable(repoOnly, true), repoOnly);
   }
+  // graph runs in both: its story ops read the team-brain, and its code ops refuse a vault themselves.
+  assert.doesNotThrow(() => assertAvailable("graph", false));
   assert.doesNotThrow(() => assertAvailable("recall", true));
   assert.doesNotThrow(() => assertAvailable("recall", false));
   assert.throws(() => assertAvailable("rm -rf", true), /unknown tool/);
@@ -130,6 +134,20 @@ test("a publishing row must carry its payload in `content` — the field the gat
   assert.doesNotThrow(() => assertWellFormed([{ ...row, inputSchema: { type: "object", properties: { content: { type: "string" } } } }]));
 });
 
+test("a field named in alsoPublishes is gated too, and must be one the schema takes", () => {
+  // An ask's title and links are written into the same pushed file as its question.
+  const ask = TOOL_TABLE.find((t) => t.name === "ask");
+  assert.deepEqual(ask.alsoPublishes, ["title", "links"]);
+  assert.throws(() => assertPublishable("ask", { content: "fine", title: `key ${FAKE_AWS_KEY}` }), /AWS access key id/);
+  assert.throws(() => assertPublishable("ask", { content: "fine", links: ["https://example.com", `?k=${FAKE_AWS_KEY}`] }), /AWS access key id/);
+  assert.doesNotThrow(() => assertPublishable("ask", { content: "fine", title: "t", links: ["https://example.com"] }));
+
+  const row = { name: "t", mode: ANY, returns: OWN, description: "d", writes: PUBLISHED, inputSchema: { type: "object", properties: { content: { type: "string" } } } };
+  assert.throws(() => assertWellFormed([{ ...row, alsoPublishes: ["title"] }]), /alsoPublishes names `title`/);
+  assert.throws(() => assertWellFormed([{ ...row, writes: LOCAL, alsoPublishes: ["content"] }]), /alsoPublishes needs writes: published/);
+  for (const t of toolsFor(true).concat(toolsFor(false))) assert.equal("alsoPublishes" in t, false, "our own field never reaches the client");
+});
+
 test("every tool that publishes refuses a credential", () => {
   const publishing = TOOL_TABLE.filter((t) => t.writes === PUBLISHED);
   assert.ok(publishing.length > 0, "the table claims nothing publishes, which cannot be right");
@@ -151,6 +169,42 @@ test("every tool that publishes refuses a credential", () => {
     );
     assert.doesNotThrow(() => assertPublishable(t.name, { content: "an ordinary note" }), t.name);
   }
+});
+
+// The employer denylist (core/denylist.js, docs/adr/0026). Its own HOME, so no run reads the
+// machine's denylist; the names are invented.
+function denylistHome() {
+  const home = mkdtempSync(join(tmpdir(), "cortex-tools-deny-"));
+  mkdirSync(join(home, ".cortex"));
+  writeFileSync(join(home, ".cortex", "employer-denylist"), "org: Example Corp\n");
+  return { HOME: home, USERPROFILE: home, CORTEX_PII: "off" };
+}
+
+test("on home, every tool that publishes refuses an employer denylist match; on work and lab none does", () => {
+  const env = denylistHome();
+  try {
+    for (const t of TOOL_TABLE.filter((x) => x.writes === PUBLISHED)) {
+      assert.throws(
+        () => assertPublishable(t.name, { content: "Example Corp standup" }, { policy: policyFor("home"), env }),
+        (e) => e.code === "employer_denylist" && !e.message.includes("Example Corp"),
+        t.name,
+      );
+      for (const p of ["work", "lab"]) {
+        assert.deepEqual(assertPublishable(t.name, { content: "Example Corp standup" }, { policy: policyFor(p), env }), { warnings: [] }, `${t.name} on ${p}`);
+      }
+    }
+    // A field in alsoPublishes passes the same gate: an ask's title is published beside its body.
+    assert.throws(() => assertPublishable("ask", { content: "fine", title: "Example Corp" }, { policy: policyFor("home"), env }), /employer denylist/);
+  } finally {
+    rmSync(env.HOME, { recursive: true, force: true });
+  }
+});
+
+test("personal data in warn mode passes and comes back as a warning for the result", () => {
+  const mail = ["jane.roe", "mailhost.dev"].join("@");
+  const r = assertPublishable("capture", { content: `ask ${mail}` }, { policy: policyFor("work"), env: { CORTEX_PII: "warn", CORTEX_DENYLIST: "", HOME: tmpdir() } });
+  assert.equal(r.warnings.length, 1);
+  assert.match(r.warnings[0], /email address/);
 });
 
 test("the declaration decides, not the content — a local tool is not scanned", () => {

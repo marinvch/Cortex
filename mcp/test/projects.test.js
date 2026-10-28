@@ -10,7 +10,7 @@ import { tempDir } from "./tmp.js";
 function seed() {
   const root = tempDir("vault-");
   mkdirSync(join(root, "projects"));
-  writeFileSync(join(root, "projects", "unis.md"), "# UNIS brief\n");
+  writeFileSync(join(root, "projects", "shop.md"), "# SHOP brief\n");
   writeFileSync(join(root, "projects", "README.md"), "readme\n");
   return root;
 }
@@ -18,13 +18,13 @@ function seed() {
 test("lists project slugs excluding README", () => {
   const root = seed();
   const slugs = listProjects(root).map((p) => p.slug);
-  assert.deepEqual(slugs, ["unis"]);
+  assert.deepEqual(slugs, ["shop"]);
 });
 
 test("getProjectContext returns content", () => {
   const root = seed();
-  const ctx = getProjectContext(root, "unis");
-  assert.match(ctx.content, /UNIS brief/);
+  const ctx = getProjectContext(root, "shop");
+  assert.match(ctx.content, /SHOP brief/);
 });
 
 test("getProjectContext throws not_found", () => {

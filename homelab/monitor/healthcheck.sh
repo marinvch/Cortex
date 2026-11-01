@@ -639,9 +639,21 @@ OUT=$(timeout "$CLAUDE_TIMEOUT_SEC" "$CLAUDE_BIN" -p "$PROMPT" \
 
 # Последният STATUS: ред е меродавен.
 STATUS=$(echo "$OUT" | grep -oE 'STATUS: (OK|ISSUE_FOUND|ISSUE_FIXED)' | tail -1 | cut -d' ' -f2)
-[ -z "$STATUS" ] && STATUS=ISSUE_FOUND   # няма разбираем отговор → третираме като проблем
 
 SUMMARY=$(echo "$OUT" | grep -vE '^\s*$' | tail -3 | tr '\n' ' ' | cut -c1-300)
+
+# 2026-11-01: без разбираем STATUS (OAuth, timeout, лимит) известието досега
+# казваше само „claude -p излезе с грешка". Сега минава през groq-triage.sh:
+# grep в Cortex бележките + KNOWN/NEW от Groq. Статусът остава ISSUE_FOUND —
+# резервата само обяснява, никога не заглушава.
+if [ -z "$STATUS" ]; then
+  STATUS=ISSUE_FOUND
+  if [ "${GROQ_FALLBACK:-1}" = 1 ]; then
+    FALLBACK=$(printf '%s\n' "$FINDINGS" | "$BASE/groq-triage.sh" 2>&1)
+    { echo "----- РЕЗЕРВЕН АНАЛИЗ (groq-triage.sh) -----"; echo "$FALLBACK"; } >> "$LOG"
+    SUMMARY=$(printf 'Claude недостъпен. %s' "$(echo "$FALLBACK" | grep -vE '^\s*$|^Резервен анализ \(Groq, ниска' | tr '\n' ' ')" | cut -c1-300)
+  fi
+fi
 log "STATUS: $STATUS"
 "$BASE/notify.sh" "$STATUS" "$SUMMARY" healthcheck
 

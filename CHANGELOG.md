@@ -5,7 +5,38 @@ this project now versions independently of any package manager (see `VERSION`).
 
 ## [Unreleased]
 
+## [3.0.0] — 2026-11-08
+
+Every ritual now has a plain name for the job it does, which breaks the old commands:
+[docs/renamed-rituals.md](docs/renamed-rituals.md) maps each one. Cortex also reads code, not
+just imports: an optional parser add-on gives functions and calls for JavaScript, TypeScript,
+Python, Go, Java and Rust, and the graph answers who calls a function, which files form a feature
+and which clusters no test covers. Team members get a job, people outside Claude Code get role
+packs, and stories from the tracker are traced to the code they touched. On a `work` profile,
+nothing leaves the machine except to a destination you approved.
+
 ### Added
+
+- **Who calls a function.** With the parser add-on installed:
+  - `cortex-impact.mjs --symbol path#name` lists the calls that reach a function, the calling files
+    no test covers, and the tests worth running.
+  - The `graph` tool and `ai-os graph` gain `callers`, `callees` and `defines`.
+  - The count is a floor of `extracted` calls; `inferred` and `ambiguous` ones are listed apart.
+    A name that is not defined gets the likely one back, case ignored.
+  - Without the add-on, these refuse and print the install command. They never answer "no callers".
+  - `core/symbol-calls.js` decides what a caller is, for both.
+
+- **Symbols for Go, Java and Rust.** The parser add-on now pins grammars for all three, so a repo
+  in them gets functions, methods and calls like a JS or Python one.
+  - Run `node tools/cortex-parsers.mjs install` again: the lock changed, and the download is now
+    about 8.3 MB.
+  - **The package.** Go and Java files see names from the rest of their package without an
+    import.
+  - **Declared types.** A call on a parameter, local or (Java) field resolves through its declared
+    type.
+  - **Rust paths.** `crate::a::f()` and `use crate::util;` resolve like any other import.
+  - **Validation.** Checked on fzf, spring-petclinic and ripgrep: sixty sampled edges read against
+    the source, and cold and warm runs byte-identical.
 
 - **Skills for Codex and Gemini CLI.** Those two agents read skills only from `.agents/skills/`.
   `/suggest-skills` now asks once whether the team uses either. On a yes it writes an identical copy
@@ -149,6 +180,14 @@ this project now versions independently of any package manager (see `VERSION`).
 
 ### Changed
 
+- **Emphasis is no longer advice for a line Claude skips** (#656). Claude Code's best-practices
+  page reversed itself: adding IMPORTANT to a skipped line "probably won't fix it". The rule is now
+  `claude-md.emphasis-not-the-fix`. The `claude-md-emphasis` finding and `/trim-agent-docs` propose
+  a hook or deny rule for a rule that cannot bend, and a shorter file for a line that gets lost.
+  `claude-md.prune-test` takes the page's new test, "could Claude work this out from the code
+  itself?", and the trim skill's keep/cut table follows the page's new list. The docs checker reads
+  curly quotes as straight ones, so a page restyling its apostrophes no longer reads as a rule gone.
+
 - **Breaking: every ritual has a plain name.** Each one is now named for the job it does, in words
   an engineer, a project manager or a team lead reads without a glossary: `/cortex` is
   `/setup-repo`, `/cortex-review` is `/review-change`, `/ship` is `/merge-work`,
@@ -199,6 +238,18 @@ this project now versions independently of any package manager (see `VERSION`).
   [ADR 0027](docs/adr/0027-personal-data-in-committed-memory-is-warned-about-and-erasable.md) amended.
 
 ### Fixed
+
+- **Four Claude Code rules quote their pages again** (#658). The docs reworded them, and the rules
+  still hold, so only the quoted sentences changed, with one narrower case. A subdirectory
+  `REVIEW.md` is now read only when the default branch is protected, and never under a test,
+  example, generated or vendored directory. `/setup-repo` stamps only the root file, so nothing it
+  writes changes. All 119 rules re-confirmed on 2026-11-08, and seven new blog posts read: none
+  asks anything of Cortex.
+
+- **With the parser add-on installed, a first index run said nothing about creating `.cortex/`.**
+  The symbol cache wrote under `.cortex/` during the build, so the check after it found the
+  directory already there. The `.gitignore` entries were still added. `cortex-index.mjs` now checks
+  before the build. CI does not install the add-on, so only a run on a machine with it showed this.
 
 - **The README's "What Cortex runs, sends and fetches" names `tools/server/cortex-cron.sh`.** That
   script sends the scrubbed changes to the Anthropic API when a key is set, and the list never said
@@ -5805,6 +5856,8 @@ bash — no Node, no Python, no engine. **Breaking:** the Node installer is reti
 - Demonstrated end-to-end on a real repo: brain installed, old engine migrated (10 verified
   memory facts harvested), nested briefs created for auth / webhooks / RAG.
 
+[3.0.0]: https://github.com/marinvch/Cortex/releases/tag/v3.0.0
+[3.0.0]: https://github.com/marinvch/Cortex/releases/tag/v3.0.0
 [2.45.0]: https://github.com/marinvch/Cortex/releases/tag/v2.45.0
 [2.44.1]: https://github.com/marinvch/Cortex/releases/tag/v2.44.1
 [2.44.0]: https://github.com/marinvch/Cortex/releases/tag/v2.44.0

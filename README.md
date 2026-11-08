@@ -1,6 +1,6 @@
 # 🧠 Cortex — a context manager for new and legacy codebases
 
-**v2.45.0** · installable as a Claude plugin · docs at [marinvch.github.io/cortex-site](https://marinvch.github.io/cortex-site/) · see [CHANGELOG.md](CHANGELOG.md)
+**v3.0.0** · installable as a Claude plugin · docs at [marinvch.github.io/cortex-site](https://marinvch.github.io/cortex-site/) · see [CHANGELOG.md](CHANGELOG.md)
 
 Point Cortex at a repository — new or legacy, yours alone or one a whole team shares — and it
 builds real knowledge of it: what is there, how it is wired, where it is changing, and what is
@@ -390,7 +390,8 @@ node index/cortex-shared-plugin.mjs .  # on a team repo: what --write would add 
 
 An agent can ask the import graph the same questions without a script. The `graph` MCP tool, in
 repo mode, and `node mcp/ai-os.js graph <op>` answer `stats`, `node`, `neighbors`, `cluster`,
-`hubs`, `bridges` and `path` from the stored index. The hubs and bridges are the ones
+`hubs`, `bridges` and `path` from the stored index, and `callers`, `callees` and `defines` with
+the parser add-on below. The hubs and bridges are the ones
 `cortex-graph.mjs --json` prints. Both refuse a missing or stale index and name the command that
 rebuilds it.
 
@@ -400,14 +401,14 @@ The import graph says which files depend on each other. To see which functions c
 the parser add-on once per machine:
 
 ```bash
-node tools/cortex-parsers.mjs install   # downloads about 5.7 MB from registry.npmjs.org
+node tools/cortex-parsers.mjs install   # downloads about 8.3 MB from registry.npmjs.org
 node tools/cortex-parsers.mjs status    # what is installed, against index/parsers.lock.json
 node tools/cortex-parsers.mjs remove    # deletes it again
 ```
 
-It is optional, and nothing installs it for you. It fetches four MIT-licensed npm packages pinned
+It is optional, and nothing installs it for you. It fetches seven MIT-licensed npm packages pinned
 in [`index/parsers.lock.json`](index/parsers.lock.json): the WebAssembly build of the tree-sitter
-parser and its grammars for JavaScript, TypeScript and TSX, and Python. Each tarball's sha512 is
+parser and its grammars for JavaScript, TypeScript and TSX, Python, Go, Java and Rust. Each tarball's sha512 is
 checked against the lock before anything is unpacked, then each file's sha256, and the files go to
 `~/.cortex/parsers/<lock digest>/`. Nothing lands in the plugin or in any repo, and no install
 script runs. On a `work` profile, `npm: registry.npmjs.org` must be on the
@@ -422,6 +423,19 @@ and all are kept. Calls that resolve to nothing are counted by reason, not liste
 weigh calls between files too, and `index.parser` names the parser that built the index. Without
 the add-on the index is exactly what it was, with `parser: "regex"`. Parsed files are cached in
 `.cortex/index/symbols/` by content, so an unchanged file is not parsed twice.
+
+Three ways to ask about them:
+
+```bash
+node index/cortex-impact.mjs --symbol src/cart.ts#total   # who calls it, and which callers no test covers
+node mcp/ai-os.js graph callers src/cart.ts#total         # the same callers, through the graph tool
+node mcp/ai-os.js graph callees src/cart.ts#Cart.add      # what it calls
+node mcp/ai-os.js graph defines src/cart.ts               # what a file defines
+```
+
+The `graph` MCP tool has the same `callers`, `callees` and `defines` ops. The count of callers is
+a floor of **extracted** calls; inferred and ambiguous ones are listed apart and not counted.
+Without the add-on these refuse and print the install command, rather than answering "no callers".
 
 ---
 

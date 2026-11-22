@@ -4,6 +4,9 @@
 # ~/claude-monitor. Една стойност за ВСИЧКИ задачи — healthcheck, notify и dream-cron
 # делят claude.lock и отпечатъците; разминаване би ги разделило тихо (30.09.2026).
 HOMELAB_RUNTIME=/home/casaos/claude-monitor
+# Advisor (Fable) е само за ръчните сесии: автоматичните claude -p не бива да харчат
+# за него без никой да гледа (22.11.2026).
+CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1
 1,16,31,46 * * * * /home/casaos/ai-os/homelab/scripts/qbit-watchdog.sh
 7,22,37,52 * * * * /home/casaos/ai-os/homelab/monitor/healthcheck.sh
 # Cortex rituals (ai-os) — restored 2026-07-25 after the appdata loss.

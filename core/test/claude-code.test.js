@@ -58,6 +58,29 @@ test("the Opus 5.5 prompting rules are present and sourced from the platform doc
   assert.equal(limit("model.agentic.continuation-cap"), 3);
 });
 
+// The loop's `checks` row and a team role's stamped `model:` rest on these
+// (docs/specs/2026-12-04-delivery-loop-checks-design.md). Pinned by id, page and value.
+test("the Stop, TaskCompleted and subagent model rules are present with their values", () => {
+  const hooks = "https://code.claude.com/docs/en/hooks";
+  for (const id of [
+    "hook.stop.every-turn",
+    "hook.stop.exit-2-continues",
+    "hook.stop.block-cap",
+    "hook.stop.active-flag",
+    "hook.task-completed.fires-on",
+    "hook.task-completed.exit-2",
+  ]) {
+    assert.equal(rule(id).source, hooks, id);
+  }
+  assert.equal(limit("hook.stop.block-cap"), 8);
+  assert.equal(limit("hook.stop.exit-2-continues"), limit("hook.exit.blocking-code"));
+  assert.equal(limit("hook.task-completed.exit-2"), limit("hook.exit.blocking-code"));
+  assert.equal(limit("hook.stop.active-flag"), "stop_hook_active");
+  assert.deepEqual(limit("hook.task-completed.fires-on"), ["TaskUpdate", "agent-team teammate"]);
+  assert.equal(rule("subagent.model.values").source, "https://code.claude.com/docs/en/sub-agents");
+  assert.deepEqual(limit("subagent.model.values"), ["sonnet", "opus", "haiku", "fable", "inherit"]);
+});
+
 // What Cortex says about the shim it writes and about mods rests on these. Pinned by id and page so
 // a finding or a template note can cite them, and a later edit cannot quietly drop one.
 test("the AGENTS.md and mods rules are present and sourced from their pages", () => {

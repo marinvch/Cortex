@@ -12,6 +12,11 @@ this project now versions independently of any package manager (see `VERSION`).
   `hook.stop.active-flag`, `hook.task-completed.fires-on`, `hook.task-completed.exit-2` and
   `subagent.model.values`, each quoting its sentence from the hooks or subagents page. Nothing reads
   them yet; step 1 of `docs/plans/2026-12-04-delivery-loop-checks.md`.
+- **The two hook scripts the coming `checks` row will stamp** ([ADR 0034](docs/adr/0034-tests-run-at-task-completion-and-stop-runs-only-the-fast-check.md)).
+  `templates/loop/run-tests.sh` runs the tests at `TaskCompleted` and keeps the task open when they
+  fail. `templates/loop/check-on-stop.sh` runs the fast check at `Stop`, only when HEAD, the diff or
+  an untracked file changed since its last check in that session. Neither reads its input with jq
+  alone. No row stamps them yet; step 3 of the plan.
 
 ### Fixed
 

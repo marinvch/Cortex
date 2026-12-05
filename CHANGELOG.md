@@ -5,10 +5,23 @@ this project now versions independently of any package manager (see `VERSION`).
 
 ## [Unreleased]
 
+### Added
+
+- **Seven Claude Code rules for the loop's coming `checks` row and per-role models**:
+  `hook.stop.every-turn`, `hook.stop.exit-2-continues`, `hook.stop.block-cap`,
+  `hook.stop.active-flag`, `hook.task-completed.fires-on`, `hook.task-completed.exit-2` and
+  `subagent.model.values`, each quoting its sentence from the hooks or subagents page. Nothing reads
+  them yet; step 1 of `docs/plans/2026-12-04-delivery-loop-checks.md`.
+
 ### Fixed
 
 - **The README's install table names product owners and business analysts**, and the site sync knows their
   two pages.
+- **Five Claude Code rules quote the docs as they now read.** The skills, hooks and Code Review pages
+  reworded the sentences behind `skill.name.reserved-namespace`, `hook.exit.one-does-not-block`,
+  `hook.exit.other-codes-non-blocking`, `review.claude-md.violation-is-a-finding` and
+  `review.check-run.neutral`. The meaning each rule records did not change. Every rule is confirmed
+  as of 2026-12-05.
 
 ## [3.2.0] — 2026-11-23
 

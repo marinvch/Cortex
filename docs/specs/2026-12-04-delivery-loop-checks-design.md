@@ -1,7 +1,7 @@
 # Design: checks the harness enforces, and a model per role
 
 - **Date:** 2026-12-04
-- **Status:** Draft for review. Two decisions wait on the maintainer; they are marked **Proposed**.
+- **Status:** Approved 2026-12-05, with both open decisions taken as recommended (9 and 10 below).
 - **Area:** the loop `/setup-repo` stamps (`index/lib/loop.mjs`, `templates/loop/`) and the agent
   team (`templates/team/`, [ADR 0019](../adr/0019-the-agent-team-is-written-into-the-repo-and-run-by-the-main-session.md)).
   This document changes no code.
@@ -97,15 +97,13 @@ at other points. Whether that reason still applies is the first decision.
    `subagent.model.values`. The loop and its tests read the rules by id, never by copying the
    text.
 
-**Proposed, the maintainer decides:**
-
-- **P1: on by default, or opt-in.** Recommended: offered pre-selected, like the other loop rows,
-  wherever a command was detected. The developer still sees the row and its cost line before the
-  one confirmation. The alternative is to offer it unselected, because it runs commands
-  automatically.
-- **P2: amend ADR 0019.** Recommended: yes, an amendment for decision 7 only, written after this
-  spec is approved. The rest of ADR 0019 stands, including that the main session edits nothing
-  and that an orchestrator subagent and agent teams stay rejected.
+9. **The `checks` row is offered pre-selected**, like the other loop rows, wherever a command was
+   detected. The developer still sees the row and its cost line before the one confirmation.
+   Rejected: offering it unselected because it runs commands automatically. The confirmation
+   already covers that, and an unselected row is one most people never turn on.
+10. **ADR 0019 is amended for decision 7 only**, as step 7 of the plan. The rest of ADR 0019 stands,
+    including that the main session edits nothing and that an orchestrator subagent and agent
+    teams stay rejected.
 
 ## Architecture
 

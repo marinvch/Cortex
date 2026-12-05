@@ -1,7 +1,8 @@
 # Plan: checks the harness enforces, and a model per role
 
 Spec: [`docs/specs/2026-12-04-delivery-loop-checks-design.md`](../specs/2026-12-04-delivery-loop-checks-design.md).
-Nothing here starts before the spec is approved and P1 and P2 are answered.
+The spec was approved on 2026-12-05. The `checks` row is offered pre-selected, and ADR 0019 is
+amended for the per-role model only.
 
 Each step is one PR, merged before the next starts. Every step ends with `npm test` green and the
 checks `docs/changing-cortex.md` names clean.

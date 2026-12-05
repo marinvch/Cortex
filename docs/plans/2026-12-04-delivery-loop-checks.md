@@ -4,8 +4,10 @@ Spec: [`docs/specs/2026-12-04-delivery-loop-checks-design.md`](../specs/2026-12-
 The spec was approved on 2026-12-05. The `checks` row is offered pre-selected, and ADR 0019 is
 amended for the per-role model only.
 
-Each step is one PR, merged before the next starts. Every step ends with `npm test` green and the
-checks `docs/changing-cortex.md` names clean.
+Each step is one PR, merged before the next starts. Every step ends with the suites CI runs green
+(`node --test core/test/*.test.js`, `node --test index/test/*.test.mjs`, and
+`bash tools/test/run.sh <name>` for the shell tests it touches; there is no root `package.json`)
+and the checks `docs/changing-cortex.md` names clean.
 
 ## Part A: the rules first
 
@@ -19,9 +21,10 @@ checks `docs/changing-cortex.md` names clean.
 
 ## Part B: the checks row
 
-2. **The ADR amendment.** Record that tests may now run from a hook, at `TaskCompleted` and on
-   `Stop` with the fast check, and why the per-edit hooks still do not run them. Amend the ADR
-   that owns the loop's hook decision, or write a new one if none does.
+2. **The ADR.** Record that tests may now run from a hook, at `TaskCompleted` and on `Stop` with
+   the fast check, and why the per-edit hooks still do not run them. Done 2026-12-05 as a new
+   record, [ADR 0034](../adr/0034-tests-run-at-task-completion-and-stop-runs-only-the-fast-check.md):
+   no ADR owned the old rule, only two code comments did.
    - Files: `docs/adr/`.
    - Verified by: `/review-change` on the ADR against ADR 0017 and 0021.
 3. **The two scripts and their tests, before any row stamps them.**

@@ -159,9 +159,12 @@ at other points. Whether that reason still applies is the first decision.
   `/change-impact` already lists the tests worth running for the files a change touched. Using it
   inside a hook would bring the area in. What is unclear is how long it takes on a large repo, and
   whether a hook should call a Cortex script at all, since the plugin path differs per machine.
-- **How "changed during the turn" is stored.** Options are a file under the OS temp dir keyed by
-  `session_id`, or reading the transcript. Which one survives `/clear` and a resumed session has
-  not been checked yet.
+- **How "changed during the turn" is stored.** *Settled 2026-12-05 in step 3:* a record per
+  `session_id` under the repo's git dir (`git rev-parse --git-path cortex/checks`), holding a
+  fingerprint of HEAD, the diff against it and every untracked file, and whether the last check
+  passed. The hooks page does not say whether `/clear` keeps the session id. Either way is safe: a
+  new id costs one extra check, never a missed one. The git dir keeps the record out of the working
+  tree, so it never counts as a change itself.
 
 ## Out of scope
 

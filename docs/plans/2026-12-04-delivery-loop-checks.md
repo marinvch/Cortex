@@ -27,7 +27,7 @@ and the checks `docs/changing-cortex.md` names clean.
    no ADR owned the old rule, only two code comments did.
    - Files: `docs/adr/`.
    - Verified by: `/review-change` on the ADR against ADR 0017 and 0021.
-3. **The two scripts and their tests, before any row stamps them.**
+3. **The two scripts and their tests, before any row stamps them.** Done 2026-12-05.
    `templates/loop/run-tests.sh` and `templates/loop/check-on-stop.sh`, with tests that run them
    against a scratch git repo: a passing command exits 0; a failing one exits 2 with the output on
    stderr; an unchanged tree skips the check; input is read without `jq`.

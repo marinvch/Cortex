@@ -827,8 +827,8 @@ test("rows that write under .claude/ say so, and only those", () => {
   }
   assert.deepEqual(
     plan.missing.filter((e) => e.protectedWrites.length).map((e) => e.id).sort(),
-    ["hooks", "team", "verifier"],
-    "the three .claude/ rows are what is left",
+    ["hooks", "task-tests", "team", "verifier"],
+    "the four .claude/ rows are what is left (no linter or typecheck, so no stop-check)",
   );
   assert.ok(plan.missing.every((e) => e.protectedWrites.length), "and nothing else is missing");
   rmSync(root, { recursive: true, force: true });
@@ -856,7 +856,7 @@ const hooksRow = (build, index = indexOf(["src/a.js"])) => {
 
 test("with nothing to protect and no formatter, the hooks row does not apply — and says so", () => {
   const row = hooksRow(({ put }) => put("package.json", JSON.stringify({ scripts: { test: "node --test" } })));
-  assert.equal(row.bucket, "blocked", "a test command is not hook work: no template acts on one");
+  assert.equal(row.bucket, "blocked", "a test command is not per-edit hook work; the task-tests row runs it");
   assert.match(row.why, /no hook has work to do here/);
   assert.ok(row.needs.some((n) => /formatter/.test(n) && /lockfile/.test(n)), row.needs.join("; "));
   assert.ok(!row.plan.missing.some((e) => e.id === "hooks"), "so the pass does not stamp two no-op hooks");
@@ -915,6 +915,162 @@ test("no row names an artifact that no template provides", () => {
       }
       rmSync(root, { recursive: true, force: true });
     }
+  }
+});
+
+// ADR 0034: the tests run at task completion and the fast check on Stop, each from a row of its own,
+// so a repo with tests and no typecheck or linter (any Maven repo) gets one hook and not a script that
+// calls a command it does not have.
+
+const rowIn = (id, build, index = indexOf(["src/a.js"])) => {
+  const root = repo(build);
+  const plan = loopPlan(root, index);
+  rmSync(root, { recursive: true, force: true });
+  for (const bucket of ["present", "missing", "blocked"]) {
+    const e = plan[bucket].find((x) => x.id === id);
+    if (e) return { bucket, ...e, plan };
+  }
+  throw new Error(`no ${id} row`);
+};
+const pkg = (scripts, extra = {}) => ({ put }) => put("package.json", JSON.stringify({ scripts, ...extra }));
+
+test("a one-shot test command makes the task-tests row, and the row names it", () => {
+  const row = rowIn("task-tests", pkg({ test: "node --test" }));
+  assert.equal(row.bucket, "missing");
+  assert.match(row.why, /npm test/);
+  assert.deepEqual(row.paths, [".claude/settings.json", ".claude/hooks/run-tests.sh"]);
+});
+
+test("the task-tests row says where TaskCompleted does not fire, instead of promising more", () => {
+  const row = rowIn("task-tests", pkg({ test: "node --test" }));
+  assert.match(row.why, /subagent/);
+});
+
+test("no test command, or only a watcher, means no task-tests hook", () => {
+  for (const scripts of [{ build: "tsc" }, { test: "vitest" }]) {
+    const row = rowIn("task-tests", pkg(scripts));
+    assert.equal(row.bucket, "blocked", JSON.stringify(scripts));
+    assert.ok(row.needs.some((n) => /test command/.test(n)), row.needs.join("; "));
+  }
+});
+
+test("a watcher with a one-shot sibling runs the sibling at task completion", () => {
+  const row = rowIn("task-tests", pkg({ test: "vitest", "test:run": "vitest run" }));
+  assert.equal(row.bucket, "missing");
+  assert.match(row.why, /npm run test:run/);
+});
+
+test("the fast check is the typecheck where one is declared, else the linter", () => {
+  const typed = readLoopState(repo(pkg({ typecheck: "tsc --noEmit", lint: "eslint ." })), null);
+  assert.deepEqual(typed.fastCheck, { command: "npm run typecheck", kind: "typecheck" });
+  const linted = readLoopState(repo(pkg({ lint: "eslint ." })), null);
+  assert.deepEqual(linted.fastCheck, { command: "npm run lint", kind: "lint" });
+  const none = readLoopState(repo(pkg({ test: "node --test" })), null);
+  assert.equal(none.fastCheck, null);
+});
+
+test("a typecheck script that watches is not a fast check", () => {
+  const s = readLoopState(repo(pkg({ typecheck: "tsc --noEmit --watch", lint: "eslint ." })), null);
+  assert.deepEqual(s.fastCheck, { command: "npm run lint", kind: "lint" }, "the linter is used instead");
+});
+
+test("the typecheck runs through the repo's own package manager, and a Makefile target wins", () => {
+  const pnpm = readLoopState(repo(pkg({ "type-check": "tsc --noEmit" }, { packageManager: "pnpm@9.0.0" })), null);
+  assert.deepEqual(pnpm.fastCheck, { command: "pnpm run type-check", kind: "typecheck" });
+  const make = readLoopState(
+    repo(({ put }) => {
+      put("Makefile", "typecheck:\n\tmypy .\n");
+      put("package.json", JSON.stringify({ scripts: { typecheck: "tsc --noEmit" } }));
+    }),
+    null,
+  );
+  assert.deepEqual(make.fastCheck, { command: "make typecheck", kind: "typecheck" });
+});
+
+test("the stop-check row names the fast check it runs, and is blocked without one", () => {
+  const row = rowIn("stop-check", pkg({ typecheck: "tsc --noEmit" }));
+  assert.equal(row.bucket, "missing");
+  assert.match(row.why, /npm run typecheck/);
+  assert.match(row.why, /changed/);
+  assert.deepEqual(row.paths, [".claude/settings.json", ".claude/hooks/check-on-stop.sh"]);
+  const none = rowIn("stop-check", pkg({ test: "node --test" }));
+  assert.equal(none.bucket, "blocked");
+  assert.ok(none.needs.some((n) => /typecheck/.test(n) && /lint/.test(n)), none.needs.join("; "));
+});
+
+test("a Maven repo gets the task-tests hook and no Stop hook", () => {
+  const build = ({ put }) => put("pom.xml", "<project/>");
+  assert.equal(rowIn("task-tests", build).bucket, "missing");
+  assert.equal(rowIn("stop-check", build).bucket, "blocked");
+});
+
+test("each checks row is served only by its script and its settings entry together", () => {
+  const both = ({ put }) => {
+    put("package.json", JSON.stringify({ scripts: { test: "node --test", lint: "eslint ." } }));
+    put(".claude/hooks/run-tests.sh", "#!/usr/bin/env bash\n");
+    put(".claude/hooks/check-on-stop.sh", "#!/usr/bin/env bash\n");
+    put(
+      ".claude/settings.json",
+      JSON.stringify({
+        hooks: {
+          TaskCompleted: [{ hooks: [{ type: "command", command: 'bash "${CLAUDE_PROJECT_DIR}/.claude/hooks/run-tests.sh" || exit 2' }] }],
+          Stop: [{ hooks: [{ type: "command", command: 'bash "${CLAUDE_PROJECT_DIR}/.claude/hooks/check-on-stop.sh" || exit 2' }] }],
+        },
+      }),
+    );
+  };
+  assert.equal(rowIn("task-tests", both).bucket, "present");
+  assert.equal(rowIn("stop-check", both).bucket, "present");
+  const scriptOnly = ({ put }) => {
+    put("package.json", JSON.stringify({ scripts: { test: "node --test" } }));
+    put(".claude/hooks/run-tests.sh", "#!/usr/bin/env bash\n");
+  };
+  assert.equal(rowIn("task-tests", scriptOnly).bucket, "missing", "a script nothing runs is not a served row");
+});
+
+test("/setup-repo runs the fast check before offering stop-check, and offers a red one unticked", () => {
+  // ADR 0034: a check that is red before the session starts would send every changing turn back until
+  // the cap. The loop never runs a command, so the guard is the ritual's, and its prose is pinned.
+  const skill = fsRead(new URL("../../skills/setup-repo/SKILL.md", import.meta.url), "utf8").replace(/\s+/g, " ");
+  assert.match(skill, /Run `state\.fastCheck\.command` once before offering `stop-check`;\*\* if it fails, show the row unticked/);
+});
+
+test("a script named tsc is the build, not a fast check", () => {
+  const s = readLoopState(repo(pkg({ tsc: "tsc -b", lint: "eslint ." })), null);
+  assert.deepEqual(s.fastCheck, { command: "npm run lint", kind: "lint" });
+});
+
+test("a caller's own lint command is the fast check, as it is the lint command", () => {
+  const s = readLoopState(repo(pkg({ lint: "eslint ." })), null, { commands: { test: null, build: null, lint: "pnpm lint:all" } });
+  assert.deepEqual(s.fastCheck, { command: "pnpm lint:all", kind: "lint" });
+});
+
+test("a checks row counts its script only on its own event, whatever the path separators", () => {
+  const wired = (event, command) => ({ put }) => {
+    put("package.json", JSON.stringify({ scripts: { test: "node --test" } }));
+    put(".claude/hooks/run-tests.sh", "#!/usr/bin/env bash\n");
+    put(".claude/settings.json", JSON.stringify({ hooks: { [event]: [{ hooks: [{ type: "command", command }] }] } }));
+  };
+  const win = 'bash "%CLAUDE_PROJECT_DIR%\\.claude\\hooks\\run-tests.sh" || exit 2';
+  assert.equal(rowIn("task-tests", wired("TaskCompleted", win)).bucket, "present", "a Windows-spelled path still counts");
+  const onStop = 'bash "${CLAUDE_PROJECT_DIR}/.claude/hooks/run-tests.sh" || exit 2';
+  assert.equal(rowIn("task-tests", wired("Stop", onStop)).bucket, "missing", "run-tests.sh on Stop holds no task open");
+  const commentOnly = ({ put }) => {
+    put("package.json", JSON.stringify({ scripts: { test: "node --test" } }));
+    put(".claude/hooks/run-tests.sh", "#!/usr/bin/env bash\n");
+    put(".claude/settings.json", JSON.stringify({ "//": "see .claude/hooks/run-tests.sh", hooks: {} }));
+  };
+  assert.equal(rowIn("task-tests", commentOnly).bucket, "missing", "a mention in a comment runs nothing");
+});
+
+test("each checks settings block runs only its own script, through bash, and blocks if the script is missing", () => {
+  const here = new URL("../../templates/loop/", import.meta.url);
+  const want = { "settings.task-tests.json": ["TaskCompleted", "run-tests.sh"], "settings.stop-check.json": ["Stop", "check-on-stop.sh"] };
+  for (const [file, [event, script]] of Object.entries(want)) {
+    const settings = JSON.parse(fsRead(new URL(file, here), "utf8"));
+    assert.deepEqual(Object.keys(settings.hooks), [event], `${file} adds one event`);
+    const commands = settings.hooks[event].flatMap((m) => m.hooks.map((h) => h.command));
+    assert.deepEqual(commands, [`bash "\${CLAUDE_PROJECT_DIR}/.claude/hooks/${script}" || exit 2`], file);
   }
 });
 

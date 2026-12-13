@@ -33,13 +33,15 @@ and the checks `docs/changing-cortex.md` names clean.
    stderr; an unchanged tree skips the check; input is read without `jq`.
    - Files: `templates/loop/*.sh`, `index/test/` (next to the existing hook-script tests).
    - Verified by: the new tests, red first (script missing), then green.
-4. **`settings.checks.json` and the `checks` row in `loop.mjs`.** Detection reuses
+4. **`settings.checks.json` and the `checks` row in `loop.mjs`.** Done 2026-12-05 as two rows,
+   `task-tests` and `stop-check`, with `settings.task-tests.json` and `settings.stop-check.json`
+   (spec decision 1). The typecheck detection did not exist and was added. Detection reuses
    `ONE_SHOT_TEST_SCRIPTS` and the typecheck and lint detection already there. No command means no
    row. The `why` line names the commands and says where `TaskCompleted` does not fire.
    - Files: `templates/loop/settings.checks.json`, `index/lib/loop.mjs`, `index/test/loop.test.mjs`.
    - Verified by: loop tests for a repo with a test command only, a typecheck only, both, and
      neither; a watch-only test script stamps no `TaskCompleted` entry.
-5. **`/setup-repo` runs the fast check once before offering the row**, and offers it only when it
+5. **`/setup-repo` runs the fast check once before offering the row**, done 2026-12-12 in the same PR as step 4 so the row never ships without it, and offers it only when it
    passes (spec, Risks: "a check that is already red").
    - Files: `skills/setup-repo/SKILL.md`, the loop's offer code.
    - Verified by: a loop test with a red fast check; one run against a Harbor test repo.

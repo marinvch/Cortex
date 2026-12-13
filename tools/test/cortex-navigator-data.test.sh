@@ -142,3 +142,25 @@ const d = JSON.parse(h.slice(s, h.indexOf("\n", s)).replace(/;\s*$/, ""));
 process.stdout.write(d.nodes.map((n) => n.file + "=" + n.id).sort().join(" "));
 ' "$V3/cortex.html" 2>&1)"
 assert_eq "audits-2026-03-02.md=audits-2026-03-02 audits/2026-03-02.md=audits-2026-03-02-2 daily/2026-03-02.md=2026-03-02" "$ids" "a keyed id that is already a note's id gets the next free suffix"
+
+# ── quiet implicit links ────────────────────────────────────────────────────────────────────────
+# Mentions fan from every dated note to a few projects; drawn at full strength they buried the map.
+# The page's default state is "quiet": run its script against a stub canvas (navigator-draw.mjs) and
+# read the first frame's mention strokes in each of the three states.
+draw="$(node "$REPO_ROOT/tools/test/navigator-draw.mjs" "$V/cortex.html" 2>&1)"
+verdict="$(printf '%s' "$draw" | node -e '
+let s = ""; process.stdin.on("data", (c) => (s += c)).on("end", () => {
+  const out = [];
+  try { const o = JSON.parse(s), d = o.draw, alpha = (st) => +((st.match(/,([\d.]+)\)$/) || [])[1]);
+    if (o.imp === "quiet") out.push("default-quiet");
+    const q = o.strokes.quiet, a = o.strokes.all;
+    if (q.length && q.every((x) => alpha(x.style) === d.mentionQuiet && x.width === d.mentionQuietWidth) && d.mentionQuiet <= 0.05) out.push("quiet-level");
+    if (!o.strokes.off.length) out.push("off-draws-none");
+    if (a.length && a.every((x) => alpha(x.style) === d.mentionAll) && d.mentionAll > d.mentionQuiet * 4) out.push("all-level");
+  } catch (e) { out.push("error:" + e.message + " " + s.slice(0, 200)); }
+  process.stdout.write(out.join(" "));
+});')"
+assert_contains "$verdict" "default-quiet" "the page opens with implicit links set to quiet"
+assert_contains "$verdict" "quiet-level" "quiet draws mentions thin and nearly invisible"
+assert_contains "$verdict" "off-draws-none" "off draws no mention at all"
+assert_contains "$verdict" "all-level" "all draws mentions well above the quiet level"

@@ -17,6 +17,13 @@ this project now versions independently of any package manager (see `VERSION`).
   daily and an audit with the same file name are two notes again: the daily keeps the plain id a bare
   `[[2026-03-02]]` opens, the other is keyed by its path, and Gaps lists every shared name. The
   reader links only http, https, mailto and relative targets.
+- **The vault navigator's graph is Cortex View's cloud, and the page fits any window.** The map is
+  now drawn with Cortex View's renderer, copied line for line and pinned by
+  `index/test/navigator-cloud.test.mjs`: small glowing points sized by links, additive glow, thin gold
+  lines, drag to turn. Folders tint the glow within one warm family, and dated notes are dimmer
+  particles on the timeline strip. Implicit links are off, quiet (the default: mentions nearly
+  invisible until a note is pointed at) or all. The header wraps and the three columns shrink, then
+  stack below 1180px, so nothing is clipped from 320 to 1920px, at browser zoom or with large text.
 - **`/setup-repo` offers Copilot and Gemini CLI when the repo shows them** (#708). The `other-agents`
   row names each agent with the file that gave it away, and carries the one `cortex-setup.mjs` command
   that writes their configs, the `CORTEX_HOME` line, the github.com step for Copilot's cloud agent and

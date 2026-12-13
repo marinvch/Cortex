@@ -24,6 +24,10 @@ this project now versions independently of any package manager (see `VERSION`).
   particles on the timeline strip. Implicit links are off, quiet (the default: mentions nearly
   invisible until a note is pointed at) or all. The header wraps and the three columns shrink, then
   stack below 1180px, so nothing is clipped from 320 to 1920px, at browser zoom or with large text.
+  A sparse cloud is scaled to fill the map, the top min(15, max(8, ⌈points × 0.35⌉)) notes are
+  labelled, every folder under archive/ shares one dimmer "archive" lane (with Hide archived), and
+  lane names are a folder's last segment. The cloud stops redrawing when it stops turning, and on a
+  phone a vertical swipe over the map scrolls the page.
 - **`/setup-repo` offers Copilot and Gemini CLI when the repo shows them** (#708). The `other-agents`
   row names each agent with the file that gave it away, and carries the one `cortex-setup.mjs` command
   that writes their configs, the `CORTEX_HOME` line, the github.com step for Copilot's cloud agent and

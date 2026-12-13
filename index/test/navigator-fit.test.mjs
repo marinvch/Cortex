@@ -4,7 +4,7 @@
 //
 // CI has no browser (ADR 0004: no dependency, and a headless browser is one), so this holds the CSS
 // rules the fit depends on. The geometry itself is checked by tools/test/navigator-fit.playwright.js,
-// run by hand in a headless browser at 1920, 1874, 1499, 1366, 1280, 1249, 1180, 1024, 720, 390 and 320,
+// run by hand in a headless browser at 1920, 1874, 1499, 1366, 1280, 1249, 1180, 1024, 900, 720, 600, 390 and 320,
 // with normal and enlarged text; it asserts no horizontal scroll and nothing past the right edge.
 import { test } from "node:test";
 import assert from "node:assert/strict";

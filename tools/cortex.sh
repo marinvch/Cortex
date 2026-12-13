@@ -242,7 +242,7 @@ button{font:inherit;color:inherit}
 #hud .gl{color:var(--ink-2);margin-right:2px}
 #hud button[aria-pressed=true]{border-color:var(--acc);box-shadow:inset 0 -2px 0 var(--acc);font-weight:600}
 #cvwrap{position:relative;flex:1 1 auto;min-height:0;overflow:hidden}
-#cv{position:absolute;inset:0;display:block;width:100%;height:100%;cursor:grab;touch-action:none}
+#cv{position:absolute;inset:0;display:block;width:100%;height:100%;cursor:grab;touch-action:pan-y}
 #cv:active{cursor:grabbing}
 #cap{position:absolute;left:18px;top:14px;right:18px;max-width:560px;font-size:14px;line-height:1.5;color:var(--ink-2);pointer-events:none;text-shadow:0 0 8px var(--bg),0 0 3px var(--bg),0 0 1px var(--bg)}
 #cap b{color:var(--ink)}
@@ -333,7 +333,9 @@ code{background:var(--surface-2);border:1px solid var(--line-2);border-radius:6p
   #theme{order:2;margin-left:auto}
   #q{order:3;flex:1 1 100%;width:auto;min-width:0;margin-left:0}
   #tabs{order:4;flex:1 1 100%;flex-wrap:wrap}
-  #mapc{height:500px}
+  #mapc{height:580px}
+  /* The caption would take half a phone's canvas; the legend below says the same. */
+  #cap{display:none}
   #hud{padding:8px 12px;gap:6px 8px}
   #hud .zm{margin-left:0}
   .col{padding:18px 14px 24px}
@@ -492,7 +494,7 @@ function rightCol(){let h='<h2 class="sh">Legend</h2>';
 const cv=ce('cv'),ctx=cv.getContext('2d'),tip=ce('tip');
 // Implicit links have three states: off, quiet (the default) and all. Quiet draws mentions at a level
 // that barely reads and brings up the mentions of the note pointed at; chains stay faint dashes.
-const opt={imp:'quiet',hide:false,strip:true},hiddenLayers=new Set();
+const opt={imp:'quiet',hide:false,strip:true,arch:false},hiddenLayers=new Set();
 const DRAW={chainAlpha:.22,chainWidth:1,mentionQuiet:.035,mentionQuietWidth:.5,mentionAll:.28,mentionAllWidth:1,focusAlpha:.9,datedScale:1,datedAlpha:.75};
 const NODES=D.nodes.map((x,i)=>({...x,i,area:x.layer,on:true,t:x.date?Date.parse(x.date+'T00:00:00Z'):NaN})),n=NODES.length;
 const NM=new Map(NODES.map(x=>[x.id,x]));
@@ -522,7 +524,15 @@ for(let i=0;i<n;i++){X[i]/=ext;Y[i]/=ext;Z[i]/=ext;}
 const PX=new Float32Array(n),PY=new Float32Array(n),PS=new Float32Array(n),PZ=new Float32Array(n);
 let W=0,H=0,dpr=1,cx=0,cy=0,R=0,yaw=.6,pitch=-.3,hover=-1,sel=-1,NB=new Set(),drag=null,moved=false,run=false,query='',stripTop=0,LABELS=[],VIS=new Uint8Array(n),PIN=new Uint8Array(n);
 let T={},sprite=null,ambient=null,SPR=new Map();
-const LANES=(()=>{const c={};NODES.forEach(x=>{if(x.date&&x.real&&!isNaN(x.t))c[x.folder]=(c[x.folder]||0)+1;});return Object.keys(c).sort((a,b)=>c[b]-c[a]||a.localeCompare(b)).map(f=>({f,n:c[f]}));})();
+// A lane per folder, named by its last segment, never a path. Every folder under an archive/ or
+// archives/ segment shares one "archive" lane, drawn dimmer and last; "Hide archived" removes it.
+const ARCH=f=>String(f||'').split('/').some(g=>/^archives?$/i.test(g));
+const laneOf=f=>{if(ARCH(f))return 'archive';const g=String(f||'').split('/').filter(x=>x&&x!=='.');return g.length?g[g.length-1]:'vault';};
+NODES.forEach(x=>{x.arch=ARCH(x.folder);x.lane=laneOf(x.folder);});
+const NARCH=NODES.filter(x=>x.real&&x.arch).length;
+let LANES=[];
+function lanes(){const c={};for(let i=0;i<n;i++){const x=NODES[i];if(VIS[i]&&x.date&&x.real&&!isNaN(x.t))c[x.lane]=(c[x.lane]||0)+1;}
+  return Object.keys(c).sort((a,b)=>(a==='archive')-(b==='archive')||c[b]-c[a]||a.localeCompare(b)).map(f=>({f,n:c[f]}));}
 const TS=NODES.filter(x=>x.date&&!isNaN(x.t)).map(x=>x.t),T0=TS.length?Math.min(...TS):0,T1=TS.length?Math.max(...TS):1;
 const LANE=28,STRIPX0=120,MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 const rgbOf=h=>{h=String(h).replace('#','');if(h.length===3)h=h.split('').map(c=>c+c).join('');const v=parseInt(h,16);return [(v>>16)&255,(v>>8)&255,v&255];};
@@ -538,56 +548,90 @@ function tintSprite(x){const key=x.real===false?'#bad':x.color;if(SPR.has(key))r
 function retheme(){T={glow:css('--glow'),hot:css('--glow-hot'),link:css('--link'),blend:css('--blend'),ink:css('--ink'),
   edge:css('--edge'),bg:css('--bg'),ink2:css('--ink-2'),label:css('--label'),bad:css('--bad'),band:css('--band'),ui:css('--f-ui')};
   sprite=makeSprite();SPR=new Map();ambient=null;paintToggle();frame();}
-const visN=x=>!hiddenLayers.has(x.layer)&&(!opt.hide||x.deg>0||(opt.imp!=='off'&&x.ideg>0));
+const visN=x=>!hiddenLayers.has(x.layer)&&!(opt.arch&&x.arch)&&(!opt.hide||x.deg>0||(opt.imp!=='off'&&x.ideg>0));
 const visE=e=>(e.k==='link'||opt.imp!=='off')&&VIS[e.s.i]&&VIS[e.t.i];
 const stripOn=()=>opt.strip&&LANES.length>0;
-function laneY(f){const i=LANES.findIndex(l=>l.f===f);return stripTop+16+i*LANE+LANE/2;}
+function laneY(f){const i=LANES.findIndex(l=>l.f===f);return stripTop+16+Math.max(0,i)*LANE+LANE/2;}
 function timeX(t){return STRIPX0+(T1>T0?(t-T0)/(T1-T0):.5)*Math.max(40,W-STRIPX0-28);}
-function refilter(){for(let i=0;i<n;i++){const x=NODES[i];VIS[i]=visN(x)?1:0;PIN[i]=stripOn()&&x.date&&x.real&&!isNaN(x.t)?1:0;}
-  hud();resize();}
+function refilter(){for(let i=0;i<n;i++)VIS[i]=visN(NODES[i])?1:0;LANES=lanes();
+  for(let i=0;i<n;i++){const x=NODES[i];PIN[i]=stripOn()&&x.date&&x.real&&!isNaN(x.t)?1:0;}
+  edgeSets();hud();resize();}
+// Labels for the top N notes by weight: N = min(15, max(8, ceil(points × 0.35))), so a 20-note cloud
+// names 8 and a 400-point one 15. On a collision the lower-ranked label is the one dropped.
+const labelCount=p=>Math.min(15,Math.max(8,Math.ceil(p*.35)));
+// ---- fit: a sparse cloud fills the map as a dense one does ----
+// Cortex View's cloud looks right because 400 points fill it; a vault has 20-50 notes off the strip,
+// and at Cortex View's scale they sat in a blob at the centre. So the visible cloud is centred and the
+// projection scaled to fill the space above the strip: the cloud is projected at the current tilt and
+// eight turns, and FIT is set so the widest of them reaches FILL of the half-width or half-height
+// (the 90th-percentile point from 20 points up, so a few stray notes do not shrink the rest). A stray
+// that would then land past the edge is drawn at the edge instead (see project). Zoom stays relative
+// to the fit. Point sizes are Cortex View's and do not change.
+const FILL=.72;let FIT=1;
+function fitCloud(){const idx=[];for(let i=0;i<n;i++)if(VIS[i]&&!PIN[i])idx.push(i);if(!idx.length||!W){FIT=1;return;}
+  let mx=0,my=0,mz=0;for(const i of idx){mx+=X[i];my+=Y[i];mz+=Z[i];}mx/=idx.length;my/=idx.length;mz/=idx.length;
+  for(let i=0;i<n;i++){X[i]-=mx;Y[i]-=my;Z[i]-=mz;}
+  const aw=(W/2)/R,ah=(stripTop/2)/R,cp=Math.cos(pitch),sp=Math.sin(pitch);let typ=1e-6;
+  for(let k=0;k<8;k++){const a=yaw+k*Math.PI/4,c=Math.cos(a),sn=Math.sin(a),e=[];
+    for(const i of idx){const x=X[i]*c-Z[i]*sn,z1=X[i]*sn+Z[i]*c,y=Y[i]*cp-z1*sp,z=Y[i]*sp+z1*cp,f=2.6/(2.6+z);
+      e.push(Math.max(Math.abs(x*f)/aw,Math.abs(y*f)/ah));}
+    e.sort((p,q)=>p-q);typ=Math.max(typ,e.length>=20?e[Math.floor(.9*(e.length-1))]:e[e.length-1]);}
+  FIT=Math.max(.3,Math.min(12,FILL/typ));}
 function resize(){if(!ctx)return;const r=cv.getBoundingClientRect();if(!r.width||!r.height){W=0;return;}
   dpr=Math.min(window.devicePixelRatio||1,2);W=r.width;H=r.height;cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr);
   stripTop=stripOn()?H-(16+LANES.length*LANE+40):H;
   // Cortex View centres the cloud at 43% of the canvas; here the canvas above the strip.
-  cx=W/2;cy=stripTop*.5;R=Math.max(60,Math.min(W*.46,stripTop*.5));ambient=null;frame();}
+  cx=W/2;cy=stripTop*.5;R=Math.max(60,Math.min(W*.46,stripTop*.5));fitCloud();ambient=null;
+  const cb=ce('cap').getBoundingClientRect();CAP=cb.height?{x:cb.left-r.left,y:cb.top-r.top,w:cb.width,h:cb.height}:null;frame();}
+let CAP=null;
 const ZOOMS=[1,1.5,2,3,4,5];let zi=0,zoom=1;
-function project(){const cy_=Math.cos(yaw),sy=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch),Rz=R*zoom;
+function project(){const cy_=Math.cos(yaw),sy=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch),Rz=R*zoom*FIT;
   for(let i=0;i<n;i++){const x=X[i]*cy_-Z[i]*sy,z1=X[i]*sy+Z[i]*cy_,y=Y[i]*cp-z1*sp,z=Y[i]*sp+z1*cp,f=2.6/(2.6+z);
     PX[i]=cx+x*Rz*f;PY[i]=cy+y*Rz*f;PS[i]=f;PZ[i]=z;}
+  // At zoom 1 nothing is drawn past 95% of the space above the strip: a stray beyond it is pulled in.
+  if(zoom===1)for(let i=0;i<n;i++){if(PIN[i])continue;const ex=Math.max(Math.abs(PX[i]-cx)/(W/2),Math.abs(PY[i]-cy)/(stripTop/2));
+    if(ex>.95){const k=.95/ex;PX[i]=cx+(PX[i]-cx)*k;PY[i]=cy+(PY[i]-cy)*k;}}
   // The strip overrides the projection for the dated notes on it: placed by date, smaller, dimmer.
-  for(let i=0;i<n;i++)if(PIN[i]){const x=NODES[i];PX[i]=timeX(x.t);PY[i]=laneY(x.folder);PS[i]=DRAW.datedScale/Math.sqrt(zoom);PZ[i]=0;}}
+  for(let i=0;i<n;i++)if(PIN[i]){const x=NODES[i];PX[i]=timeX(x.t);PY[i]=laneY(x.lane);PS[i]=DRAW.datedScale/Math.sqrt(zoom);PZ[i]=0;}}
 const sizeOf=i=>(3+12*HS[i])*PS[i]*(R/240)*Math.sqrt(zoom);
 function setZoom(z){zoom=Math.max(1,Math.min(5,z));zi=ZOOMS.reduce((b,v,k)=>Math.abs(v-zoom)<Math.abs(ZOOMS[b]-zoom)?k:b,0);
   const o=ce('zo'),r=ce('zr'),p=ce('zi');if(o)o.disabled=zoom<=1;if(p)p.disabled=zoom>=5;if(r)r.textContent=Math.round(zoom*100)+'%';frame();}
 const matches=i=>!!query&&(NODES[i].label.toLowerCase().includes(query)||NODES[i].id.includes(query));
-function setFocus(){const f=hover>=0?hover:sel;NB=new Set();if(f>=0){NB.add(f);for(const e of ALL[f])if(visE(e)){NB.add(e.s.i);NB.add(e.t.i);}}}
+// Edge lists, rebuilt when the filter changes (edgeSets) or the focus does (setFocus) — never per
+// frame: a turning cloud redraws sixty times a second, and the lists only change on an event.
+let VE=[],LINKS=[],DEAD=[],CHAINS=[],MENS=[],FE=[],FEL=[],FEI=[];
+function edgeSets(){VE=E.filter(visE);LINKS=VE.filter(e=>e.k==='link'&&e.s.real!==false&&e.t.real!==false);
+  DEAD=VE.filter(e=>e.s.real===false||e.t.real===false);setFocus();}
+function setFocus(){const f=hover>=0?hover:sel;NB=new Set();if(f>=0){NB.add(f);for(const e of ALL[f])if(visE(e)){NB.add(e.s.i);NB.add(e.t.i);}}
+  const touch=e=>f>=0&&(e.s.i===f||e.t.i===f);
+  CHAINS=VE.filter(e=>e.k==='chain'&&!touch(e));MENS=VE.filter(e=>e.k==='mention'&&!touch(e));
+  FE=f>=0?VE.filter(touch):[];FEL=FE.filter(e=>e.k==='link');FEI=FE.filter(e=>e.k!=='link');}
 function frame(){if(!ctx||!W||!sprite)return;project();ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,W,H);
   const add=T.blend==='lighter';ctx.globalCompositeOperation='source-over';
   if(!ambient){ambient=ctx.createRadialGradient(cx,cy,0,cx,cy,R*1.5);
     ambient.addColorStop(0,'rgba('+T.glow+','+(add?.16:.07)+')');ambient.addColorStop(1,'rgba('+T.glow+',0)');}
   ctx.fillStyle=ambient;ctx.fillRect(0,0,W,H);
   if(stripOn()){ctx.fillStyle=T.band;for(const l of LANES){const y=laneY(l.f);ctx.fillRect(STRIPX0-12,y-LANE/2+2,W-STRIPX0+6,LANE-4);}}
-  const f=hover>=0?hover:sel,dim=f>=0,touch=e=>f>=0&&(e.s.i===f||e.t.i===f);
+  const f=hover>=0?hover:sel,dim=f>=0;
   ctx.globalCompositeOperation=add?'lighter':'source-over';
   const path=(list)=>{if(!list.length)return;ctx.beginPath();for(const e of list){ctx.moveTo(PX[e.s.i],PY[e.s.i]);ctx.lineTo(PX[e.t.i],PY[e.t.i]);}ctx.stroke();};
-  const vis=E.filter(visE),links=vis.filter(e=>e.k==='link'&&e.s.real!==false&&e.t.real!==false);
+  const links=LINKS;
   // Every link in one path and one stroke, as Cortex View draws its imports.
   ctx.lineWidth=1;ctx.strokeStyle=T.link;ctx.beginPath();
   for(const e of links){const a=e.s.i,b=e.t.i;ctx.moveTo(PX[a],PY[a]);ctx.lineTo(PX[b],PY[b]);}
   ctx.stroke();
-  ctx.strokeStyle=T.bad;ctx.globalAlpha=.5;path(vis.filter(e=>e.s.real===false||e.t.real===false));ctx.globalAlpha=1;
-  ctx.setLineDash([3,4]);ctx.lineWidth=DRAW.chainWidth;ctx.strokeStyle='rgba('+T.glow+','+DRAW.chainAlpha+')';path(vis.filter(e=>e.k==='chain'&&!touch(e)));
-  const men=vis.filter(e=>e.k==='mention'&&!touch(e));
+  ctx.strokeStyle=T.bad;ctx.globalAlpha=.5;path(DEAD);ctx.globalAlpha=1;
+  ctx.setLineDash([3,4]);ctx.lineWidth=DRAW.chainWidth;ctx.strokeStyle='rgba('+T.glow+','+DRAW.chainAlpha+')';path(CHAINS);
   ctx.setLineDash([1,4]);ctx.lineCap='round';
   if(opt.imp==='all'){ctx.lineWidth=DRAW.mentionAllWidth;ctx.strokeStyle='rgba('+T.glow+','+DRAW.mentionAll+')';}
   else{ctx.lineWidth=DRAW.mentionQuietWidth;ctx.strokeStyle='rgba('+T.glow+','+DRAW.mentionQuiet+')';}
-  path(men);ctx.setLineDash([]);ctx.lineCap='butt';
+  path(MENS);ctx.setLineDash([]);ctx.lineCap='butt';
   for(let i=0;i<n;i++){if(!VIS[i])continue;const s=sizeOf(i);let a=.4+.6*(1-(PZ[i]+1)/2);if(dim&&!NB.has(i))a*=.3;
-    if(PIN[i])a*=DRAW.datedAlpha;if(query&&!matches(i))a*=.3;
+    if(PIN[i])a*=DRAW.datedAlpha*(NODES[i].arch?.5:1);if(query&&!matches(i))a*=.3;
     ctx.globalAlpha=a;ctx.drawImage(tintSprite(NODES[i]),PX[i]-s,PY[i]-s,s*2,s*2);}
   ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';
-  if(f>=0){const fe=vis.filter(touch);ctx.strokeStyle='rgba('+T.hot+','+DRAW.focusAlpha+')';ctx.lineWidth=1.5;
-    ctx.setLineDash([]);path(fe.filter(e=>e.k==='link'));ctx.setLineDash([4,4]);path(fe.filter(e=>e.k!=='link'));ctx.setLineDash([]);
+  if(f>=0){ctx.strokeStyle='rgba('+T.hot+','+DRAW.focusAlpha+')';ctx.lineWidth=1.5;
+    ctx.setLineDash([]);path(FEL);ctx.setLineDash([4,4]);path(FEI);ctx.setLineDash([]);
     ctx.strokeStyle=T.ink;ctx.lineWidth=2;ctx.beginPath();ctx.arc(PX[f],PY[f],sizeOf(f)*.5+7,0,6.2832);ctx.stroke();}
   if(query){ctx.strokeStyle=T.ink;ctx.lineWidth=1.5;for(let i=0;i<n;i++)if(VIS[i]&&matches(i)){ctx.beginPath();ctx.arc(PX[i],PY[i],sizeOf(i)*.5+5,0,6.2832);ctx.stroke();}}
   labels(f);}
@@ -596,42 +640,50 @@ function frame(){if(!ctx||!W||!sprite)return;project();ctx.setTransform(dpr,0,0,
 // order, and one that would touch another label or a hub's glow core is skipped, so none overlap.
 function labels(f){const placed=[];ctx.lineJoin='round';
   // The caption over the top of the canvas is an obstacle too.
-  const cr=ce('cap').getBoundingClientRect(),vr=cv.getBoundingClientRect();if(cr.height)placed.push({x:cr.left-vr.left,y:cr.top-vr.top,w:cr.width,h:cr.height});
+  if(CAP)placed.push({...CAP,kind:'caption'});
   const halo=(t,x,y,col)=>{ctx.lineWidth=4;ctx.strokeStyle=T.bg;ctx.strokeText(t,x,y);ctx.fillStyle=col;ctx.fillText(t,x,y);};
   const free=r=>!placed.some(p=>r.x<p.x+p.w&&p.x<r.x+r.w&&r.y<p.y+p.h&&p.y<r.y+r.h);
   if(stripOn()){ctx.font='600 13px '+T.ui;ctx.textBaseline='middle';ctx.textAlign='left';
     for(const l of LANES){const sy=laneY(l.f),t=l.f+' · '+l.n,w=ctx.measureText(t).width,r={x:7,y:sy-10,w:w+6,h:20};
-      if(!free(r))continue;halo(t,10,sy,T.label);placed.push(r);}
+      if(!free(r))continue;halo(t,10,sy,l.f==='archive'?T.ink2:T.label);r.kind='lane';placed.push(r);}
     ctx.font='500 13px '+T.ui;ctx.textAlign='center';const ty0=laneY(LANES[LANES.length-1].f)+LANE/2+16,d0=new Date(T0);
     let m=new Date(Date.UTC(d0.getUTCFullYear(),d0.getUTCMonth(),1)),first=true;
     while(m.getTime()<=T1){const sx=timeX(Math.max(T0,m.getTime())),t=MON[m.getUTCMonth()]+(first||m.getUTCMonth()===0?' '+m.getUTCFullYear():''),
         w=ctx.measureText(t).width,r={x:sx-w/2-6,y:ty0-10,w:w+12,h:20};
-      if(r.x>2&&r.x+r.w<W-2&&ty0<H-8&&free(r)){halo(t,sx,ty0,T.ink2);placed.push(r);first=false;}
+      if(r.x>2&&r.x+r.w<W-2&&ty0<H-8&&free(r)){halo(t,sx,ty0,T.ink2);r.kind='tick';placed.push(r);first=false;}
       m=new Date(Date.UTC(m.getUTCFullYear(),m.getUTCMonth()+1,1));}}
   ctx.font='600 13px '+T.ui;ctx.textAlign='center';ctx.textBaseline='alphabetic';
   const cores=[];for(let i=0;i<n;i++)if(VIS[i]&&!PIN[i]&&HS[i]>=.35){const r=sizeOf(i)*.3;cores.push({x:PX[i]-r,y:PY[i]-r,w:2*r,h:2*r});}
   const clear=r=>free(r)&&!cores.some(p=>r.x<p.x+p.w&&p.x<r.x+r.w&&r.y<p.y+p.h&&p.y<r.y+r.h);
   const top=[];for(let i=0;i<n;i++)if(VIS[i]&&!PIN[i]&&NODES[i].real!==false)top.push(i);
-  top.sort((a,b)=>HS[b]-HS[a]||PZ[a]-PZ[b]);const big=new Set(top.slice(0,14).filter(i=>HS[i]>=.3));
+  top.sort((a,b)=>IND[b]-IND[a]||PZ[a]-PZ[b]);const big=new Set(top.slice(0,labelCount(top.length)));
   const pri=i=>i===f?1e9:NB.has(i)?1e6+HS[i]:matches(i)?1e5+HS[i]:HS[i];
   const cand=[];for(let i=0;i<n;i++)if(VIS[i]&&(i===f||NB.has(i)||matches(i)||big.has(i)))cand.push(i);
   cand.sort((a,b)=>pri(b)-pri(a));let count=0;
   for(const i of cand){if(count>=40)break;const L=NODES[i].label,t=L.length>30?L.slice(0,29)+'…':L,w=ctx.measureText(t).width;
-    const sx=PX[i],sy=PY[i]-sizeOf(i)*.32-6,r={x:sx-w/2-3,y:sy-14,w:w+6,h:19};
-    if(r.x<2||r.y<2||r.x+r.w>W-2||sy>H-2||!clear(r))continue;
-    halo(t,sx,sy,T.ink);placed.push(r);count++;}
+    // The selected note's label clears its ring: above it, or below when there is no room above.
+    // A label near the edge slides inward rather than being dropped.
+    const ring=sizeOf(i)*.5+7,sx=Math.max(w/2+5,Math.min(W-w/2-5,PX[i]));let sy=PY[i]-(i===f?ring+7:sizeOf(i)*.32+6),r={x:sx-w/2-3,y:sy-14,w:w+6,h:19};
+    // The selected note's label only has to miss other labels, not the glow cores of its neighbours.
+    const ok=q=>q.x>=2&&q.y>=2&&q.x+q.w<=W-2&&q.y+q.h<=H-2&&(i===f?free(q):clear(q));
+    if(i===f&&!ok(r)){sy=PY[i]+ring+16;r={x:sx-w/2-3,y:sy-14,w:w+6,h:19};}
+    if(!ok(r))continue;
+    halo(t,sx,sy,T.ink);r.kind='node';r.id=NODES[i].id;placed.push(r);count++;}
   LABELS=placed;}
 function pick(mx,my){let b=-1,bd=1e9;for(let i=0;i<n;i++){if(!VIS[i])continue;const dx=PX[i]-mx,dy=PY[i]-my,d=dx*dx+dy*dy,r=Math.max(9,sizeOf(i)*.6);
   if(d<r*r&&d<bd){bd=d;b=i;}}return b;}
-function setHover(i){if(i===hover)return;hover=i;setFocus();if(!run)frame();}
+function setHover(i){if(i===hover)return;hover=i;setFocus();if(i<0)start();else frame();}
 function showTip(i,e){const x=NODES[i],imp=(IMP.get(x.id)||[]).length,flip=e.clientX>innerWidth-360;tip.style.display='block';
   tip.style.left=(flip?Math.max(8,e.clientX-350):e.clientX+16)+'px';tip.style.top=Math.min(e.clientY+16,innerHeight-130)+'px';
   tip.innerHTML='<div class="t">'+esc(x.label)+'</div><div class="m">'+esc(x.layer)+(x.date?' · '+esc(x.date):'')+'<br>'+esc(x.file)+'<br><b>'+x.out+'</b> out · <b>'+x.in+'</b> in'+(imp?' · <b>'+imp+'</b> implicit':'')+(x.real?'<br>'+(sel===i&&e.pointerType!=='mouse'?'tap again to read':'click to read'):'<br>missing note — a dead link')+'</div>';}
 function hideTip(){tip.style.display='none';}
-function tick(){if(!run)return;if(!W||!ce('v-map').classList.contains('on')||document.hidden){run=false;return;}
-  // The turn stops under the cursor, so the point being read does not slide out from under it.
-  if(!drag&&hover<0&&sel<0)yaw+=.0016;frame();requestAnimationFrame(tick);}
-function start(){if(!ctx||!W)return;if(REDUCED){frame();return;}if(!run){run=true;requestAnimationFrame(tick);}}
+// The loop runs only while the cloud turns. The turn stops under the cursor, on a selected note and
+// during a drag, so the point being read does not slide away; then the loop stops too, and pointer,
+// resize, theme, toggle and zoom events redraw once each. start() resumes the turn when they clear.
+const turning=()=>!drag&&hover<0&&sel<0&&!REDUCED;
+function tick(){if(!run)return;if(!W||!ce('v-map').classList.contains('on')||document.hidden||!turning()){run=false;frame();return;}
+  yaw+=.0016;frame();requestAnimationFrame(tick);}
+function start(){if(!ctx||!W)return;if(!turning()){frame();return;}if(!run){run=true;requestAnimationFrame(tick);}}
 // ---- pointer: drag to turn, as in Cortex View; click opens; on touch a tap selects; pinch zooms ----
 const ptrs=new Map();let pinch=null;
 const pos=e=>{const r=cv.getBoundingClientRect();return [e.clientX-r.left,e.clientY-r.top];};
@@ -640,11 +692,13 @@ cv.addEventListener('pointerdown',e=>{ptrs.set(e.pointerId,pos(e));try{cv.setPoi
   drag={x:e.clientX,y:e.clientY,yaw,pitch,i:pick(...pos(e)),type:e.pointerType};moved=false;});
 cv.addEventListener('pointermove',e=>{if(ptrs.has(e.pointerId))ptrs.set(e.pointerId,pos(e));
   if(pinch&&ptrs.size===2){const [a,b]=[...ptrs.values()];setZoom(pinch.z*Math.hypot(a[0]-b[0],a[1]-b[1])/pinch.d);return;}
-  if(drag){const dx=e.clientX-drag.x,dy=e.clientY-drag.y;if(Math.abs(dx)+Math.abs(dy)>4)moved=true;
+  // On touch a vertical swipe belongs to the page (touch-action:pan-y), so a touch drag turns the
+  // cloud sideways only; a mouse drag also tilts it, as in Cortex View.
+  if(drag){const dx=e.clientX-drag.x,dy=drag.type==='mouse'||drag.type==='pen'?e.clientY-drag.y:0;if(Math.abs(dx)+Math.abs(dy)>4)moved=true;
     if(moved){yaw=drag.yaw+dx*.006;pitch=Math.max(-1.2,Math.min(1.2,drag.pitch+dy*.006));hideTip();if(!run)frame();}return;}
   if(e.pointerType==='mouse'){const i=pick(...pos(e));setHover(i);if(i>=0)showTip(i,e);else hideTip();}});
 function up(e){ptrs.delete(e.pointerId);if(pinch){if(!ptrs.size)pinch=null;drag=null;return;}
-  const d=drag;drag=null;if(!d||moved)return;const i=d.i;
+  const d=drag;drag=null;if(!d||moved||e.type==='pointercancel'){start();return;}const i=d.i;
   if(i>=0&&d.type==='mouse'){hideTip();if(NODES[i].real)openNote(NODES[i].id);}
   else if(i>=0){if(sel===i&&NODES[i].real){sel=-1;setFocus();hideTip();openNote(NODES[i].id);}else{sel=i;setFocus();frame();showTip(i,e);}}
   else{sel=-1;setFocus();hideTip();frame();}
@@ -664,7 +718,7 @@ function hud(){const iso=NODES.filter(x=>x.real&&x.deg===0&&!(opt.imp!=='off'&&x
   const b=(k,t)=>'<button type="button" data-o="'+k+'" aria-pressed="'+opt[k]+'">'+t+'</button>';
   const seg=v=>'<button type="button" data-imp="'+v+'" aria-pressed="'+(opt.imp===v)+'">'+v[0].toUpperCase()+v.slice(1)+'</button>';
   ce('hud').innerHTML='<span class="grp" role="group" aria-label="Implicit links"><span class="gl">Implicit links</span>'+seg('off')+seg('quiet')+seg('all')+'</span>'
-    +'<span class="grp">'+b('hide','Hide isolated · '+fmt(iso))+b('strip','Timeline strip')+'</span>'
+    +'<span class="grp">'+b('hide','Hide isolated · '+fmt(iso))+(NARCH?b('arch','Hide archived · '+fmt(NARCH)):'')+b('strip','Timeline strip')+'</span>'
     +'<span><b>'+fmt(shown)+'</b> notes shown</span>'
     +'<span class="grp zm"><button type="button" id="zo" aria-label="Zoom out">−</button><button type="button" id="zr" aria-label="Reset zoom">'+Math.round(zoom*100)+'%</button><button type="button" id="zi" aria-label="Zoom in">+</button></span>';
   ce('hud').querySelectorAll('[data-o]').forEach(x=>x.onclick=()=>{opt[x.dataset.o]=!opt[x.dataset.o];refilter();});
@@ -688,7 +742,11 @@ addEventListener('resize',()=>{if(ce('v-map').classList.contains('on'))resize();
 buildList('');buildRepos();buildGaps();vitals();rightCol();caption();
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)start();});
 retheme();refilter();start();
-window.NAV={shown:()=>VIS.reduce((a,v)=>a+v,0),labels:()=>LABELS,opt,DRAW,refilter,frame,point:id=>{const x=NM.get(id);return x?[PX[x.i],PY[x.i]]:null;}};
+window.NAV={shown:()=>VIS.reduce((a,v)=>a+v,0),labels:()=>LABELS,opt,DRAW,refilter,frame,labelCount,lanes:()=>LANES.map(l=>l.f+':'+l.n),
+  // how much of the space above the strip the visible cloud reaches, as a share of the half-extent
+  fill:()=>{let m=0;for(let i=0;i<n;i++)if(VIS[i]&&!PIN[i])m=Math.max(m,Math.abs(PX[i]-cx)/(W/2),Math.abs(PY[i]-cy)/(stripTop/2));return m;},
+  ring:id=>{const x=NM.get(id);return x?sizeOf(x.i)*.5+7:0;},turning:()=>turning(),
+  cloud:()=>{let c=0;for(let i=0;i<n;i++)if(VIS[i]&&!PIN[i])c++;return c;},point:id=>{const x=NM.get(id);return x?[PX[x.i],PY[x.i]]:null;}};
 </script></body></html>
 HTMLB
 rm -rf "$TMP"

@@ -22,8 +22,9 @@ this project now versions independently of any package manager (see `VERSION`).
   `ship.watch.no-project-hook-on-shell`: a `/ship` or `/steward` watch does not start where a project
   hook could approve shell commands. `review.approvals.stops-automatic-reviews`: a Claude Approvals
   policy file stops automatic Code Reviews unless a rule names `claude/code_review`. A test now
-  checks that no ritual or `/suggest-skills` candidate takes a reserved name, and that every
-  `PreToolUse` hook the templates stamp matches `Edit|Write` and never a shell tool.
+  checks that no ritual or `/suggest-skills` candidate takes a reserved name, and that no
+  `PreToolUse` hook the templates stamp reaches a shell tool, the page's example of a hook that
+  blocks a watch. The page does not say an `Edit|Write` hook is clear; that is Cortex's reading.
 
 ### Fixed
 

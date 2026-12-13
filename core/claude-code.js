@@ -472,9 +472,10 @@ export const RULES = Object.freeze([
       "Automatic reviews normally stop on a pull request whose changed files are each under a directory with a policy file, unless a rule for those files names the `claude/code_review` classifier.",
   },
   // /setup-repo stamps PreToolUse hooks into a committed .claude/settings.json and a Tester's
-  // frontmatter. A /ship or /steward watch refuses to start where a project hook could approve shell
-  // commands, so every stamped hook matches `Edit|Write` and never Bash. core/test/claude-code.test.js
-  // pins that against the templates.
+  // frontmatter. A /ship or /steward watch refuses to start where a project hook could approve
+  // commands; the page's example is a PreToolUse or PermissionRequest hook on shell commands. The
+  // page does not say an `Edit|Write` hook is clear — that is Cortex's reading — so the safe side is
+  // kept by code: core/test/claude-code.test.js fails if a stamped matcher reaches Bash or PowerShell.
   {
     id: "ship.watch.no-project-hook-on-shell",
     value: "PreToolUse",

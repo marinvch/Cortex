@@ -336,6 +336,21 @@ export const RULES = Object.freeze([
     source: HOOKS,
     evidence: "| `PostToolUse`         | No         | Shows stderr to Claude; the tool already ran |",
   },
+  // `onFailure: "block"` makes a failing hook block — but not on these events, where exit 2 is
+  // the only refusal. claude-setup's blocking-hook-exit-1 row reads the list.
+  {
+    id: "hook.on-failure.no-effect",
+    value: ["Stop", "SubagentStop", "TaskCompleted", "TeammateIdle"],
+    source: HOOKS,
+    evidence:
+      "**`Stop`, `SubagentStop`, `TaskCompleted`, and `TeammateIdle` hooks**: exit code 2 on these events sends Claude back to keep working, and Claude can't repair a hook that won't run",
+  },
+  {
+    id: "hook.async.cannot-block",
+    value: ["async", "asyncRewake"],
+    source: HOOKS,
+    evidence: "hook that isn't [async](#run-hooks-in-the-background), because an async hook can't block.",
+  },
   {
     id: "hook.script.executable",
     value: true,
@@ -694,6 +709,22 @@ export const RULES = Object.freeze([
     source: BEST,
     evidence:
       "If Claude keeps ignoring a line that *is* in `CLAUDE.md`, adding IMPORTANT probably won't fix it. Either the file has grown long enough that the line gets lost, or the line is a rule that can't have exceptions, in which case it belongs in a hook.",
+  },
+  // Claude Code's own audit of instruction files. Cortex points at it rather than re-implementing
+  // it: /trim-agent-docs and the /setup-repo report name it, and keep only the mechanical checks
+  // (line budget, prune test, dead references) that run without a session.
+  {
+    id: "claude-md.prompt-audit",
+    value: "/doctor prompt-audit",
+    source: MEMORY,
+    evidence:
+      "To have Claude check your instruction files for outdated or conflicting content, run `/doctor prompt-audit` in a session.",
+  },
+  {
+    id: "claude-md.prompt-audit.min-version",
+    value: "2.1.283",
+    source: MEMORY,
+    evidence: "`/doctor prompt-audit` requires Claude Code v2.1.283 or later.",
   },
 
   // --- AGENTS.md: when Claude Code reads it without a CLAUDE.md, and what the shim costs -----------

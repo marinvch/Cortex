@@ -493,6 +493,70 @@ test("a PostToolUse hook that exits 2", () => {
   );
 });
 
+test("a hook on a blocking event that refuses with exit 1 (#731)", () => {
+  const cmd = 'bash "${CLAUDE_PROJECT_DIR}/.claude/hooks/gate.sh"';
+  const script = (code) => `#!/usr/bin/env bash\nnpm test >/dev/null || {\n  echo "tests fail" >&2\n  exit ${code}\n}\n`;
+  const f = assertFinding(
+    check({ ".claude/settings.json": settings("Stop", cmd), ".claude/hooks/gate.sh": script(1) }),
+    "blocking-hook-exit-1",
+  );
+  assert.equal(f.evidence.length, 1);
+  assert.match(f.evidence[0], /Stop: .*\.claude\/hooks\/gate\.sh:4 exits 1; use exit 2 \(onFailure has no effect on Stop\)$/);
+  assert.match(f.detail, /`hook\.exit\.one-does-not-block`/);
+  assert.match(f.detail, /`hook\.on-failure\.no-effect`/);
+  // Every checked event is covered, and the remedy names what works on that event.
+  for (const event of ["PreToolUse", "SubagentStop", "TaskCompleted", "UserPromptSubmit"]) {
+    const ev = assertFinding(check({ ".claude/settings.json": settings(event, cmd), ".claude/hooks/gate.sh": script(1) }), "blocking-hook-exit-1").evidence[0];
+    if (["PreToolUse", "UserPromptSubmit"].includes(event)) assert.match(ev, /use exit 2, or set onFailure: "block"$/, event);
+    else assert.match(ev, new RegExp(`use exit 2 \\(onFailure has no effect on ${event}\\)$`), event);
+  }
+  // exit 2 blocks as intended; PostToolUse cannot block either way; a comment is not an exit.
+  assert.deepEqual(check({ ".claude/settings.json": settings("Stop", cmd), ".claude/hooks/gate.sh": script(2) }), []);
+  assert.deepEqual(check({ ".claude/settings.json": settings("PostToolUse", cmd), ".claude/hooks/gate.sh": script(1) }), []);
+  assert.deepEqual(
+    check({ ".claude/settings.json": settings("Stop", cmd), ".claude/hooks/gate.sh": "# do not exit 1 here\nexit 0\n" }),
+    [],
+  );
+  // onFailure: "block" makes exit 1 block on PreToolUse and UserPromptSubmit, so those are not
+  // reported; on Stop, SubagentStop and TaskCompleted the field has no effect, so they still are.
+  const withHook = (event, extra) => JSON.stringify({ hooks: { [event]: [{ hooks: [{ type: "command", command: cmd, ...extra }] }] } });
+  for (const event of ["PreToolUse", "UserPromptSubmit"]) {
+    assert.deepEqual(check({ ".claude/settings.json": withHook(event, { onFailure: "block" }), ".claude/hooks/gate.sh": script(1) }), [], event);
+  }
+  for (const event of ["Stop", "SubagentStop", "TaskCompleted"]) {
+    assertFinding(check({ ".claude/settings.json": withHook(event, { onFailure: "block" }), ".claude/hooks/gate.sh": script(1) }), "blocking-hook-exit-1");
+  }
+  // A background hook cannot block at all.
+  for (const extra of [{ async: true }, { asyncRewake: true }]) {
+    assert.deepEqual(check({ ".claude/settings.json": withHook("PreToolUse", extra), ".claude/hooks/gate.sh": script(1) }), [], JSON.stringify(extra));
+  }
+});
+
+test("an exit 1 that is not a refusal is not reported", () => {
+  const cmd = 'bash "${CLAUDE_PROJECT_DIR}/.claude/hooks/gate.sh"';
+  const quiet = (body) => assert.deepEqual(check({ ".claude/settings.json": settings("PreToolUse", cmd), ".claude/hooks/gate.sh": body }), [], body);
+  quiet('usage() { echo "usage: gate" >&2; exit 1; }\n[ -n "$1" ] || usage\nexit 0\n');
+  quiet("usage() {\n  echo usage >&2\n  exit 1\n}\nexit 0\n");
+  quiet("command -v jq >/dev/null || exit 1\nexit 0\n");
+  quiet('echo "never exit 1 here"\nexit 0\n');
+  quiet("echo 'or exit 1'\nexit 0\n");
+  quiet("true # then exit 1\nexit 0\n");
+  quiet("cat <<EOF\nthis help says exit 1\nEOF\nexit 0\n");
+  // A script that also refuses with a real exit 2 knows which code blocks.
+  quiet('[ -f x ] || exit 1\ngrep -q bad && { echo "refused" >&2; exit 2; }\nexit 0\n');
+  // …but an exit 2 that is only in a string or comment does not count.
+  assertFinding(
+    check({ ".claude/settings.json": settings("PreToolUse", cmd), ".claude/hooks/gate.sh": 'echo "exit 2"\n# exit 2\ngrep -q bad && exit 1\n' }),
+    "blocking-hook-exit-1",
+  );
+  // A usage() function does not hide a refusal after it.
+  const after = assertFinding(
+    check({ ".claude/settings.json": settings("PreToolUse", cmd), ".claude/hooks/gate.sh": "usage() {\n  exit 1\n}\ngrep -q bad && exit 1\n" }),
+    "blocking-hook-exit-1",
+  );
+  assert.match(after.evidence[0], /gate\.sh:4 exits 1/);
+});
+
 // --- permission rules and settings a project file cannot set -------------------------------------
 
 const perms = (permissions) => JSON.stringify({ permissions });

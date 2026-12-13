@@ -9,6 +9,9 @@
 // user or managed settings and ignored in a project's, so no change to the repo fixes it. It is
 // reported as one sentence in the findings report and in cortex-next, and both read it from here so
 // they cannot say different things. The rules and their sentences are in core/claude-code.js.
+//
+// The second sentence here is the pointer to Claude Code's `/doctor prompt-audit`, printed in the
+// same glance list whenever the repo has instruction files for it to read.
 
 import { posix } from "node:path";
 import { rule, limit } from "../../core/claude-code.js";
@@ -41,5 +44,24 @@ export function leavesNote(fact) {
     `${fact.counting[0]} at the root keeps Claude Code from reading ${n === 1 ? "it" : "them"} on its own. ` +
     `A developer can set Project instructions to \`${limit("agents-md.setting-loads-both")}\` in /config to load both; ` +
     `a repo's own settings cannot. Rule \`${r.id}\` (${r.source}).`
+  );
+}
+
+/**
+ * When the repo holds instruction files Claude Code's own `/doctor prompt-audit` reads — a CLAUDE.md,
+ * CLAUDE.local.md or AGENTS.md anywhere, or anything under `.claude/` — the one sentence pointing at
+ * it, else null. Cortex keeps the mechanical checks (line budget, prune test, dead references); the
+ * audit for instructions written for older models and files that contradict each other is Claude
+ * Code's (#733). Information, never a finding: it carries no offer and moves no ranking.
+ */
+export function promptAuditNote(paths) {
+  const named = ["CLAUDE.md", "CLAUDE.local.md", "AGENTS.md"];
+  const any = [...paths].some((p) => named.includes(posix.basename(p)) || p.startsWith(".claude/"));
+  if (!any) return null;
+  const r = rule("claude-md.prompt-audit");
+  return (
+    `To check these instruction files for outdated or conflicting content, run \`${r.value}\` in a Claude Code session ` +
+    `(v${limit("claude-md.prompt-audit.min-version")} or later); it proposes edits and changes nothing until asked. ` +
+    `Rule \`${r.id}\` (${r.source}).`
   );
 }

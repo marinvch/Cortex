@@ -1908,13 +1908,17 @@ test("other agents: the sequence holds the loop step open while the row is missi
   rmSync(root, { recursive: true, force: true });
 });
 
-test("other agents: /setup-repo and the README both say the row exists", () => {
+test("other agents: /setup-repo, the README and the team page all say the row exists", () => {
   const skill = fsRead(new URL("../../skills/setup-repo/SKILL.md", import.meta.url), "utf8");
   assert.match(skill, /`other-agents`/);
   assert.match(skill, /cortex-setup\.mjs/, "and that the writing is that script's, not the skill's");
   assert.match(skill, /CORTEX_HOME/);
+  // The Copilot/Gemini/Codex section moved from README.md to docs/reference/team.md when the README
+  // became a front door; the README's mixed-agent entry names the row and links there.
   const readme = fsRead(new URL("../../README.md", import.meta.url), "utf8").replace(/\r\n/g, "\n");
-  const section = readme.split("### Using Cortex with Copilot, Gemini CLI or Codex\n")[1]?.split(/\n##+ /)[0] ?? "";
+  assert.match(readme, /`other-agents`/, "the README's mixed-agent entry names the row");
+  const team = fsRead(new URL("../../docs/reference/team.md", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  const section = team.split("## Using Cortex with Copilot, Gemini CLI or Codex\n")[1]?.split(/\n##+ /)[0] ?? "";
   assert.match(section, /\/setup-repo/);
   assert.match(section, /`other-agents`/);
 });

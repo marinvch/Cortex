@@ -52,6 +52,13 @@ not rituals, and keep their names.
 | `/plugin-sync` | `/update-plugin` | Make the Cortex this session runs match the one you edited |
 | `/site-sync` | `/sync-website` | Bring Cortex's public site in line after a release |
 
+## `/ship` is now Claude Code's, not Cortex's
+
+Cortex's `/ship` became `/merge-work`. Claude Code now has its own built-in `/ship`, so typing
+`/ship` on current Claude Code runs that one. It opens and tends one pull request for the current
+branch and leaves the merge to you. `/merge-work` judges and orders several pull requests, merges them and cleans up the
+branches. The [README](../README.md#merge-work-is-not-claude-codes-ship) compares the two.
+
 ## The three merges
 
 - **`/cortex-install` is the report-only path of `/setup-repo`.** Ask for a report only ("just index

@@ -24,7 +24,9 @@ GENERATED="$(cortex_timestamp)" || exit 1
 fmval(){ awk -v k="$2" 'BEGIN{f=0} /^---[[:space:]]*$/{f++; next} f==1 && $0 ~ "^"k":"{sub("^"k":[[:space:]]*",""); gsub(/^"|"$/,""); print; exit}' "$1"; }
 label_of(){ local t; t="$(fmval "$1" title)"; [ -z "$t" ] && t="$(fmval "$1" name)"; [ -z "$t" ] && t="$(basename "$1" .md)"; printf '%s' "$t"; }
 layer_of(){ case "$1" in context) echo Context;; notes) echo Knowledge;; projects) echo Projects;; areas) echo Areas;; references) echo References;; decisions) echo Decisions;; daily) echo Daily;; resources) echo Resources;; inbox) echo Inbox;; .) echo Map;; *) echo "$1";; esac; }
-color_of(){ case "$1" in Context) echo '#eab308';; Knowledge) echo '#3b82f6';; Projects) echo '#f97316';; Areas) echo '#a855f7';; References) echo '#14b8a6';; Decisions) echo '#b45309';; Daily) echo '#06b6d4';; Resources) echo '#10b981';; Inbox) echo '#64748b';; Map) echo '#ec4899';; *) echo '#8b97ab';; esac; }
+# One warm family, as Cortex View's cloud is one amber: projects the strongest amber, dated folders a
+# dimmer gold. The page tints each note's glow with it and darkens it for the light theme.
+color_of(){ case "$1" in Projects) echo '#ff9632';; Map) echo '#ffc24a';; Context) echo '#f2b84b';; Knowledge) echo '#e8a83a';; Areas) echo '#ff7f50';; References) echo '#d9a05b';; Decisions) echo '#e08a3c';; Resources) echo '#cfa25a';; Inbox) echo '#bfa07a';; Daily) echo '#c9a24a';; *) echo '#b8995a';; esac; }
 jbody(){ awk 'BEGIN{f=0} NR==1&&/^---[[:space:]]*$/{f=1;next} f==1&&/^---[[:space:]]*$/{f=0;next} f==1{next} {gsub(/\r/,""); gsub(/\\/,"&&"); gsub(/"/,"\\\\&"); gsub(/\t/,"    "); printf "%s\\n",$0}' "$1"; }
 # The replacements avoid backslash escapes, which awks read differently: "&&" doubles the matched
 # backslash and "\\\\&" puts one backslash before the matched quote, in gawk and mawk alike. The old
@@ -192,20 +194,20 @@ code,.mono{font-family:var(--f-mono);font-size:13.5px}
 button{font:inherit;color:inherit}
 :focus-visible{outline:3px solid var(--focus);outline-offset:2px}
 /* top bar */
-#top{display:flex;align-items:center;gap:18px;padding:0 20px;min-height:60px;flex:0 0 auto;border-bottom:1px solid var(--line);background:var(--bg);position:relative;z-index:20}
+#top{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;padding:8px 20px;min-height:60px;flex:0 0 auto;border-bottom:1px solid var(--line);background:var(--bg);position:relative;z-index:20}
 #brand{display:flex;align-items:baseline;gap:10px;white-space:nowrap}
 #brand b{font:600 22px/1 var(--f-display);letter-spacing:.24em;color:var(--ink)}
 #brand span{font-size:15px;color:var(--ink-2)}
-#tabs{display:flex;gap:2px;flex-wrap:nowrap;min-width:0}
+#tabs{display:flex;gap:2px;flex-wrap:wrap;min-width:0}
 .tab{appearance:none;border:0;background:transparent;padding:8px 12px;border-radius:8px;cursor:pointer;color:var(--ink-2);font-size:14px;font-weight:550;white-space:nowrap;transition:color .12s,background .12s}
 .tab:hover{color:var(--ink);background:var(--surface-2)}
 .tab.on{color:var(--ink);background:var(--surface-2);box-shadow:inset 0 -3px 0 var(--acc)}
-#q{margin-left:auto;width:240px;min-width:140px;padding:8px 12px 8px 34px;border-radius:9px;border:1px solid var(--line);
+#q{margin-left:auto;flex:0 1 240px;width:240px;min-width:120px;padding:8px 12px 8px 34px;border-radius:9px;border:1px solid var(--line);
   background:var(--surface) url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a0784a' stroke-width='2.2' stroke-linecap='round'><circle cx='11' cy='11' r='7'/><path d='M20 20l-3.5-3.5'/></svg>") no-repeat 10px 50%/15px;
   color:var(--ink);font-size:14px;transition:border-color .12s,box-shadow .12s}
 #q:focus{border-color:var(--acc);box-shadow:0 0 0 3px var(--acc-soft)}
 #q::placeholder{color:var(--ink-3)}
-#theme{appearance:none;border:1px solid var(--line);background:var(--surface);border-radius:9px;padding:7px 12px;font-size:14px;cursor:pointer;white-space:nowrap}
+#theme{flex:0 0 auto;appearance:none;border:1px solid var(--line);background:var(--surface);border-radius:9px;padding:7px 12px;font-size:14px;cursor:pointer;white-space:nowrap}
 #theme:hover{border-color:var(--acc)}
 /* layout */
 #main{flex:1 1 auto;min-height:0}
@@ -213,15 +215,15 @@ button{font:inherit;color:inherit}
 .view.on{display:flex}
 .pane{flex:1;overflow-y:auto;padding:30px 34px 60px;scrollbar-width:thin}
 /* the map: vitals | graph | legend and timeline — Cortex View's overview grid */
-#v-map.on{display:grid;grid-template-columns:minmax(270px,320px) minmax(0,1fr) minmax(280px,340px);grid-template-rows:minmax(0,1fr)}
-.col{overflow-y:auto;padding:22px 24px 40px;scrollbar-width:thin;scrollbar-color:var(--line) transparent;min-height:0}
+#v-map.on{display:grid;grid-template-columns:minmax(0,clamp(240px,19vw,320px)) minmax(0,1fr) minmax(0,clamp(260px,21vw,360px));grid-template-rows:minmax(0,1fr)}
+.col{min-width:0;overflow-x:hidden;overflow-wrap:break-word;overflow-y:auto;padding:22px 24px 40px;scrollbar-width:thin;scrollbar-color:var(--line) transparent;min-height:0}
 #ovl{border-right:1px solid var(--line-2)}#ovr{border-left:1px solid var(--line-2)}
 .sh{display:flex;align-items:center;gap:10px;margin:0 0 14px;font:600 14px/1.2 var(--f-display);letter-spacing:.16em;text-transform:uppercase;color:var(--label)}
 .sh small{font:500 13px var(--f-ui);letter-spacing:.02em;text-transform:none;color:var(--ink-2)}
 .sh::after{content:"";flex:1;height:1px;background:var(--line)}
 .sh.gap{margin-top:30px}
 .vt{padding:0 0 15px;margin:0 0 15px;border-bottom:1px solid var(--line-2)}
-.vk{display:flex;align-items:baseline;gap:8px;font-size:13px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-2);font-weight:600}
+.vk{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;font-size:13px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-2);font-weight:600}
 .vk .aside{margin-left:auto;letter-spacing:.02em;text-transform:none;font-weight:500;text-align:right}
 .vv{font:600 40px/1.1 var(--f-display);letter-spacing:.01em;color:var(--ink);font-variant-numeric:tabular-nums;margin-top:4px}
 .vv small{font-size:18px;color:var(--ink-2);margin-left:8px;letter-spacing:.04em}
@@ -235,18 +237,21 @@ button{font:inherit;color:inherit}
 #hud .grp{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px}
 #hud .zm{margin-left:auto}
 #hud button{appearance:none;border:1px solid var(--line);background:var(--surface);border-radius:7px;padding:4px 11px;font-size:13.5px;cursor:pointer;color:var(--ink);min-width:36px;font-variant-numeric:tabular-nums}
-#hud button:hover{border-color:var(--acc)}
+#hud button:hover:not(:disabled){border-color:var(--acc)}
+#hud button:disabled{opacity:.45;cursor:default}
+#hud .gl{color:var(--ink-2);margin-right:2px}
 #hud button[aria-pressed=true]{border-color:var(--acc);box-shadow:inset 0 -2px 0 var(--acc);font-weight:600}
 #cvwrap{position:relative;flex:1 1 auto;min-height:0;overflow:hidden}
-#cv{position:absolute;inset:0;display:block;width:100%;height:100%;cursor:grab;touch-action:none}
+#cv{position:absolute;inset:0;display:block;width:100%;height:100%;cursor:grab;touch-action:pan-y}
 #cv:active{cursor:grabbing}
 #cap{position:absolute;left:18px;top:14px;right:18px;max-width:560px;font-size:14px;line-height:1.5;color:var(--ink-2);pointer-events:none;text-shadow:0 0 8px var(--bg),0 0 3px var(--bg),0 0 1px var(--bg)}
 #cap b{color:var(--ink)}
 /* legend */
 .lg{display:flex;align-items:center;gap:10px;padding:4px 6px;margin:0 -6px;border-radius:6px;color:var(--ink);font-size:14px}
 .lg svg{flex:0 0 34px}
-.lg .ct{margin-left:auto;color:var(--ink-2);font-variant-numeric:tabular-nums;font-size:13px}
-button.lg{appearance:none;border:0;background:transparent;width:calc(100% + 12px);text-align:left;cursor:pointer}
+.lg .nm{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
+.lg .ct{flex:0 0 auto;margin-left:auto;color:var(--ink-2);font-variant-numeric:tabular-nums;font-size:13px}
+button.lg{appearance:none;border:0;background:transparent;width:calc(100% + 12px);max-width:calc(100% + 12px);text-align:left;cursor:pointer}
 button.lg:hover{background:var(--surface-2)}
 button.lg[aria-pressed=false]{text-decoration:line-through;color:var(--ink-2)}
 button.lg[aria-pressed=false] .sw{background:transparent!important;outline:2px solid var(--ink-2);outline-offset:-2px}
@@ -254,10 +259,10 @@ button.lg[aria-pressed=false] .sw{background:transparent!important;outline:2px s
 .lgh{font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--label);font-weight:600;margin:16px 0 6px}
 .lgh small{font-size:13px;text-transform:none;letter-spacing:0;font-weight:500;color:var(--ink-2);margin-left:4px}
 .tl{list-style:none;margin:0;padding:0}
-.tl li{display:grid;grid-template-columns:100px minmax(0,1fr);gap:12px;padding:8px 6px;margin:0 -6px;border-bottom:1px solid var(--line-2);font-size:14px;line-height:1.45;cursor:pointer;border-radius:6px}
+.tl li{display:grid;grid-template-columns:minmax(0,100px) minmax(0,1fr);gap:12px;padding:8px 6px;margin:0 -6px;border-bottom:1px solid var(--line-2);font-size:14px;line-height:1.45;cursor:pointer;border-radius:6px}
 .tl li:hover{background:var(--surface-2)}
 .tl .when{font:500 13px/1.45 var(--f-mono);color:var(--label);font-variant-numeric:tabular-nums}
-.tl .tag{display:block;font:500 13px/1.45 var(--f-mono);color:var(--ink-2)}
+.tl .tag{display:block;overflow-wrap:anywhere;font:500 13px/1.45 var(--f-mono);color:var(--ink-2)}
 .tl .tt{color:var(--ink);overflow-wrap:anywhere}
 .hint2{font-size:14px;color:var(--ink-2);margin:12px 0 0;line-height:1.5}
 #tip{position:fixed;pointer-events:none;background:var(--raised);border:1px solid var(--line);border-radius:11px;box-shadow:var(--shadow);padding:10px 12px;font-size:13.5px;max-width:min(340px,calc(100vw - 24px));display:none;z-index:40}
@@ -316,11 +321,11 @@ code{background:var(--surface-2);border:1px solid var(--line-2);border-radius:6p
 #toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:var(--raised);border:1px solid var(--line);border-radius:12px;padding:12px 18px;font-size:14px;display:none;z-index:30;max-width:min(600px,calc(100vw - 24px));box-shadow:var(--shadow)}
 #toast code{display:inline-block;margin:6px 0}
 /* narrow windows: the columns stack and the page scrolls, as in Cortex View */
-@media (max-width:1100px){
+@media (max-width:1180px){
   #v-map.on{display:block;overflow-y:auto}
   #mapc{height:560px;border-bottom:1px solid var(--line-2)}
   .col{overflow:visible;min-height:auto}#ovl{border-right:0;border-bottom:1px solid var(--line-2)}#ovr{border-left:0}
-  #top{gap:10px;padding:0 12px}#q{width:160px}
+  #top{gap:8px 10px;padding:8px 12px}
 }
 @media (max-width:720px){
   #top{flex-wrap:wrap;gap:8px 10px;padding:8px 12px}
@@ -328,7 +333,9 @@ code{background:var(--surface-2);border:1px solid var(--line-2);border-radius:6p
   #theme{order:2;margin-left:auto}
   #q{order:3;flex:1 1 100%;width:auto;min-width:0;margin-left:0}
   #tabs{order:4;flex:1 1 100%;flex-wrap:wrap}
-  #mapc{height:500px}
+  #mapc{height:580px}
+  /* The caption would take half a phone's canvas; the legend below says the same. */
+  #cap{display:none}
   #hud{padding:8px 12px;gap:6px 8px}
   #hud .zm{margin-left:0}
   .col{padding:18px 14px 24px}
@@ -373,7 +380,7 @@ function copyRemove(file,label){const cmd='bash tools/cortex-rm.sh "'+file+'"';c
 // ---- tabs ----
 document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>showTab(t.dataset.v));
 function showTab(v){document.querySelectorAll('.tab').forEach(t=>{const on=t.dataset.v===v;t.classList.toggle('on',on);t.setAttribute('aria-selected',on);});
-  document.querySelectorAll('.view').forEach(x=>x.classList.remove('on'));ce('v-'+v).classList.add('on');hideTip();if(v==='map'){resize();kick(.05);}}
+  document.querySelectorAll('.view').forEach(x=>x.classList.remove('on'));ce('v-'+v).classList.add('on');hideTip();if(v==='map'){resize();start();}else run=false;}
 
 // ---- markdown → html (compact) ----
 function md(t){let h=esc(t);
@@ -457,14 +464,14 @@ function vitals(){const real=D.nodes.filter(n=>n.real),linked=real.filter(n=>n.d
   ce('ovl').innerHTML=h+'</div>';}
 const line=(dash,cap)=>'<svg width="34" height="12" aria-hidden="true"><line x1="3" y1="6" x2="31" y2="6" stroke="currentColor" stroke-width="2.6" stroke-linecap="'+cap+'"'+(dash?' stroke-dasharray="'+dash+'"':'')+'/></svg>';
 function rightCol(){let h='<h2 class="sh">Legend</h2>';
-  const row=(col,svg,t,n)=>'<div class="lg"><span style="color:'+col+';display:flex">'+svg+'</span><span>'+t+'</span><span class="ct">'+fmt(n)+'</span></div>';
+  const row=(col,svg,t,n)=>'<div class="lg"><span style="color:'+col+';display:flex">'+svg+'</span><span class="nm">'+t+'</span><span class="ct">'+fmt(n)+'</span></div>';
   h+=row('var(--ink-2)',line('','butt'),'[[wikilink]]',S.links);
-  h+=row('var(--acc)',line('7 5','butt'),'date chain — the next note in its folder',S.chain);
-  h+=row('var(--acc)',line('.5 6','round'),'mention — names a project or area',S.mention);
+  h+=row('var(--acc)',line('7 5','butt'),'date chain — the next note in its folder, faint',S.chain);
+  h+=row('var(--acc)',line('.5 6','round'),'mention — names a project or area · shown on hover',S.mention);
   h+=row('var(--bad)',line('','butt'),'dead link, to a missing note',S.dead);
   h+='<div class="lgh">Folders<small>click to hide</small></div>';
   const cnt={};D.nodes.forEach(n=>cnt[n.layer]=(cnt[n.layer]||0)+1);
-  h+=LAYERS.map(l=>{const c=(D.nodes.find(n=>n.layer===l)||{}).color;return '<button type="button" class="lg" aria-pressed="true" data-layer="'+esc(l)+'"><span class="sw" style="background:'+c+'"></span><span>'+esc(l)+'</span><span class="ct">'+cnt[l]+'</span></button>';}).join('');
+  h+=LAYERS.map(l=>{const c=(D.nodes.find(n=>n.layer===l)||{}).color;return '<button type="button" class="lg" aria-pressed="true" data-layer="'+esc(l)+'"><span class="sw" style="background:'+c+'"></span><span class="nm">'+esc(l)+'</span><span class="ct">'+cnt[l]+'</span></button>';}).join('');
   const dated=D.nodes.filter(n=>n.real&&n.date).sort((a,b)=>b.date.localeCompare(a.date)||a.file.localeCompare(b.file)).slice(0,10);
   h+='<h2 class="sh gap">Recent <small>dated notes</small></h2>';
   h+=dated.length?'<ol class="tl">'+dated.map(n=>'<li data-id="'+esc(n.id)+'"><span class="when">'+esc(n.date)+'</span><span><span class="tag">'+esc(n.folder)+'</span><span class="tt">'+esc(n.label)+'</span></span></li>').join('')+'</ol>':'<p class="hint2">No dated notes. A note whose file name starts YYYY-MM-DD lands here and on the timeline strip.</p>';
@@ -476,160 +483,251 @@ function rightCol(){let h='<h2 class="sh">Legend</h2>';
   r.querySelectorAll('button[data-layer]').forEach(b=>b.onclick=()=>{const l=b.dataset.layer,off=!hiddenLayers.has(l);
     if(off)hiddenLayers.add(l);else hiddenLayers.delete(l);b.setAttribute('aria-pressed',!off);refilter();});}
 
-// ---- the graph ----
-// Dated notes sit on a timeline strip under the graph, one lane per folder, placed by date and
-// pinned; everything else is laid out by a small force simulation above it. Positions are seeded
-// from a hash of the note ids, never Math.random, so the same vault opens as the same map.
+// ---- the graph: Cortex View's cloud ----
+// Drawn the way Cortex View draws its import graph (index/lib/view-html.mjs, the Overview's cloud),
+// and as literally: the same seeded placement on a sphere, one lobe per folder, hubs sinking to the
+// core; the same projection and drag-to-turn; the same point sizing and depth-faded alpha; the same
+// radial-gradient glow sprite with additive blending on the dark theme; thin faint gold lines.
+// index/test/navigator-cloud.test.mjs holds the copied lines equal to Cortex View's. What the vault
+// adds: dated notes sit on a timeline strip under the cloud, one lane per folder, placed by date;
+// each folder tints its glow within one warm family; implicit links are drawn faint.
 const cv=ce('cv'),ctx=cv.getContext('2d'),tip=ce('tip');
-const opt={imp:true,hide:false,strip:true},hiddenLayers=new Set();
-let seed=2166136261>>>0;for(const s of D.nodes.map(n=>n.id).sort()){for(let i=0;i<s.length;i++){seed^=s.charCodeAt(i);seed=Math.imul(seed,16777619)>>>0;}}
-const rnd=()=>{seed=(seed+0x6D2B79F5)>>>0;let t=seed;t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return((t^(t>>>14))>>>0)/4294967296;};
-const N=D.nodes.map(n=>({...n,x:0,y:0,vx:0,vy:0,pin:false,on:true,seeded:false,
-  rad:n.real===false?4:3.5+Math.min(8,Math.sqrt(n.deg)*2.2),w:n.deg+.5*(n.ideg||0),t:n.date?Date.parse(n.date+'T00:00:00Z'):NaN}));
-const NM=new Map(N.map(n=>[n.id,n]));
+// Implicit links have three states: off, quiet (the default) and all. Quiet draws mentions at a level
+// that barely reads and brings up the mentions of the note pointed at; chains stay faint dashes.
+const opt={imp:'quiet',hide:false,strip:true,arch:false},hiddenLayers=new Set();
+const DRAW={chainAlpha:.22,chainWidth:1,mentionQuiet:.035,mentionQuietWidth:.5,mentionAll:.28,mentionAllWidth:1,focusAlpha:.9,datedScale:1,datedAlpha:.75};
+const NODES=D.nodes.map((x,i)=>({...x,i,area:x.layer,on:true,t:x.date?Date.parse(x.date+'T00:00:00Z'):NaN})),n=NODES.length;
+const NM=new Map(NODES.map(x=>[x.id,x]));
 const E=D.edges.map(e=>({s:NM.get(e.source),t:NM.get(e.target),k:e.kind||'link'})).filter(e=>e.s&&e.t);
-const ADJ=new Map(N.map(n=>[n,[]]));for(const e of E){ADJ.get(e.s).push(e);ADJ.get(e.t).push(e);}
-const LANES=(()=>{const c={};N.forEach(n=>{if(n.date&&n.real&&!isNaN(n.t))c[n.folder]=(c[n.folder]||0)+1;});return Object.keys(c).sort((a,b)=>c[b]-c[a]||a.localeCompare(b)).map(f=>({f,n:c[f]}));})();
-const TS=N.filter(n=>n.date&&!isNaN(n.t)).map(n=>n.t),T0=TS.length?Math.min(...TS):0,T1=TS.length?Math.max(...TS):1;
-const LANE=30,STRIPX0=120,MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-let W=0,H=0,dpr=1,tx=0,ty=0,scale=1,alpha=1,hover=null,sel=null,query='',running=false,AN=[],AE=[],stripTop=0,LABELS=[];
-let T={},sprite=null;
-function retheme(){T={glow:css('--glow'),hot:css('--glow-hot'),edge:css('--edge'),bg:css('--bg'),ink:css('--ink'),ink2:css('--ink-2'),
-  label:css('--label'),bad:css('--bad'),band:css('--band'),blend:css('--blend'),ui:css('--f-ui')};sprite=makeSprite();paintToggle();draw();}
-function makeSprite(){const c=document.createElement('canvas');c.width=64;c.height=64;const g=c.getContext('2d');if(!g)return c;
-  const gr=g.createRadialGradient(32,32,0,32,32,32);gr.addColorStop(0,'rgba('+T.hot+',.85)');gr.addColorStop(.2,'rgba('+T.glow+',.55)');
-  gr.addColorStop(.55,'rgba('+T.glow+',.14)');gr.addColorStop(1,'rgba('+T.glow+',0)');g.fillStyle=gr;g.fillRect(0,0,64,64);return c;}
-const vis=n=>!hiddenLayers.has(n.layer)&&(!opt.hide||n.deg>0||(opt.imp&&n.ideg>0));
-const visE=e=>(e.k==='link'||opt.imp)&&e.s.on&&e.t.on;
+const ADJ=NODES.map(()=>[]),ALL=NODES.map(()=>[]);
+for(const e of E){ALL[e.s.i].push(e);ALL[e.t.i].push(e);if(e.k!=='mention'){ADJ[e.s.i].push(e.t.i);ADJ[e.t.i].push(e.s.i);}}
+// Cortex View weighs a file by how many files import it; a note is weighed by its real links, plus a
+// quarter for each implicit one, so a project named in fifty dailies grows without swallowing the map.
+const IND=new Float32Array(n);for(let i=0;i<n;i++)IND[i]=NODES[i].deg+.25*(NODES[i].ideg||0);
+let maxI=1;for(let i=0;i<n;i++)if(IND[i]>maxI)maxI=IND[i];
+const HS=new Float32Array(n);for(let i=0;i<n;i++)HS[i]=Math.sqrt(IND[i]/maxI);
+let seed=2166136261>>>0;
+for(const s of NODES.map(x=>x.id).sort()){for(let i=0;i<s.length;i++){seed^=s.charCodeAt(i);seed=Math.imul(seed,16777619)>>>0;}}
+const rnd=()=>{seed=(seed+0x6D2B79F5)>>>0;let t=seed;t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return((t^(t>>>14))>>>0)/4294967296;};
+const AREAS=[...new Set(NODES.map(x=>x.area))].sort(),AD=new Map();
+AREAS.forEach((a,i)=>{const y=1-2*(i+.5)/AREAS.length,r=Math.sqrt(1-y*y),t=i*2.399963;AD.set(a,[Math.cos(t)*r,y,Math.sin(t)*r]);});
+const X=new Float32Array(n),Y=new Float32Array(n),Z=new Float32Array(n);
+for(let i=0;i<n;i++){const d=AD.get(NODES[i].area),u=rnd()*2-1,th=rnd()*6.2832,s=Math.sqrt(1-u*u);
+  let dx=d[0]*.8+Math.cos(th)*s*.62,dy=d[1]*.8+u*.62,dz=d[2]*.8+Math.sin(th)*s*.62;const m=Math.hypot(dx,dy,dz)||1;
+  const rad=(.24+.76*Math.pow(rnd(),.55))*(1-.62*HS[i]);X[i]=dx/m*rad;Y[i]=dy/m*rad;Z[i]=dz/m*rad;}
+for(let it=0;it<3;it++){const ax=new Float32Array(n),ay=new Float32Array(n),az=new Float32Array(n);
+  for(let i=0;i<n;i++){const A=ADJ[i];if(!A.length)continue;for(const j of A){ax[i]+=X[j];ay[i]+=Y[j];az[i]+=Z[j];}
+    ax[i]/=A.length;ay[i]/=A.length;az[i]/=A.length;}
+  for(let i=0;i<n;i++)if(ADJ[i].length){X[i]+=(ax[i]-X[i])*.22;Y[i]+=(ay[i]-Y[i])*.22;Z[i]+=(az[i]-Z[i])*.22;}}
+let ext=1e-6;for(let i=0;i<n;i++)ext=Math.max(ext,Math.hypot(X[i],Y[i],Z[i]));
+for(let i=0;i<n;i++){X[i]/=ext;Y[i]/=ext;Z[i]/=ext;}
+const PX=new Float32Array(n),PY=new Float32Array(n),PS=new Float32Array(n),PZ=new Float32Array(n);
+let W=0,H=0,dpr=1,cx=0,cy=0,R=0,yaw=.6,pitch=-.3,hover=-1,sel=-1,NB=new Set(),drag=null,moved=false,run=false,query='',stripTop=0,LABELS=[],VIS=new Uint8Array(n),PIN=new Uint8Array(n);
+let T={},sprite=null,ambient=null,SPR=new Map();
+// A lane per folder, named by its last segment, never a path. Every folder under an archive/ or
+// archives/ segment shares one "archive" lane, drawn dimmer and last; "Hide archived" removes it.
+const ARCH=f=>String(f||'').split('/').some(g=>/^archives?$/i.test(g));
+const laneOf=f=>{if(ARCH(f))return 'archive';const g=String(f||'').split('/').filter(x=>x&&x!=='.');return g.length?g[g.length-1]:'vault';};
+NODES.forEach(x=>{x.arch=ARCH(x.folder);x.lane=laneOf(x.folder);});
+const NARCH=NODES.filter(x=>x.real&&x.arch).length;
+let LANES=[];
+function lanes(){const c={};for(let i=0;i<n;i++){const x=NODES[i];if(VIS[i]&&x.date&&x.real&&!isNaN(x.t))c[x.lane]=(c[x.lane]||0)+1;}
+  return Object.keys(c).sort((a,b)=>(a==='archive')-(b==='archive')||c[b]-c[a]||a.localeCompare(b)).map(f=>({f,n:c[f]}));}
+const TS=NODES.filter(x=>x.date&&!isNaN(x.t)).map(x=>x.t),T0=TS.length?Math.min(...TS):0,T1=TS.length?Math.max(...TS):1;
+const LANE=28,STRIPX0=120,MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const rgbOf=h=>{h=String(h).replace('#','');if(h.length===3)h=h.split('').map(c=>c+c).join('');const v=parseInt(h,16);return [(v>>16)&255,(v>>8)&255,v&255];};
+function makeSprite(){const c=document.createElement('canvas');c.width=64;c.height=64;const g=c.getContext&&c.getContext('2d');if(!g)return c;
+  const gr=g.createRadialGradient(32,32,0,32,32,32);
+  gr.addColorStop(0,'rgba('+T.hot+',1)');gr.addColorStop(.12,'rgba('+T.hot+',.9)');gr.addColorStop(.3,'rgba('+T.glow+',.5)');
+  gr.addColorStop(.62,'rgba('+T.glow+',.1)');gr.addColorStop(1,'rgba('+T.glow+',0)');g.fillStyle=gr;g.fillRect(0,0,64,64);return c;}
+// A folder's glow is Cortex View's sprite with the folder's warm tint as the glow colour; on the
+// light theme the tint is darkened, as Cortex View's light glow is a deep amber.
+function tintSprite(x){const key=x.real===false?'#bad':x.color;if(SPR.has(key))return SPR.get(key);
+  const dark=T.blend==='lighter',c=x.real===false?rgbOf(T.bad):rgbOf(x.color),k=dark?1:.62,g=T.glow;
+  T.glow=c.map(v=>Math.round(v*k)).join(',');const s=makeSprite();T.glow=g;SPR.set(key,s);return s;}
+function retheme(){T={glow:css('--glow'),hot:css('--glow-hot'),link:css('--link'),blend:css('--blend'),ink:css('--ink'),
+  edge:css('--edge'),bg:css('--bg'),ink2:css('--ink-2'),label:css('--label'),bad:css('--bad'),band:css('--band'),ui:css('--f-ui')};
+  sprite=makeSprite();SPR=new Map();ambient=null;paintToggle();frame();}
+const visN=x=>!hiddenLayers.has(x.layer)&&!(opt.arch&&x.arch)&&(!opt.hide||x.deg>0||(opt.imp!=='off'&&x.ideg>0));
+const visE=e=>(e.k==='link'||opt.imp!=='off')&&VIS[e.s.i]&&VIS[e.t.i];
 const stripOn=()=>opt.strip&&LANES.length>0;
-function laneY(f){const i=LANES.findIndex(l=>l.f===f);return stripTop+18+i*LANE+LANE/2;}
+function laneY(f){const i=LANES.findIndex(l=>l.f===f);return stripTop+16+Math.max(0,i)*LANE+LANE/2;}
 function timeX(t){return STRIPX0+(T1>T0?(t-T0)/(T1-T0):.5)*Math.max(40,W-STRIPX0-28);}
-function layoutStrip(){stripTop=stripOn()?H-(18+LANES.length*LANE+40):H;
-  for(const n of N){const p=stripOn()&&n.date&&n.real&&!isNaN(n.t);
-    if(p){n.x=timeX(n.t);n.y=laneY(n.folder);n.vx=n.vy=0;}
-    else if(n.pin||!n.seeded){const a=rnd()*6.2832,r=Math.sqrt(rnd())*Math.min(W,stripTop)*.36;n.x=W/2+Math.cos(a)*r;n.y=stripTop/2+Math.sin(a)*r;n.seeded=true;}
-    n.pin=p;}}
-function refilter(){for(const n of N)n.on=vis(n);AN=N.filter(n=>n.on);AE=E.filter(visE);hud();layoutStrip();kick(.8);}
-function step(){const fl=AN.filter(n=>!n.pin),cx=W/2,cy=stripTop/2,rep=2400;
-  for(let i=0;i<fl.length;i++){const a=fl[i];for(let j=i+1;j<fl.length;j++){const b=fl[j];let dx=a.x-b.x,dy=a.y-b.y,d2=dx*dx+dy*dy;if(d2<25)d2=25;
-      const d=Math.sqrt(d2),f=rep/d2*alpha;dx/=d;dy/=d;a.vx+=dx*f;a.vy+=dy*f;b.vx-=dx*f;b.vy-=dy*f;}
-    a.vx+=(cx-a.x)*.004*alpha;a.vy+=(cy-a.y)*.006*alpha;}
-  for(const e of AE){if(e.s.pin&&e.t.pin)continue;
-    const len=e.k==='link'?70:e.k==='chain'?60:150,k=e.k==='link'?.035:e.k==='chain'?.02:.003;
-    let dx=e.t.x-e.s.x,dy=e.t.y-e.s.y,d=Math.sqrt(dx*dx+dy*dy)||.01,f=(d-len)*k*alpha;dx/=d;dy/=d;
-    if(!e.s.pin&&e.s!==drag){e.s.vx+=dx*f;e.s.vy+=dy*f;}if(!e.t.pin&&e.t!==drag){e.t.vx-=dx*f;e.t.vy-=dy*f;}}
-  const top=24,bot=Math.max(top,stripTop-24);
-  for(const n of fl){if(n===drag)continue;n.vx*=.8;n.vy*=.8;n.x+=n.vx;n.y+=n.vy;
-    if(n.x<16)n.x=16;if(n.x>W-16)n.x=W-16;if(n.y<top)n.y=top;if(n.y>bot)n.y=bot;}
-  alpha*=.985;}
-function kick(a){alpha=Math.max(alpha,a);if(!W)return;if(REDUCED){while(alpha>.02)step();draw();return;}if(!running){running=true;requestAnimationFrame(tick);}}
-function tick(){if(!W||!ce('v-map').classList.contains('on')){running=false;return;}step();draw();if(alpha>.02||drag)requestAnimationFrame(tick);else running=false;}
-// A new size rescales the free notes with the canvas: a layout made at 1600px wide and kept as is
-// on a phone leaves the graph off the right edge.
-let lastW=0,lastTop=0;
-function resize(){const r=cv.getBoundingClientRect();if(!r.width||!r.height)return;const first=!lastW;
+function refilter(){for(let i=0;i<n;i++)VIS[i]=visN(NODES[i])?1:0;LANES=lanes();
+  for(let i=0;i<n;i++){const x=NODES[i];PIN[i]=stripOn()&&x.date&&x.real&&!isNaN(x.t)?1:0;}
+  edgeSets();hud();resize();}
+// Labels for the top N notes by weight: N = min(15, max(8, ceil(points × 0.35))), so a 20-note cloud
+// names 8 and a 400-point one 15. On a collision the lower-ranked label is the one dropped.
+const labelCount=p=>Math.min(15,Math.max(8,Math.ceil(p*.35)));
+// ---- fit: a sparse cloud fills the map as a dense one does ----
+// Cortex View's cloud looks right because 400 points fill it; a vault has 20-50 notes off the strip,
+// and at Cortex View's scale they sat in a blob at the centre. So the visible cloud is centred and the
+// projection scaled to fill the space above the strip: the cloud is projected at the current tilt and
+// eight turns, and FIT is set so the widest of them reaches FILL of the half-width or half-height
+// (the 90th-percentile point from 20 points up, so a few stray notes do not shrink the rest). A stray
+// that would then land past the edge is drawn at the edge instead (see project). Zoom stays relative
+// to the fit. Point sizes are Cortex View's and do not change.
+const FILL=.72;let FIT=1;
+function fitCloud(){const idx=[];for(let i=0;i<n;i++)if(VIS[i]&&!PIN[i])idx.push(i);if(!idx.length||!W){FIT=1;return;}
+  let mx=0,my=0,mz=0;for(const i of idx){mx+=X[i];my+=Y[i];mz+=Z[i];}mx/=idx.length;my/=idx.length;mz/=idx.length;
+  for(let i=0;i<n;i++){X[i]-=mx;Y[i]-=my;Z[i]-=mz;}
+  const aw=(W/2)/R,ah=(stripTop/2)/R,cp=Math.cos(pitch),sp=Math.sin(pitch);let typ=1e-6;
+  for(let k=0;k<8;k++){const a=yaw+k*Math.PI/4,c=Math.cos(a),sn=Math.sin(a),e=[];
+    for(const i of idx){const x=X[i]*c-Z[i]*sn,z1=X[i]*sn+Z[i]*c,y=Y[i]*cp-z1*sp,z=Y[i]*sp+z1*cp,f=2.6/(2.6+z);
+      e.push(Math.max(Math.abs(x*f)/aw,Math.abs(y*f)/ah));}
+    e.sort((p,q)=>p-q);typ=Math.max(typ,e.length>=20?e[Math.floor(.9*(e.length-1))]:e[e.length-1]);}
+  FIT=Math.max(.3,Math.min(12,FILL/typ));}
+function resize(){if(!ctx)return;const r=cv.getBoundingClientRect();if(!r.width||!r.height){W=0;return;}
   dpr=Math.min(window.devicePixelRatio||1,2);W=r.width;H=r.height;cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr);
-  layoutStrip();
-  if(first){for(let i=0;i<260;i++)step();}
-  else if(W!==lastW||stripTop!==lastTop){const fx=W/lastW,fy=stripTop/(lastTop||stripTop);for(const n of N)if(!n.pin){n.x*=fx;n.y*=fy;}kick(.2);}
-  lastW=W;lastTop=stripTop;draw();}
-const toS=(x,y)=>[x*scale+tx,y*scale+ty],toW=(x,y)=>[(x-tx)/scale,(y-ty)/scale];
-const matches=n=>!!query&&(n.label.toLowerCase().includes(query)||n.id.includes(query));
-function nbrs(n){const s=new Set([n]);for(const e of ADJ.get(n))if(visE(e)){s.add(e.s);s.add(e.t);}return s;}
-// Labels are placed in screen space after the graph, biggest note first, and a label whose box
-// would touch one already placed is skipped, so none overlap at any zoom. Dated notes on the strip
-// carry none until pointed at; the strip has its own lane names and month ticks.
-function draw(){if(!W||!ctx||!sprite)return;const add=T.blend==='lighter',focus=hover||sel,NB=focus?nbrs(focus):null;
-  const dimN=n=>(NB&&!NB.has(n))||(query&&!matches(n));
-  ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,W,H);
-  const amb=ctx.createRadialGradient(W/2,stripTop*.45,0,W/2,stripTop*.45,Math.max(W,stripTop)*.7);
-  amb.addColorStop(0,'rgba('+T.glow+','+(add?.13:.06)+')');amb.addColorStop(1,'rgba('+T.glow+',0)');ctx.fillStyle=amb;ctx.fillRect(0,0,W,H);
-  const placed=[];
-  ctx.save();ctx.setTransform(dpr*scale,0,0,dpr*scale,dpr*tx,dpr*ty);const lw=1/scale;
+  stripTop=stripOn()?H-(16+LANES.length*LANE+40):H;
+  // Cortex View centres the cloud at 43% of the canvas; here the canvas above the strip.
+  cx=W/2;cy=stripTop*.5;R=Math.max(60,Math.min(W*.46,stripTop*.5));fitCloud();ambient=null;
+  const cb=ce('cap').getBoundingClientRect();CAP=cb.height?{x:cb.left-r.left,y:cb.top-r.top,w:cb.width,h:cb.height}:null;frame();}
+let CAP=null;
+const ZOOMS=[1,1.5,2,3,4,5];let zi=0,zoom=1;
+function project(){const cy_=Math.cos(yaw),sy=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch),Rz=R*zoom*FIT;
+  for(let i=0;i<n;i++){const x=X[i]*cy_-Z[i]*sy,z1=X[i]*sy+Z[i]*cy_,y=Y[i]*cp-z1*sp,z=Y[i]*sp+z1*cp,f=2.6/(2.6+z);
+    PX[i]=cx+x*Rz*f;PY[i]=cy+y*Rz*f;PS[i]=f;PZ[i]=z;}
+  // At zoom 1 nothing is drawn past 95% of the space above the strip: a stray beyond it is pulled in.
+  if(zoom===1)for(let i=0;i<n;i++){if(PIN[i])continue;const ex=Math.max(Math.abs(PX[i]-cx)/(W/2),Math.abs(PY[i]-cy)/(stripTop/2));
+    if(ex>.95){const k=.95/ex;PX[i]=cx+(PX[i]-cx)*k;PY[i]=cy+(PY[i]-cy)*k;}}
+  // The strip overrides the projection for the dated notes on it: placed by date, smaller, dimmer.
+  for(let i=0;i<n;i++)if(PIN[i]){const x=NODES[i];PX[i]=timeX(x.t);PY[i]=laneY(x.lane);PS[i]=DRAW.datedScale/Math.sqrt(zoom);PZ[i]=0;}}
+const sizeOf=i=>(3+12*HS[i])*PS[i]*(R/240)*Math.sqrt(zoom);
+function setZoom(z){zoom=Math.max(1,Math.min(5,z));zi=ZOOMS.reduce((b,v,k)=>Math.abs(v-zoom)<Math.abs(ZOOMS[b]-zoom)?k:b,0);
+  const o=ce('zo'),r=ce('zr'),p=ce('zi');if(o)o.disabled=zoom<=1;if(p)p.disabled=zoom>=5;if(r)r.textContent=Math.round(zoom*100)+'%';frame();}
+const matches=i=>!!query&&(NODES[i].label.toLowerCase().includes(query)||NODES[i].id.includes(query));
+// Edge lists, rebuilt when the filter changes (edgeSets) or the focus does (setFocus) — never per
+// frame: a turning cloud redraws sixty times a second, and the lists only change on an event.
+let VE=[],LINKS=[],DEAD=[],CHAINS=[],MENS=[],FE=[],FEL=[],FEI=[];
+function edgeSets(){VE=E.filter(visE);LINKS=VE.filter(e=>e.k==='link'&&e.s.real!==false&&e.t.real!==false);
+  DEAD=VE.filter(e=>e.s.real===false||e.t.real===false);setFocus();}
+function setFocus(){const f=hover>=0?hover:sel;NB=new Set();if(f>=0){NB.add(f);for(const e of ALL[f])if(visE(e)){NB.add(e.s.i);NB.add(e.t.i);}}
+  const touch=e=>f>=0&&(e.s.i===f||e.t.i===f);
+  CHAINS=VE.filter(e=>e.k==='chain'&&!touch(e));MENS=VE.filter(e=>e.k==='mention'&&!touch(e));
+  FE=f>=0?VE.filter(touch):[];FEL=FE.filter(e=>e.k==='link');FEI=FE.filter(e=>e.k!=='link');}
+function frame(){if(!ctx||!W||!sprite)return;project();ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,W,H);
+  const add=T.blend==='lighter';ctx.globalCompositeOperation='source-over';
+  if(!ambient){ambient=ctx.createRadialGradient(cx,cy,0,cx,cy,R*1.5);
+    ambient.addColorStop(0,'rgba('+T.glow+','+(add?.16:.07)+')');ambient.addColorStop(1,'rgba('+T.glow+',0)');}
+  ctx.fillStyle=ambient;ctx.fillRect(0,0,W,H);
   if(stripOn()){ctx.fillStyle=T.band;for(const l of LANES){const y=laneY(l.f);ctx.fillRect(STRIPX0-12,y-LANE/2+2,W-STRIPX0+6,LANE-4);}}
-  const stroke=(list,style,width,dash,cap)=>{if(!list.length)return;ctx.strokeStyle=style;ctx.lineWidth=width*lw;ctx.setLineDash(dash.map(v=>v*lw));ctx.lineCap=cap;ctx.beginPath();
-    for(const e of list){ctx.moveTo(e.s.x,e.s.y);ctx.lineTo(e.t.x,e.t.y);}ctx.stroke();};
-  const live=e=>e.s.real!==false&&e.t.real!==false,touches=e=>e.s===focus||e.t===focus;
-  const base=AE.filter(e=>live(e)&&(!focus||touches(e))),faint=focus?AE.filter(e=>live(e)&&!touches(e)):[];
-  stroke(faint,'rgba('+T.edge+','+(add?.1:.12)+')',1,[],'butt');
-  stroke(base.filter(e=>e.k==='chain'),focus?'rgba('+T.hot+',.9)':'rgba('+T.glow+','+(add?.55:.6)+')',focus?1.8:1.4,[5,4],'butt');
-  stroke(base.filter(e=>e.k==='mention'),focus?'rgba('+T.hot+',.9)':'rgba('+T.glow+','+(add?.3:.34)+')',focus?2.2:1.6,[.5,5],'round');
-  stroke(base.filter(e=>e.k==='link'),'rgba('+T.edge+','+(focus?.95:add?.5:.55)+')',focus?1.8:1.2,[],'butt');
-  stroke(AE.filter(e=>!live(e)),T.bad,1.2,[],'butt');
-  ctx.setLineDash([]);
+  const f=hover>=0?hover:sel,dim=f>=0;
   ctx.globalCompositeOperation=add?'lighter':'source-over';
-  for(const n of AN){ctx.globalAlpha=dimN(n)?.2:1;const s=n.rad*2.4+5*Math.sqrt(n.w);ctx.drawImage(sprite,n.x-s,n.y-s,s*2,s*2);}
-  ctx.globalCompositeOperation='source-over';
-  for(const n of AN){ctx.globalAlpha=dimN(n)?.25:1;ctx.beginPath();ctx.arc(n.x,n.y,n.rad,0,6.2832);
-    if(n.real===false){ctx.lineWidth=1.6*lw;ctx.strokeStyle=T.bad;ctx.stroke();}
-    else{ctx.fillStyle=n.color;ctx.fill();ctx.lineWidth=lw;ctx.strokeStyle=T.bg;ctx.stroke();}
-    if(matches(n)||n===focus){ctx.lineWidth=2.2*lw;ctx.strokeStyle=T.ink;ctx.beginPath();ctx.arc(n.x,n.y,n.rad+4*lw,0,6.2832);ctx.stroke();}}
-  ctx.globalAlpha=1;ctx.restore();
-  // strip furniture — lane names and month ticks — in screen space, then the node labels
-  ctx.setTransform(dpr,0,0,dpr,0,0);ctx.lineJoin='round';
+  const path=(list)=>{if(!list.length)return;ctx.beginPath();for(const e of list){ctx.moveTo(PX[e.s.i],PY[e.s.i]);ctx.lineTo(PX[e.t.i],PY[e.t.i]);}ctx.stroke();};
+  const links=LINKS;
+  // Every link in one path and one stroke, as Cortex View draws its imports.
+  ctx.lineWidth=1;ctx.strokeStyle=T.link;ctx.beginPath();
+  for(const e of links){const a=e.s.i,b=e.t.i;ctx.moveTo(PX[a],PY[a]);ctx.lineTo(PX[b],PY[b]);}
+  ctx.stroke();
+  ctx.strokeStyle=T.bad;ctx.globalAlpha=.5;path(DEAD);ctx.globalAlpha=1;
+  ctx.setLineDash([3,4]);ctx.lineWidth=DRAW.chainWidth;ctx.strokeStyle='rgba('+T.glow+','+DRAW.chainAlpha+')';path(CHAINS);
+  ctx.setLineDash([1,4]);ctx.lineCap='round';
+  if(opt.imp==='all'){ctx.lineWidth=DRAW.mentionAllWidth;ctx.strokeStyle='rgba('+T.glow+','+DRAW.mentionAll+')';}
+  else{ctx.lineWidth=DRAW.mentionQuietWidth;ctx.strokeStyle='rgba('+T.glow+','+DRAW.mentionQuiet+')';}
+  path(MENS);ctx.setLineDash([]);ctx.lineCap='butt';
+  for(let i=0;i<n;i++){if(!VIS[i])continue;const s=sizeOf(i);let a=.4+.6*(1-(PZ[i]+1)/2);if(dim&&!NB.has(i))a*=.3;
+    if(PIN[i])a*=DRAW.datedAlpha*(NODES[i].arch?.5:1);if(query&&!matches(i))a*=.3;
+    ctx.globalAlpha=a;ctx.drawImage(tintSprite(NODES[i]),PX[i]-s,PY[i]-s,s*2,s*2);}
+  ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';
+  if(f>=0){ctx.strokeStyle='rgba('+T.hot+','+DRAW.focusAlpha+')';ctx.lineWidth=1.5;
+    ctx.setLineDash([]);path(FEL);ctx.setLineDash([4,4]);path(FEI);ctx.setLineDash([]);
+    ctx.strokeStyle=T.ink;ctx.lineWidth=2;ctx.beginPath();ctx.arc(PX[f],PY[f],sizeOf(f)*.5+7,0,6.2832);ctx.stroke();}
+  if(query){ctx.strokeStyle=T.ink;ctx.lineWidth=1.5;for(let i=0;i<n;i++)if(VIS[i]&&matches(i)){ctx.beginPath();ctx.arc(PX[i],PY[i],sizeOf(i)*.5+5,0,6.2832);ctx.stroke();}}
+  labels(f);}
+// Labels: as in Cortex View, only the larger, brighter points carry one — the top of the weight
+// order — plus the note pointed at, its neighbours and search matches. 13px with a halo, placed in
+// order, and one that would touch another label or a hub's glow core is skipped, so none overlap.
+function labels(f){const placed=[];ctx.lineJoin='round';
+  // The caption over the top of the canvas is an obstacle too.
+  if(CAP)placed.push({...CAP,kind:'caption'});
   const halo=(t,x,y,col)=>{ctx.lineWidth=4;ctx.strokeStyle=T.bg;ctx.strokeText(t,x,y);ctx.fillStyle=col;ctx.fillText(t,x,y);};
   const free=r=>!placed.some(p=>r.x<p.x+p.w&&p.x<r.x+r.w&&r.y<p.y+p.h&&p.y<r.y+r.h);
   if(stripOn()){ctx.font='600 13px '+T.ui;ctx.textBaseline='middle';ctx.textAlign='left';
-    for(const l of LANES){const sy=toS(0,laneY(l.f))[1],t=l.f+' · '+l.n,w=ctx.measureText(t).width,r={x:7,y:sy-10,w:w+6,h:20};
-      if(sy<10||sy>H-10||!free(r))continue;halo(t,10,sy,T.label);placed.push(r);}
-    ctx.font='500 13px '+T.ui;ctx.textAlign='center';
-    const ty0=toS(0,laneY(LANES[LANES.length-1].f)+LANE/2+16)[1];const d0=new Date(T0);
+    for(const l of LANES){const sy=laneY(l.f),t=l.f+' · '+l.n,w=ctx.measureText(t).width,r={x:7,y:sy-10,w:w+6,h:20};
+      if(!free(r))continue;halo(t,10,sy,l.f==='archive'?T.ink2:T.label);r.kind='lane';placed.push(r);}
+    ctx.font='500 13px '+T.ui;ctx.textAlign='center';const ty0=laneY(LANES[LANES.length-1].f)+LANE/2+16,d0=new Date(T0);
     let m=new Date(Date.UTC(d0.getUTCFullYear(),d0.getUTCMonth(),1)),first=true;
-    while(m.getTime()<=T1){const sx=toS(timeX(Math.max(T0,m.getTime())),0)[0],
-        t=MON[m.getUTCMonth()]+(first||m.getUTCMonth()===0?' '+m.getUTCFullYear():''),w=ctx.measureText(t).width,r={x:sx-w/2-6,y:ty0-10,w:w+12,h:20};
-      if(r.x>2&&r.x+r.w<W-2&&ty0>10&&ty0<H-8&&free(r)){halo(t,sx,ty0,T.ink2);placed.push(r);first=false;}
+    while(m.getTime()<=T1){const sx=timeX(Math.max(T0,m.getTime())),t=MON[m.getUTCMonth()]+(first||m.getUTCMonth()===0?' '+m.getUTCFullYear():''),
+        w=ctx.measureText(t).width,r={x:sx-w/2-6,y:ty0-10,w:w+12,h:20};
+      if(r.x>2&&r.x+r.w<W-2&&ty0<H-8&&free(r)){halo(t,sx,ty0,T.ink2);r.kind='tick';placed.push(r);first=false;}
       m=new Date(Date.UTC(m.getUTCFullYear(),m.getUTCMonth()+1,1));}}
   ctx.font='600 13px '+T.ui;ctx.textAlign='center';ctx.textBaseline='alphabetic';
-  // The discs of the larger notes are obstacles too, so a label is never drawn across a hub.
-  const discs=AN.filter(n=>n.rad>=5&&!dimN(n)).map(n=>{const [x,y]=toS(n.x,n.y),r=n.rad*scale+2;return {x:x-r,y:y-r,w:2*r,h:2*r};});
-  const clear=r=>free(r)&&!discs.some(p=>r.x<p.x+p.w&&p.x<r.x+r.w&&r.y<p.y+p.h&&p.y<r.y+r.h);
-  const pri=n=>n===focus?1e9:(NB&&NB.has(n))?1e6+n.w:matches(n)?1e5+n.w:n.w;
-  const cand=AN.filter(n=>!dimN(n)&&(n===focus||(NB&&NB.has(n))||matches(n)||(!n.pin&&n.real!==false&&n.deg+(n.ideg||0)>=2))).sort((a,b)=>pri(b)-pri(a));
-  let count=0;
-  for(const n of cand){if(count>=60)break;const t=n.label.length>30?n.label.slice(0,29)+'…':n.label,w=ctx.measureText(t).width;
-    const [sx,sy0]=toS(n.x,n.y),sy=sy0-n.rad*scale-7,r={x:sx-w/2-3,y:sy-14,w:w+6,h:19};
-    if(r.x<2||r.y<2||r.x+r.w>W-2||sy>H-2||!clear(r))continue;
-    halo(t,sx,sy,T.ink);placed.push(r);count++;}
+  const cores=[];for(let i=0;i<n;i++)if(VIS[i]&&!PIN[i]&&HS[i]>=.35){const r=sizeOf(i)*.3;cores.push({x:PX[i]-r,y:PY[i]-r,w:2*r,h:2*r});}
+  const clear=r=>free(r)&&!cores.some(p=>r.x<p.x+p.w&&p.x<r.x+r.w&&r.y<p.y+p.h&&p.y<r.y+r.h);
+  const top=[];for(let i=0;i<n;i++)if(VIS[i]&&!PIN[i]&&NODES[i].real!==false)top.push(i);
+  top.sort((a,b)=>IND[b]-IND[a]||PZ[a]-PZ[b]);const big=new Set(top.slice(0,labelCount(top.length)));
+  const pri=i=>i===f?1e9:NB.has(i)?1e6+HS[i]:matches(i)?1e5+HS[i]:HS[i];
+  const cand=[];for(let i=0;i<n;i++)if(VIS[i]&&(i===f||NB.has(i)||matches(i)||big.has(i)))cand.push(i);
+  cand.sort((a,b)=>pri(b)-pri(a));let count=0;
+  for(const i of cand){if(count>=40)break;const L=NODES[i].label,t=L.length>30?L.slice(0,29)+'…':L,w=ctx.measureText(t).width;
+    // The selected note's label clears its ring: above it, or below when there is no room above.
+    // A label near the edge slides inward rather than being dropped.
+    const ring=sizeOf(i)*.5+7,sx=Math.max(w/2+5,Math.min(W-w/2-5,PX[i]));let sy=PY[i]-(i===f?ring+7:sizeOf(i)*.32+6),r={x:sx-w/2-3,y:sy-14,w:w+6,h:19};
+    // The selected note's label only has to miss other labels, not the glow cores of its neighbours.
+    const ok=q=>q.x>=2&&q.y>=2&&q.x+q.w<=W-2&&q.y+q.h<=H-2&&(i===f?free(q):clear(q));
+    if(i===f&&!ok(r)){sy=PY[i]+ring+16;r={x:sx-w/2-3,y:sy-14,w:w+6,h:19};}
+    if(!ok(r))continue;
+    halo(t,sx,sy,T.ink);r.kind='node';r.id=NODES[i].id;placed.push(r);count++;}
   LABELS=placed;}
-// ---- pointer: drag a note, pan the canvas, pinch or wheel to zoom; on touch a tap selects ----
-let drag=null,pan=null,down=null,pinch=null;const ptrs=new Map();
-function pick(mx,my){const [x,y]=toW(mx,my);let b=null,bd=1e9;for(const n of AN){const dx=n.x-x,dy=n.y-y,d=dx*dx+dy*dy,r=Math.max(n.rad+3,11/scale);if(d<r*r&&d<bd){bd=d;b=n;}}return b;}
-function zoomAt(mx,my,ns){ns=Math.max(.3,Math.min(5,ns));tx=mx-(mx-tx)*ns/scale;ty=my-(my-ty)*ns/scale;scale=ns;zl();draw();}
-function zl(){const b=ce('zr');if(b)b.textContent=Math.round(scale*100)+'%';}
-function showTip(n,cx,cy){const imp=(IMP.get(n.id)||[]).length,flip=cx>innerWidth-360;tip.style.display='block';tip.style.left=(flip?Math.max(8,cx-350):cx+16)+'px';tip.style.top=Math.min(cy+16,innerHeight-130)+'px';
-  tip.innerHTML='<div class="t">'+esc(n.label)+'</div><div class="m">'+esc(n.layer)+(n.date?' · '+esc(n.date):'')+'<br>'+esc(n.file)+'<br><b>'+n.out+'</b> out · <b>'+n.in+'</b> in'+(imp?' · <b>'+imp+'</b> implicit':'')+(n.real?'<br>'+(sel===n?'tap again to read':'click to read'):'<br>missing note — a dead link')+'</div>';}
+function pick(mx,my){let b=-1,bd=1e9;for(let i=0;i<n;i++){if(!VIS[i])continue;const dx=PX[i]-mx,dy=PY[i]-my,d=dx*dx+dy*dy,r=Math.max(9,sizeOf(i)*.6);
+  if(d<r*r&&d<bd){bd=d;b=i;}}return b;}
+function setHover(i){if(i===hover)return;hover=i;setFocus();if(i<0)start();else frame();}
+function showTip(i,e){const x=NODES[i],imp=(IMP.get(x.id)||[]).length,flip=e.clientX>innerWidth-360;tip.style.display='block';
+  tip.style.left=(flip?Math.max(8,e.clientX-350):e.clientX+16)+'px';tip.style.top=Math.min(e.clientY+16,innerHeight-130)+'px';
+  tip.innerHTML='<div class="t">'+esc(x.label)+'</div><div class="m">'+esc(x.layer)+(x.date?' · '+esc(x.date):'')+'<br>'+esc(x.file)+'<br><b>'+x.out+'</b> out · <b>'+x.in+'</b> in'+(imp?' · <b>'+imp+'</b> implicit':'')+(x.real?'<br>'+(sel===i&&e.pointerType!=='mouse'?'tap again to read':'click to read'):'<br>missing note — a dead link')+'</div>';}
 function hideTip(){tip.style.display='none';}
+// The loop runs only while the cloud turns. The turn stops under the cursor, on a selected note and
+// during a drag, so the point being read does not slide away; then the loop stops too, and pointer,
+// resize, theme, toggle and zoom events redraw once each. start() resumes the turn when they clear.
+const turning=()=>!drag&&hover<0&&sel<0&&!REDUCED;
+function tick(){if(!run)return;if(!W||!ce('v-map').classList.contains('on')||document.hidden||!turning()){run=false;frame();return;}
+  yaw+=.0016;frame();requestAnimationFrame(tick);}
+function start(){if(!ctx||!W)return;if(!turning()){frame();return;}if(!run){run=true;requestAnimationFrame(tick);}}
+// ---- pointer: drag to turn, as in Cortex View; click opens; on touch a tap selects; pinch zooms ----
+const ptrs=new Map();let pinch=null;
 const pos=e=>{const r=cv.getBoundingClientRect();return [e.clientX-r.left,e.clientY-r.top];};
-cv.addEventListener('pointerdown',e=>{const [mx,my]=pos(e);ptrs.set(e.pointerId,[mx,my]);try{cv.setPointerCapture(e.pointerId);}catch(err){}
-  if(ptrs.size===2){const [a,b]=[...ptrs.values()];pinch={d:Math.hypot(a[0]-b[0],a[1]-b[1])||1,s:scale};drag=pan=down=null;return;}
-  const n=pick(mx,my);down={x:mx,y:my,n,moved:false,type:e.pointerType};if(n&&!n.pin)drag=n;else pan={x:mx,y:my,tx,ty};});
-cv.addEventListener('pointermove',e=>{const [mx,my]=pos(e);if(ptrs.has(e.pointerId))ptrs.set(e.pointerId,[mx,my]);
-  if(pinch&&ptrs.size===2){const [a,b]=[...ptrs.values()],d=Math.hypot(a[0]-b[0],a[1]-b[1]);zoomAt((a[0]+b[0])/2,(a[1]+b[1])/2,pinch.s*d/pinch.d);return;}
-  if(down&&!down.moved&&Math.abs(mx-down.x)+Math.abs(my-down.y)>5){down.moved=true;hideTip();}
-  if(down&&down.moved){if(drag){const [x,y]=toW(mx,my);drag.x=x;drag.y=y;drag.vx=drag.vy=0;kick(.3);}else if(pan){tx=pan.tx+mx-pan.x;ty=pan.ty+my-pan.y;draw();}return;}
-  if(!down&&e.pointerType==='mouse'){const n=pick(mx,my);if(n!==hover){hover=n;draw();}if(n)showTip(n,e.clientX,e.clientY);else hideTip();}});
-function up(e){ptrs.delete(e.pointerId);if(pinch){if(!ptrs.size)pinch=null;drag=pan=down=null;return;}
-  if(down&&!down.moved){const n=down.n;
-    if(n&&down.type==='mouse'){if(n.real)openNote(n.id);}
-    else if(n){if(sel===n&&n.real){sel=null;openNote(n.id);}else{sel=n;draw();showTip(n,e.clientX,e.clientY);}}
-    else{sel=null;hideTip();draw();}}
-  drag=pan=down=null;}
+cv.addEventListener('pointerdown',e=>{ptrs.set(e.pointerId,pos(e));try{cv.setPointerCapture(e.pointerId);}catch(err){}
+  if(ptrs.size===2){const [a,b]=[...ptrs.values()];pinch={d:Math.hypot(a[0]-b[0],a[1]-b[1])||1,z:zoom};drag=null;return;}
+  drag={x:e.clientX,y:e.clientY,yaw,pitch,i:pick(...pos(e)),type:e.pointerType};moved=false;});
+cv.addEventListener('pointermove',e=>{if(ptrs.has(e.pointerId))ptrs.set(e.pointerId,pos(e));
+  if(pinch&&ptrs.size===2){const [a,b]=[...ptrs.values()];setZoom(pinch.z*Math.hypot(a[0]-b[0],a[1]-b[1])/pinch.d);return;}
+  // On touch a vertical swipe belongs to the page (touch-action:pan-y), so a touch drag turns the
+  // cloud sideways only; a mouse drag also tilts it, as in Cortex View.
+  if(drag){const dx=e.clientX-drag.x,dy=drag.type==='mouse'||drag.type==='pen'?e.clientY-drag.y:0;if(Math.abs(dx)+Math.abs(dy)>4)moved=true;
+    if(moved){yaw=drag.yaw+dx*.006;pitch=Math.max(-1.2,Math.min(1.2,drag.pitch+dy*.006));hideTip();if(!run)frame();}return;}
+  if(e.pointerType==='mouse'){const i=pick(...pos(e));setHover(i);if(i>=0)showTip(i,e);else hideTip();}});
+function up(e){ptrs.delete(e.pointerId);if(pinch){if(!ptrs.size)pinch=null;drag=null;return;}
+  const d=drag;drag=null;if(!d||moved||e.type==='pointercancel'){start();return;}const i=d.i;
+  if(i>=0&&d.type==='mouse'){hideTip();if(NODES[i].real)openNote(NODES[i].id);}
+  else if(i>=0){if(sel===i&&NODES[i].real){sel=-1;setFocus();hideTip();openNote(NODES[i].id);}else{sel=i;setFocus();frame();showTip(i,e);}}
+  else{sel=-1;setFocus();hideTip();frame();}
+  start();}
 cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
-cv.addEventListener('pointerleave',e=>{if(e.pointerType==='mouse'&&!down){hover=null;hideTip();draw();}});
-cv.addEventListener('wheel',e=>{e.preventDefault();const [mx,my]=pos(e);zoomAt(mx,my,scale*(e.deltaY<0?1.12:1/1.12));},{passive:false});
-cv.addEventListener('keydown',e=>{const k=e.key,s=40;
-  if(k==='+'||k==='=')zoomAt(W/2,H/2,scale*1.25);else if(k==='-'||k==='_')zoomAt(W/2,H/2,scale/1.25);else if(k==='0')fit();
-  else if(k==='ArrowLeft')tx+=s;else if(k==='ArrowRight')tx-=s;else if(k==='ArrowUp')ty+=s;else if(k==='ArrowDown')ty-=s;else return;e.preventDefault();draw();});
-function fit(){tx=0;ty=0;scale=1;zl();draw();}
-function hud(){const iso=N.filter(n=>n.real&&n.deg===0&&!(opt.imp&&n.ideg>0)).length,shown=AN.filter(n=>n.real).length;
+cv.addEventListener('pointerleave',e=>{if(e.pointerType==='mouse'&&!drag){setHover(-1);hideTip();}});
+// Only with Ctrl or Cmd held: a bare wheel belongs to the page, as in Cortex View.
+cv.addEventListener('wheel',e=>{if(!e.ctrlKey&&!e.metaKey)return;e.preventDefault();setZoom(ZOOMS[Math.max(0,Math.min(ZOOMS.length-1,zi+(e.deltaY<0?1:-1)))]);},{passive:false});
+cv.addEventListener('keydown',e=>{const k=e.key,s=.14;
+  if(k==='ArrowLeft')yaw-=s;else if(k==='ArrowRight')yaw+=s;else if(k==='ArrowUp')pitch=Math.max(-1.2,pitch-s);
+  else if(k==='ArrowDown')pitch=Math.min(1.2,pitch+s);
+  else if(k==='+'||k==='='){e.preventDefault();setZoom(ZOOMS[Math.min(ZOOMS.length-1,zi+1)]);return;}
+  else if(k==='-'||k==='_'){e.preventDefault();setZoom(ZOOMS[Math.max(0,zi-1)]);return;}
+  else if(k==='0'){e.preventDefault();setZoom(1);return;}
+  else return;e.preventDefault();if(!run)frame();});
+function hud(){const iso=NODES.filter(x=>x.real&&x.deg===0&&!(opt.imp!=='off'&&x.ideg>0)).length;let shown=0;for(let i=0;i<n;i++)if(VIS[i]&&NODES[i].real)shown++;
   const b=(k,t)=>'<button type="button" data-o="'+k+'" aria-pressed="'+opt[k]+'">'+t+'</button>';
-  ce('hud').innerHTML='<span class="grp">'+b('imp','Implicit links')+b('hide','Hide isolated · '+fmt(iso))+b('strip','Timeline strip')+'</span>'
+  const seg=v=>'<button type="button" data-imp="'+v+'" aria-pressed="'+(opt.imp===v)+'">'+v[0].toUpperCase()+v.slice(1)+'</button>';
+  ce('hud').innerHTML='<span class="grp" role="group" aria-label="Implicit links"><span class="gl">Implicit links</span>'+seg('off')+seg('quiet')+seg('all')+'</span>'
+    +'<span class="grp">'+b('hide','Hide isolated · '+fmt(iso))+(NARCH?b('arch','Hide archived · '+fmt(NARCH)):'')+b('strip','Timeline strip')+'</span>'
     +'<span><b>'+fmt(shown)+'</b> notes shown</span>'
-    +'<span class="grp zm"><button type="button" id="zo" aria-label="Zoom out">−</button><button type="button" id="zr" aria-label="Reset zoom">'+Math.round(scale*100)+'%</button><button type="button" id="zi" aria-label="Zoom in">+</button></span>';
+    +'<span class="grp zm"><button type="button" id="zo" aria-label="Zoom out">−</button><button type="button" id="zr" aria-label="Reset zoom">'+Math.round(zoom*100)+'%</button><button type="button" id="zi" aria-label="Zoom in">+</button></span>';
   ce('hud').querySelectorAll('[data-o]').forEach(x=>x.onclick=()=>{opt[x.dataset.o]=!opt[x.dataset.o];refilter();});
-  ce('zo').onclick=()=>zoomAt(W/2,H/2,scale/1.25);ce('zi').onclick=()=>zoomAt(W/2,H/2,scale*1.25);ce('zr').onclick=fit;}
-function caption(){ce('cap').innerHTML=S.notes?'':'<b>No notes yet.</b> Notes you add to the vault appear here.';
-  cv.setAttribute('aria-label','Note graph: '+plural(S.notes,'note')+', '+plural(S.links,'wikilink')+' and '+plural(S.implicit,'implicit link')+'. The Notes tab lists every note.');}
+  ce('hud').querySelectorAll('[data-imp]').forEach(x=>x.onclick=()=>{opt.imp=x.dataset.imp;refilter();});
+  ce('zo').onclick=()=>setZoom(ZOOMS[Math.max(0,zi-1)]);ce('zi').onclick=()=>setZoom(ZOOMS[Math.min(ZOOMS.length-1,zi+1)]);ce('zr').onclick=()=>setZoom(1);
+  ce('zo').disabled=zoom<=1;ce('zi').disabled=zoom>=5;}
+function caption(){
+  ce('cap').innerHTML=S.notes?'<b>The note graph.</b> Each point is a note and each line a [[link]]; the larger and brighter a point, the more it is linked. Dated notes sit on the timeline below. Drag to turn it, click a point to read the note.':'<b>No notes yet.</b> Notes you add to the vault appear here.';
+  cv.setAttribute('aria-label','Note graph: '+plural(S.notes,'note')+', '+plural(S.links,'wikilink')+' and '+plural(S.implicit,'implicit link')+'. Arrow keys turn it, plus and minus zoom it, zero resets. The Notes tab lists every note.');}
 
 // ---- theme: the OS decides unless the reader chose; the choice is shared with Cortex View ----
 const KEY='cortex-view-theme',MQ=typeof matchMedia==='function'?matchMedia('(prefers-color-scheme:dark)'):null;
@@ -638,12 +736,17 @@ function paintToggle(){const b=ce('theme');const dark=theme()==='dark';b.textCon
 ce('theme').addEventListener('click',()=>{const next=theme()==='dark'?'light':'dark';root.setAttribute('data-theme',next);try{localStorage.setItem(KEY,next);}catch(e){}retheme();});
 if(MQ&&MQ.addEventListener)MQ.addEventListener('change',()=>{if(!root.getAttribute('data-theme'))retheme();});
 
-ce('q').addEventListener('input',e=>{query=e.target.value.trim().toLowerCase();buildList(query);draw();});
+ce('q').addEventListener('input',e=>{query=e.target.value.trim().toLowerCase();buildList(query);frame();});
 addEventListener('keydown',e=>{if(e.key==='/'&&document.activeElement!==ce('q')){e.preventDefault();ce('q').focus();}});
 addEventListener('resize',()=>{if(ce('v-map').classList.contains('on'))resize();});
 buildList('');buildRepos();buildGaps();vitals();rightCol();caption();
-for(const n of N)n.on=vis(n);AN=N.filter(n=>n.on);AE=E.filter(visE);hud();retheme();resize();kick(.3);
-window.NAV={shown:()=>AN.length,edges:()=>AE.length,labels:()=>LABELS,opt,refilter};
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)start();});
+retheme();refilter();start();
+window.NAV={shown:()=>VIS.reduce((a,v)=>a+v,0),labels:()=>LABELS,opt,DRAW,refilter,frame,labelCount,lanes:()=>LANES.map(l=>l.f+':'+l.n),
+  // how much of the space above the strip the visible cloud reaches, as a share of the half-extent
+  fill:()=>{let m=0;for(let i=0;i<n;i++)if(VIS[i]&&!PIN[i])m=Math.max(m,Math.abs(PX[i]-cx)/(W/2),Math.abs(PY[i]-cy)/(stripTop/2));return m;},
+  ring:id=>{const x=NM.get(id);return x?sizeOf(x.i)*.5+7:0;},turning:()=>turning(),
+  cloud:()=>{let c=0;for(let i=0;i<n;i++)if(VIS[i]&&!PIN[i])c++;return c;},point:id=>{const x=NM.get(id);return x?[PX[x.i],PY[x.i]]:null;}};
 </script></body></html>
 HTMLB
 rm -rf "$TMP"

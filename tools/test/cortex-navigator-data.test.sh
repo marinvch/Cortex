@@ -142,3 +142,69 @@ const d = JSON.parse(h.slice(s, h.indexOf("\n", s)).replace(/;\s*$/, ""));
 process.stdout.write(d.nodes.map((n) => n.file + "=" + n.id).sort().join(" "));
 ' "$V3/cortex.html" 2>&1)"
 assert_eq "audits-2026-03-02.md=audits-2026-03-02 audits/2026-03-02.md=audits-2026-03-02-2 daily/2026-03-02.md=2026-03-02" "$ids" "a keyed id that is already a note's id gets the next free suffix"
+
+# ── quiet implicit links ────────────────────────────────────────────────────────────────────────
+# Mentions fan from every dated note to a few projects; drawn at full strength they buried the map.
+# The page's default state is "quiet": run its script against a stub canvas (navigator-draw.mjs) and
+# read the first frame's mention strokes in each of the three states.
+draw="$(node "$REPO_ROOT/tools/test/navigator-draw.mjs" "$V/cortex.html" 2>&1)"
+verdict="$(printf '%s' "$draw" | node -e '
+let s = ""; process.stdin.on("data", (c) => (s += c)).on("end", () => {
+  const out = [];
+  try { const o = JSON.parse(s), d = o.draw, alpha = (st) => +((st.match(/,([\d.]+)\)$/) || [])[1]);
+    if (o.imp === "quiet") out.push("default-quiet");
+    const q = o.strokes.quiet, a = o.strokes.all;
+    if (q.length && q.every((x) => alpha(x.style) === d.mentionQuiet && x.width === d.mentionQuietWidth) && d.mentionQuiet <= 0.05) out.push("quiet-level");
+    if (!o.strokes.off.length) out.push("off-draws-none");
+    if (a.length && a.every((x) => alpha(x.style) === d.mentionAll) && d.mentionAll > d.mentionQuiet * 4) out.push("all-level");
+  } catch (e) { out.push("error:" + e.message + " " + s.slice(0, 200)); }
+  process.stdout.write(out.join(" "));
+});')"
+assert_contains "$verdict" "default-quiet" "the page opens with implicit links set to quiet"
+assert_contains "$verdict" "quiet-level" "quiet draws mentions thin and nearly invisible"
+assert_contains "$verdict" "off-draws-none" "off draws no mention at all"
+assert_contains "$verdict" "all-level" "all draws mentions well above the quiet level"
+
+# ── a real vault's shape: a sparse cloud, labels by count, archived lanes ─────────────────────────
+# The owner's vault has about thirty notes off the strip and the rest dated, some under archive/
+# folders. Three things the synthetic vault hid: the cloud sat in a small blob, only one point was
+# labelled, and every archived subfolder got its own lane named by its full path.
+V4="$WORK/vault4"; mkdir -p "$V4/projects/homelab/digests" "$V4/projects/homelab/archive/cron-2026-07/digests" "$V4/projects/homelab/archive/audits" "$V4/daily"
+for k in $(seq -w 1 30); do nxt=$(( (10#$k % 30) + 1 )); nx=$(printf '%02d' "$nxt"); third=$(printf '%02d' $(( (10#$k * 7 % 30) + 1 )))
+  printf -- '---\ntitle: Project %s\n---\nSee [[project-%s]] and [[project-%s]].\n' "$k" "$nx" "$third" > "$V4/projects/project-$k.md"; done
+for d in 01 02 03 04 05 06; do printf -- 'Worked on Project 0%s.\n' "${d#0}" > "$V4/daily/2026-07-$d.md"; done
+printf -- 'digest\n' > "$V4/projects/homelab/digests/2026-07-04.md"
+printf -- 'old digest\n' > "$V4/projects/homelab/archive/cron-2026-07/digests/2026-07-01.md"
+printf -- 'old note\n' > "$V4/projects/homelab/archive/2026-07-02.md"
+printf -- 'old audit\n' > "$V4/projects/homelab/archive/audits/2026-07-03.md"
+( cd "$V4" && bash "$REPO_ROOT/tools/cortex.sh" "$V4" ) >/dev/null 2>&1 </dev/null
+real="$(node "$REPO_ROOT/tools/test/navigator-draw.mjs" "$V4/cortex.html" project-01 2>&1)"
+rv="$(printf '%s' "$real" | node -e '
+let s = ""; process.stdin.on("data", (c) => (s += c)).on("end", () => {
+  const out = [];
+  try { const o = JSON.parse(s);
+    if (o.cloud >= 30 && o.fill >= 0.6 && o.fill <= 0.97) out.push("fills");
+    if (JSON.stringify(o.labelRule) === "[8,8,11,14,15,15]") out.push("label-rule");
+    if (o.nodeLabels >= 6 && o.overlaps === 0) out.push("labels");
+    const lanes = o.lanes.map((l) => l.split(":")[0]);
+    if (lanes.filter((l) => l === "archive").length === 1 && o.lanes.includes("archive:3")) out.push("one-archive-lane");
+    if (lanes.every((l) => !l.includes("/")) && lanes.includes("digests") && lanes.includes("daily")) out.push("short-names");
+    if (lanes[lanes.length - 1] === "archive") out.push("archive-last");
+    if (!o.lanesHidingArchive.some((l) => l.startsWith("archive:"))) out.push("hide-archived");
+    const t = o.tap || {};
+    if (t.hot > 0 && t.ringDrawn) out.push("tap-highlights");
+    if (t.turning === false) out.push("tap-stops-turn");
+    if (t.label && (t.label[1] <= t.ring[0] || t.label[0] >= t.ring[1])) out.push("label-clear-of-ring");
+  } catch (e) { out.push("error:" + e.message + " " + s.slice(0, 200)); }
+  process.stdout.write(out.join(" "));
+});')"
+assert_contains "$rv" "fills" "a 30-note cloud is scaled to fill the space above the strip"
+assert_contains "$rv" "label-rule" "the label count is min(15, max(8, ceil(points x 0.35)))"
+assert_contains "$rv" "labels" "a 30-note cloud names at least six notes, none overlapping"
+assert_contains "$rv" "one-archive-lane" "every folder under archive/ shares one lane"
+assert_contains "$rv" "short-names" "lane names are the folder's last segment, never a path"
+assert_contains "$rv" "archive-last" "the archive lane comes last"
+assert_contains "$rv" "hide-archived" "Hide archived removes the archive lane"
+assert_contains "$rv" "tap-highlights" "a tap at the note's point lights its links and rings it"
+assert_contains "$rv" "tap-stops-turn" "the cloud stops turning while a note is selected"
+assert_contains "$rv" "label-clear-of-ring" "the selected note is labelled, clear of its ring"

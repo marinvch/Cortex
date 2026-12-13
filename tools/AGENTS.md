@@ -61,7 +61,7 @@ script; `story-map`, which is in it, covers the catch-up through the `catch_me_u
 
 ## The copies that are deliberate, and the tests that pin them
 
-Six rules exist in more than one place **on purpose**, because the files needing them cannot share
+Seven rules exist in more than one place **on purpose**, because the files needing them cannot share
 code. `cortex-init.sh` is a zero-dependency installer copied into other repos and parses no JSON.
 `tools/server/cortex-cron.sh` lands on a server beside only `server-setup.sh` (it reaches
 `tools/cortex-scrub.mjs` by path, or `CORTEX_SCRUB`, and skips the API call when neither is there —
@@ -75,6 +75,7 @@ in a browser. Each hook template is stamped alone into a repo that has no librar
 | the root's two names (`CORTEX_ROOT`, then `AI_OS_ROOT`) | `rootFromEnv` in `core/paths.js` (canonical), `cortex_root` in `_cortex-lib.sh`, its copy in `cortex-cron.sh` | `tools/test/cortex-root.test.sh` — the two shell copies by text, shell against JS by running both over every pairing |
 | the Core plugin tier | `CORE_PLUGINS` in `cortex-init.sh`, `plugins/cortex-core-plugins.json` | `mcp/test/manifest-parity.test.js` |
 | the page palette and font stacks | `THEMES` and `FONTS` in `index/lib/view-html.mjs` (canonical), the three `:root` blocks and `--f-*` stacks in `cortex.sh` | `index/test/navigator-tokens.test.mjs` |
+| the graph renderer (point size, glow, lines, projection, drag-to-turn, placement) | the Overview cloud in `index/lib/view-html.mjs` (canonical), the map in `cortex.sh` | `index/test/navigator-cloud.test.mjs` |
 | the hook-input reader | `templates/loop/protected-paths.sh`, `templates/loop/format-changed.sh`, `templates/team/test-paths.sh` | `tools/test/test-paths.test.sh` |
 
 **Never "improve" one copy alone.** The parity test is what makes the duplication safe; without it

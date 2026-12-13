@@ -182,7 +182,7 @@ test("a diff git could not read is a failure, never an empty diff", () => {
 });
 
 test("a wide diff of some paths reads the same side of --staged as the whole change set", () => {
-  const W = "diff -U100000 -M --no-color --no-ext-diff";
+  const W = "--literal-pathspecs diff -U100000 -M --no-color --no-ext-diff";
   const opts = { context: 100000, only: ["package.json"] };
   // Something is staged, though not the manifest: the index is the side, so the manifest's
   // unstaged edit is not read.

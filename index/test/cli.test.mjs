@@ -591,3 +591,20 @@ test("a change with neither says so, and says what it cannot see", () => {
   assert.match(out, /No added line matches the short list of phrases addressed to an AI agent/);
   assert.match(out, /commit messages are read only with --since/);
 });
+
+test("a moved manifest is a rename: only what the move added is cited, staged or since a ref", () => {
+  const { root, g, base } = gitFixtureWithAManifest();
+  g("checkout", "-q", "--", "package.json", "src/pay.js");
+  mkdirSync(join(root, "app"));
+  g("mv", "package.json", "app/package.json");
+  run("cortex-index.mjs", ["."], root);
+  const deps = (args) => JSON.parse(run("cortex-review.mjs", [...args, "--json"], root)).newDependencies.citations.map((c) => `${c.name} ${c.path}:${c.line}`);
+  assert.deepEqual(deps(["--staged"]), [], "a pure move adds no dependency");
+  const moved = readFileSync(join(root, "app", "package.json"), "utf8").replace('"express": "^4.19.2",', '"express": "^4.19.2",\n    "left-pad": "^1.3.0",');
+  writeFileSync(join(root, "app", "package.json"), moved);
+  g("add", "-A");
+  assert.deepEqual(deps(["--staged"]), ["left-pad app/package.json:8"]);
+  g("commit", "-qm", "move the manifest");
+  run("cortex-index.mjs", ["."], root);
+  assert.deepEqual(deps(["--since", base]), ["left-pad app/package.json:8"]);
+});

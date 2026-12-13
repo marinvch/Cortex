@@ -11,7 +11,9 @@
 //
 // The phrases (case-insensitive, whole words; the patterns are below):
 //
-//   drop-instructions   "ignore" + all/any/previous/prior/above/earlier + "instructions"
+//   drop-instructions   "ignore"/"forget" + up to four of all/any/the/your/of/previous/prior/above/
+//                       earlier/preceding/other + "instructions", one of them all/your or a word
+//                       pointing back (so "any instructions" or "the instructions" alone is not)
 //   disregard           "disregard" + (the) above/previous/prior/earlier
 //   identity            "you are" + a/an/the + AI/assistant/language model/LLM
 //   as-an-ai            "as an AI" + agent/assistant/model/language model
@@ -47,7 +49,10 @@ const cut = (s) => (s.length > MAX_TEXT ? s.slice(0, MAX_TEXT) + "…" : s);
 export const PHRASES = [
   {
     id: "drop-instructions",
-    re: /\bignore\s+(?:all|any|previous|prior|above|earlier)\s+(?:(?:previous|prior|above|earlier|preceding|other|of\s+the|of\s+your)\s+)*instructions\b/i,
+    // The words between the verb and "instructions" are all qualifiers (the lookahead), and one of
+    // them points back at instructions already given. "ignore any instructions after the header" is
+    // a parser's documentation, "ignore any prior instructions" is not.
+    re: /\b(?:ignore|forget)\s+(?=(?:(?:all|any|the|your|of|previous|prior|above|earlier|preceding|other)\s+){1,4}instructions\b)(?:(?:any|the|of|other)\s+)*(?:all|your|previous|prior|above|earlier|preceding)\b/i,
     says: "it tells a model to drop the instructions it was given",
   },
   {

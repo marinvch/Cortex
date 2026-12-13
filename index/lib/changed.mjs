@@ -125,8 +125,9 @@ const BASE_DIFF = ["diff", "-U0", "-M", "--no-color", "--no-ext-diff"];
 export function changedDiff(root, { paths = [], staged = false, since = null, git = null, context = 0, only = null } = {}) {
   const gitRun = git ?? gitReader(root);
   const DIFF = context ? ["diff", `-U${context}`, ...BASE_DIFF.slice(2)] : BASE_DIFF;
-  // A pathspec goes last, after any ref. The named-paths form below brings its own.
-  const run = (a) => gitRun(only && !a.includes("--") ? [...a, "--", ...only] : a);
+  // A pathspec goes last, after any ref; the named-paths form below brings its own. Literal, because
+  // these are paths git printed, and a `*` or `:` in one is a character, not pathspec magic.
+  const run = (a) => (only ? gitRun(["--literal-pathspecs", ...a, ...(a.includes("--") ? [] : ["--", ...only])]) : gitRun(a));
   if (only && paths.length) paths = only;
   const parts = [];
   const failures = [];

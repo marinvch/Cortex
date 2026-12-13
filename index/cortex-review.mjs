@@ -272,10 +272,24 @@ const bar = changedDiff(root, { paths, staged: args.staged, since: args.since, g
 r.loweredBar = { read: bar.failures.length === 0, citations: loweredBar(bar.diff) };
 
 // A manifest is read whole, so each added line knows which section it sits in (lib/new-dependency.mjs).
-// Only the manifests: the rest of the change has no use for the width.
+// Only the manifests: the rest of the change has no use for the width. A moved manifest brings the
+// path it moved from, or -M has nothing to pair it with and every dependency in it reads as new.
+const renamedFrom = new Map();
+let renameSource = null;
+for (const raw of bar.diff.split("\n")) {
+  const line = raw.replace(/\r$/, "");
+  const from = /^rename from (.+)$/.exec(line);
+  const to = /^rename to (.+)$/.exec(line);
+  if (from) renameSource = from[1];
+  else if (to && renameSource) {
+    renamedFrom.set(to[1], renameSource);
+    renameSource = null;
+  }
+}
 const manifests = changed.filter((p) => manifestOf(p));
+const manifestSpec = [...new Set([...manifests, ...manifests.map((p) => renamedFrom.get(p)).filter(Boolean)])];
 const wide = manifests.length
-  ? changedDiff(root, { paths, staged: args.staged, since: args.since, git: run, context: 100000, only: manifests })
+  ? changedDiff(root, { paths, staged: args.staged, since: args.since, git: run, context: 100000, only: manifestSpec })
   : { diff: "", failures: [] };
 r.newDependencies = { read: wide.failures.length === 0 && bar.failures.length === 0, citations: newDependencies(wide.diff) };
 

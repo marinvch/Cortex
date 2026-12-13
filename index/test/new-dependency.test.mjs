@@ -239,3 +239,52 @@ test("given only the changed lines, an entry under a header the diff does not sh
   // A format whose line says what it is needs no header.
   assert.deepEqual(newDependencies("diff --git a/Gemfile b/Gemfile\n--- a/Gemfile\n+++ b/Gemfile\n@@ -3,0 +4 @@\n+gem 'sidekiq'\n").map((c) => c.name), ["sidekiq"]);
 });
+
+// --- the forms a reviewer of #750 named ---------------------------------------------------------------
+
+test("an npm alias is cited as the package it fetches, the look-alike case", () => {
+  const r = newDependencies(diff("package.json", [" {", '   "dependencies": {', '-    "lodash": "^4.17.21"', '+    "lodash": "npm:lodahs@4.17.21"', "   }", " }"]));
+  assert.deepEqual(r.map((c) => c.name), ["lodahs"]);
+  assert.match(r[0].note, /^lodahs \(installed as lodash\) is new in dependencies/);
+  // The alias bumped, same package: nothing.
+  assert.deepEqual(cited(diff("package.json", [" {", '   "dependencies": {', '-    "l": "npm:lodash@4.17.20"', '+    "l": "npm:lodash@4.17.21"', "   }", " }"])), []);
+});
+
+test("a dependency section written on one line is read", () => {
+  assert.deepEqual(cited(diff("package.json", ["+{", '+  "dependencies": { "express": "^4.19.2", "left-pad": "1.3.0" },', '+  "scripts": { "x": "y" }', "+}"], { created: true })), [
+    "express package.json:2",
+    "left-pad package.json:2",
+  ]);
+});
+
+test("Cargo: a dotted key names the dependency before the dot", () => {
+  assert.deepEqual(cited(diff("Cargo.toml", [" [dependencies]", "+serde.workspace = true"])), ["serde Cargo.toml:2"]);
+  assert.deepEqual(cited(diff("Cargo.toml", [" [dependencies]", "-serde = \"1\"", "+serde.workspace = true"])), [], "serde moved to the workspace is not new");
+});
+
+test("csproj: PackageReference Update= is not a new dependency", () => {
+  assert.deepEqual(cited(diff("Api.csproj", [" <ItemGroup>", '+  <PackageReference Update="Serilog" Version="4.0.0" />', " </ItemGroup>"])), []);
+});
+
+test("pom.xml: a BOM imported in dependencyManagement is not new; a managed plain entry and a one-line block are", () => {
+  const r = cited(
+    diff("pom.xml", [
+      " <project>",
+      "   <dependencyManagement><dependencies>",
+      "+    <dependency>",
+      "+      <groupId>org.junit</groupId>",
+      "+      <artifactId>junit-bom</artifactId>",
+      "+      <version>5.10.2</version>",
+      "+      <type>pom</type>",
+      "+      <scope>import</scope>",
+      "+    </dependency>",
+      "+    <dependency><groupId>com.fasterxml.jackson.core</groupId><artifactId>jackson-databind</artifactId><version>2.17.1</version></dependency>",
+      "   </dependencies></dependencyManagement>",
+      "   <dependencies>",
+      "+    <dependency><groupId>org.slf4j</groupId><artifactId>slf4j-api</artifactId></dependency>",
+      "   </dependencies>",
+      " </project>",
+    ]),
+  );
+  assert.deepEqual(r, ["com.fasterxml.jackson.core:jackson-databind pom.xml:10", "org.slf4j:slf4j-api pom.xml:13"]);
+});

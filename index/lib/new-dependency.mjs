@@ -12,7 +12,7 @@
 // The manifests read, and where a dependency is in each:
 //
 //   package.json          an entry under dependencies, devDependencies, peerDependencies or
-//                         optionalDependencies
+//                         optionalDependencies; an `npm:` alias is cited as the package it fetches
 //   pyproject.toml        an item of [project] dependencies, [project.optional-dependencies] or
 //                         [dependency-groups]; a key under [tool.poetry.dependencies],
 //                         [tool.poetry.dev-dependencies] or [tool.poetry.group.*.dependencies]
@@ -22,11 +22,13 @@
 //   Cargo.toml            a key under [dependencies], [dev-dependencies], [build-dependencies],
 //                         their `target.*` forms and [workspace.dependencies], or a
 //                         [dependencies.<name>] table
-//   pom.xml               an <artifactId> inside a <dependency> (an <exclusion>'s is not one)
+//   pom.xml               an <artifactId> inside a <dependency> (an <exclusion>'s is not one, nor a
+//                         BOM imported under <dependencyManagement>)
 //   build.gradle(.kts)    an `implementation`, `api`, `compileOnly`, ... line naming
 //                         `group:artifact[:version]`, in string or map form
 //   Gemfile               a `gem` line
-//   *.csproj              a <PackageReference Include=...> (also .fsproj and .vbproj)
+//   *.csproj              a <PackageReference Include=...> (also .fsproj and .vbproj); `Update=`
+//                         changes a reference made elsewhere and is not one
 //
 // A version bump is not a new dependency: a name removed and added in the same file gives nothing,
 // and neither does a dependency moved from one section to another.
@@ -58,6 +60,14 @@ const PEP508 = /^\s*([A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?)\s*(?=$|[<>=!~;\
 const TOML_HEADER = /^\s*\[\[?\s*([^\]]+?)\s*\]\]?\s*(?:#.*)?$/;
 const TOML_KEY = /^\s*["']?([A-Za-z0-9][\w.-]*)["']?\s*=/;
 const QUOTED = /"([^"]*)"|'([^']*)'/g;
+const NPM_ENTRY = /"([^"]+)"\s*:\s*"([^"]*)"/g;
+
+// `"lodash": "npm:lodahs@4"` installs lodahs under the name lodash. The package fetched is the one
+// to verify, and an alias is exactly where a look-alike hides.
+function npmName(key, spec) {
+  const alias = /^npm:(@?[^@\s]+)/.exec(spec);
+  return alias ? { name: alias[1], shown: `${alias[1]} (installed as ${key})` } : { name: key, shown: key };
+}
 
 /** The format of a manifest by its path, or null. */
 export function manifestOf(path) {
@@ -105,7 +115,7 @@ function namesAnywhere(format, text) {
   let m;
   switch (format) {
     case "npm":
-      return (m = /^\s*"([^"]+)"\s*:\s*"/.exec(text)) ? [m[1]] : [];
+      return [...text.matchAll(NPM_ENTRY)].map((e) => npmName(e[1], e[2]).name);
     case "pyproject": {
       const out = pep508Names(text);
       if ((m = TOML_KEY.exec(text))) out.push(m[1]);
@@ -119,7 +129,7 @@ function namesAnywhere(format, text) {
       return (m = /^\s*(?:require\s+)?(\S+)\s+v\d\S*/.exec(text)) ? [m[1]] : [];
     case "cargo": {
       if ((m = /dependencies\.([A-Za-z0-9_-]+)\s*\]/.exec(text))) return [m[1]];
-      return (m = TOML_KEY.exec(text)) ? [m[1]] : [];
+      return (m = TOML_KEY.exec(text)) ? [m[1].split(".")[0]] : [];
     }
     case "maven":
       return (m = /<artifactId>\s*([^<\s]+)\s*<\/artifactId>/.exec(text)) ? [m[1]] : [];
@@ -142,7 +152,7 @@ function lineDeclares(format, text) {
     return null;
   }
   if (format === "gem") return (m = /^\s*gem\s+["']([^"']+)["']/.exec(text)) ? { name: m[1], section: null } : null;
-  if (format === "nuget") return (m = /<PackageReference\b[^>]*?\b(?:Include|Update)\s*=\s*"([^"]+)"/i.exec(text)) ? { name: m[1], section: null } : null;
+  if (format === "nuget") return (m = /<PackageReference\b[^>]*?\bInclude\s*=\s*"([^"]+)"/i.exec(text)) ? { name: m[1], section: null } : null;
   return null;
 }
 
@@ -157,8 +167,13 @@ function walkNpm(lines, onLine) {
   for (const l of lines) {
     const declared = [];
     const top = stack[stack.length - 1];
-    const entry = /^\s*"([^"]+)"\s*:\s*"[^"]*"/.exec(l.text);
-    if (entry && NPM_SECTIONS.has(top)) declared.push({ name: entry[1], section: top });
+    const entry = /^\s*"([^"]+)"\s*:\s*"([^"]*)"/.exec(l.text);
+    if (entry && NPM_SECTIONS.has(top)) declared.push({ ...npmName(entry[1], entry[2]), section: top });
+    // `"dependencies": { "x": "1" }` on one line.
+    const inline = /^\s*"([^"]+)"\s*:\s*\{(.*)$/.exec(l.text);
+    if (inline && NPM_SECTIONS.has(inline[1])) {
+      for (const e of inline[2].matchAll(NPM_ENTRY)) declared.push({ ...npmName(e[1], e[2]), section: inline[1] });
+    }
     onLine(l, declared);
     const bare = l.text.replace(/"(?:[^"\\]|\\.)*"/g, '""');
     let opens = (bare.match(/[{[]/g) ?? []).length;
@@ -233,48 +248,51 @@ function walkCargo(lines, onLine) {
       if (own) declared.push({ name: own[2], section: own[1] });
     } else if (table && /(?:^|\.)(?:dev-|build-)?dependencies$/.test(table)) {
       const k = TOML_KEY.exec(l.text);
-      if (k) declared.push({ name: k[1], section: shown });
+      // `serde.workspace = true` is the dependency serde.
+      if (k) declared.push({ name: k[1].split(".")[0], section: shown });
     }
     onLine(l, declared);
   }
 }
 
 // An <artifactId> is a dependency only inside a <dependency>, and the name is group:artifact. The
-// group can sit after the artifact, so a block is reported when it closes.
+// group can sit after the artifact, so a block is reported when it closes. Tags are read in order
+// along each line, so a <dependency> written on one line counts. A BOM imported under
+// <dependencyManagement> (`<scope>import</scope>`) pins versions and adds no dependency.
+const MAVEN_TOKEN = /<(\/?)(dependency|exclusion|plugin|parent|extension|dependencyManagement)\b[^>]*?(\/?)>|<(groupId|artifactId|scope)>\s*([^<\s]+)\s*<\/(?:groupId|artifactId|scope)>/g;
+
 function walkMaven(lines, onLine) {
   const stack = [];
+  const found = new Map();
   let block = null;
   const flush = () => {
-    if (block?.artifact) {
+    if (block?.artifact && !(block.managed && block.scope === "import")) {
       const name = block.group ? `${block.group}:${block.artifact.name}` : block.artifact.name;
-      onLine(block.artifact.line, [{ name, key: block.artifact.name, section: "dependency" }]);
+      const at = block.artifact.line;
+      found.set(at, [...(found.get(at) ?? []), { name, key: block.artifact.name, section: "dependency" }]);
     }
     block = null;
   };
   for (const l of lines) {
-    let deferred = false;
-    for (const t of l.text.matchAll(/<(\/?)(dependency|exclusion|plugin|parent|extension)\b[^>]*?(\/?)>/g)) {
-      if (t[3]) continue;
-      if (!t[1]) {
-        stack.push(t[2]);
-        if (t[2] === "dependency") block = { group: null, artifact: null };
-      } else {
-        if (stack[stack.length - 1] === t[2]) stack.pop();
-        if (t[2] === "dependency") flush();
+    for (const t of l.text.matchAll(MAVEN_TOKEN)) {
+      if (t[2]) {
+        if (t[3]) continue;
+        if (!t[1]) {
+          stack.push(t[2]);
+          if (t[2] === "dependency") block = { group: null, artifact: null, scope: null, managed: stack.includes("dependencyManagement") };
+        } else {
+          if (stack[stack.length - 1] === t[2]) stack.pop();
+          if (t[2] === "dependency") flush();
+        }
+      } else if (stack[stack.length - 1] === "dependency" && block) {
+        if (t[4] === "groupId") block.group = t[5];
+        else if (t[4] === "scope") block.scope = t[5];
+        else block.artifact = { name: t[5], line: l.line };
       }
     }
-    if (stack[stack.length - 1] === "dependency" && block) {
-      const g = /<groupId>\s*([^<\s]+)\s*<\/groupId>/.exec(l.text);
-      const a = /<artifactId>\s*([^<\s]+)\s*<\/artifactId>/.exec(l.text);
-      if (g) block.group = g[1];
-      if (a) {
-        block.artifact = { name: a[1], line: l };
-        deferred = true;
-      }
-    }
-    if (!deferred) onLine(l, []);
   }
   flush();
+  for (const l of lines) onLine(l, found.get(l.line) ?? []);
 }
 
 function walkLines(lines, format, onLine) {
@@ -327,7 +345,7 @@ export function newDependencies(diffText) {
           line: l.line,
           side: "added",
           text: cut(l.text.trim()),
-          note: `${d.name} is new${where}. Check it exists, is the package meant and not a look-alike, and is a current major version.${indirect}`,
+          note: `${d.shown ?? d.name} is new${where}. Check it exists, is the package meant and not a look-alike, and is a current major version.${indirect}`,
           name: d.name,
           section: d.section ?? null,
         });

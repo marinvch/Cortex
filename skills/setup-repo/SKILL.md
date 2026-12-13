@@ -140,6 +140,8 @@ Writes nothing. Returns three buckets, and the difference between them is the wh
 
 Walk `missing` in the order it comes — the rank is control flow, so the first row is the first
 question. Each entry carries `why` (what was detected) and `brief` (what the body must contain).
+**Run `state.fastCheck.command` once before offering `stop-check`;** if it fails, show the row unticked
+with its first error. A check red before the session starts sends every changing turn back (ADR 0034).
 
 **A blocked row is named, never dropped.** `bands.yaml` waiting on `REVIEW.md` is a fact the user
 should hear once; an offer that silently vanishes is indistinguishable from a bug. One line each,
@@ -340,6 +342,8 @@ The loop artifacts are written here, from `${CLAUDE_PLUGIN_ROOT}/templates/loop/
 | `settings.hooks.json` | merged into `.claude/settings.json` | **merge, never replace** — read the file first |
 | `protected-paths.sh` | `.claude/hooks/` | the detected paths, as shell glob patterns |
 | `format-changed.sh` | `.claude/hooks/` | one `<glob>) <command> "$path" >/dev/null 2>&1 ;;` line per entry in `state.formatters`; none if it is empty |
+| `settings.task-tests.json`, `settings.stop-check.json` | merged into `.claude/settings.json` | **merge, never replace**; each only with its own script below |
+| `run-tests.sh`, `check-on-stop.sh` | `.claude/hooks/` | `TEST` with `state.commands.test`, never a watcher; `FAST_CHECK` with `state.fastCheck.command`, never the suite |
 | `intent-README.md`, `intent.md` | `intent/README.md`, `intent/TEMPLATE.md` | who accepts an intent |
 | `agent-evals.yml` | `.github/workflows/` | `{{TEST_CMD}}` with the detected test command; replace the `{{SETUP_STEPS}}` line with the toolchain and install steps from the repo's own CI, at that indentation, or delete it if there are none; keep checkout pinned by SHA with `persist-credentials: false`, and use the SHA the repo's own CI pins if it has one; cases live in `evals/cases/<name>/` |
 | `cortex-review.yml` | `.github/workflows/` | `{{CORTEX_REF}}` with `v` plus the version in `${CLAUDE_PLUGIN_ROOT}/VERSION`, so each PR runs the release that stamped it; keep checkout pinned by SHA with `persist-credentials: false`; leave it advisory, and tell the user that setting the repository variable `CORTEX_REVIEW_BLOCKING` to `true` makes a provable broken citation fail the PR |
@@ -383,8 +387,8 @@ values reproduce. That is what lets a later release update it safely.
    not record it, or the team edited it since. That is the rule above, kept by the command. Show
    the user the diff and ask. On a yes, run it again with `--force`; on a no, leave the file.
 
-`verification.md`, `playbook.md` and `settings.hooks.json` are **not recorded**: two are appended to
-`CLAUDE.md` and one merged into `settings.json`. Each is a block inside a file the team also writes.
+`verification.md`, `playbook.md`, `settings.hooks.json` and the two checks blocks are **not recorded**:
+two are appended to `CLAUDE.md` and three merged into `settings.json`. Each is a block inside a file the team also writes.
 Append a block with the CLI, never by hand: save the filled block to a file outside the repo and run
 `node "${CLAUDE_PLUGIN_ROOT}/index/cortex-section.mjs" . --append CLAUDE.md --from <that file>`. It
 gives the block the line endings `CLAUDE.md` already has, so a CRLF checkout is not left with both
@@ -483,14 +487,12 @@ remind them about.
   a section in `CLAUDE.md` is behind this release (the stamp record, `cortex-section.mjs`). Step 5.
 - **`.cortex/index/` and `.cortex/findings/` are generated** and gitignored. `.cortex/memory/` and
   `.cortex/stamps.json` are **committed** — that asymmetry is deliberate and worth explaining once.
-- **A hook that asks a human belongs at the release gate, not the build.** An approval prompt
-  during implementation puts a person on the critical path of every session running in parallel,
-  which is the bottleneck this whole loop exists to remove.
+- **A hook that asks a human belongs at the release gate, not the build.** A prompt mid-build puts
+  a person on the critical path of every parallel session, the bottleneck this loop removes.
 - **The indexer resolves imports by convention**, so dynamically loaded files look like orphans.
   Present orphans as "worth checking", never "safe to delete".
-- **On a monorepo**, offer to run against one package rather than the whole tree when the top-level
-  file count is very large. The commands are detected at the root, so a repo keeping its manifests
-  one level down reports none — say that rather than inventing them.
+- **On a monorepo**, offer to run against one package when the tree is very large. Commands are
+  detected at the root, so manifests one level down report none — say so rather than invent them.
 
 ## Where the shape came from
 

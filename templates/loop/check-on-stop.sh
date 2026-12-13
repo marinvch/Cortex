@@ -34,13 +34,15 @@ run_check() {
 {{FAST_CHECK}}
 }
 
-check() { # record-file fingerprint
+# The record takes the fingerprint AFTER the check ran: a check that writes into the tree (a build
+# cache, emitted files) would otherwise change it itself, and every later turn would run it again.
+check() { # record-file
   local out
   if out=$(run_check 2>&1); then
-    [ -n "$1" ] && printf '%s pass\n' "$2" > "$1"
+    [ -n "$1" ] && printf '%s pass\n' "$(fingerprint)" > "$1"
     return 0
   fi
-  [ -n "$1" ] && printf '%s fail\n' "$2" > "$1"
+  [ -n "$1" ] && printf '%s fail\n' "$(fingerprint)" > "$1"
   printf '%s\n' "$out" | tail -n 120 >&2
   echo "check-on-stop: the fast check failed on the code this turn changed. Fix it before ending the turn." >&2
   return 2
@@ -48,7 +50,7 @@ check() { # record-file fingerprint
 
 # Outside a git repo nothing says what changed, so the check runs on every turn rather than never.
 if ! git rev-parse --git-dir >/dev/null 2>&1; then
-  check "" ""
+  check ""
   exit $?
 fi
 
@@ -87,5 +89,5 @@ else
   fi
 fi
 
-check "$record" "$now"
+check "$record"
 exit $?

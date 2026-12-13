@@ -66,9 +66,12 @@ at other points. Whether that reason still applies is the first decision.
 
 ## Decisions locked
 
-1. **The checks are a new loop row, `checks`, not part of the `hooks` row.** The `hooks` row
-   promises what its two scripts do and nothing else (see its comment in `loop.mjs`). A row of its
-   own can be offered, refused and recorded on its own.
+1. **The checks are new loop rows, not part of the `hooks` row.** The `hooks` row promises what its
+   two scripts do and nothing else (see its comment in `loop.mjs`). A row of its own can be offered,
+   refused and recorded on its own. *Refined 2026-12-05 in step 4:* two rows, `task-tests` and
+   `stop-check`, each with its own script and settings block. A row's whole-file stamps are a fixed
+   list, and a repo with tests but no typecheck or linter (any Maven repo) would otherwise get a
+   settings block naming a script it was never given.
 2. **`TaskCompleted` runs the tests.** It runs the one-shot test command `loop.mjs` already
    detects (`ONE_SHOT_TEST_SCRIPTS`; a watch script would hang the hook) and exits 2 on failure.
    This is the documentation's own example for this event.

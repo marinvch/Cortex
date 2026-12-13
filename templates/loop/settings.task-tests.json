@@ -1,0 +1,15 @@
+{
+  "//": "Written by /setup-repo (ADR 0034). When a task is marked complete, run-tests.sh runs this repo's tests and keeps the task open if they fail. It fires when the session marks a task complete with the task tools; a subagent finishing does not fire it. The command ends in `|| exit 2` because Claude Code lets the task close when a hook fails with any other code, so a missing or crashing script would switch the check off silently.",
+  "hooks": {
+    "TaskCompleted": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PROJECT_DIR}/.claude/hooks/run-tests.sh\" || exit 2"
+          }
+        ]
+      }
+    ]
+  }
+}

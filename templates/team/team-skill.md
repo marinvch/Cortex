@@ -51,7 +51,9 @@ before updating.
 ## 3. Build and check
 
 1. `tester` writes the failing test and shows it red.
-2. `implementer` makes the change inside the planned files until the test is green.
+2. `implementer` makes the change inside the planned files until the test is green. When it
+   stops at its attempt limit with the test still red, put its red output, diff and attempts to the
+   developer, and run nothing further until they decide.
 3. `reviewer` checks the change independently: it runs it, exercises what sits next to it, and
    reads the diff against the repo's documents. Run `/review-change` and give it the output. Hand
    it the diff, the plan and the acceptance criteria. Leave out the Implementer's account of the

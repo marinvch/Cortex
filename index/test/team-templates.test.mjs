@@ -280,6 +280,27 @@ test("the three debating roles point at the team skill, and only point — the l
   for (const role of ["implementer", "project-manager"]) assert.ok(!source(role).includes(DEBATE), `${role} does not debate`);
 });
 
+test("the Implementer stops after two attempts at the same red test and hands back the evidence", () => {
+  // "Change the code until it is green" had no bound, so a stuck Implementer looped inside one task.
+  const body = source("implementer").replace(/\s*\n\s*/g, " ");
+  assert.match(body, /Two attempts is the limit/, "no attempt limit");
+  assert.match(body, /still red after your second change, stop:/, "the limit does not stop the work");
+  assert.match(body, /return the red output, your last diff and what each attempt tried/, "the evidence is not handed back");
+  assert.match(body, /do not make a third/, "a third attempt is not ruled out");
+  // The other half: a red hand-back has somewhere to go, and the Tester does not "fix" the test.
+  const skill = source("team-skill").replace(/\s*\n\s*/g, " ");
+  assert.match(skill, /stops at its attempt limit with the test still red, put its red output, diff and attempts to the developer/, "the team skill does not route a red hand-back");
+  // The number lives in the Implementer alone, as the debate's lives in the team skill alone.
+  assert.doesNotMatch(skill, /\b(two|2) attempts\b/, "the attempt limit's number is the Implementer's to state");
+  assert.match(source("tester").replace(/\s*\n\s*/g, " "), /If it is still red, report red with the output/, "the Tester has no step for a red hand-back");
+});
+
+test("no role template cites a path inside the Cortex repository", () => {
+  // These files are stamped into another repo, where Cortex's own templates/ tree does not exist; a
+  // role told to cite path:line must not itself cite a dead path (#709 review).
+  for (const role of ROLES) assert.doesNotMatch(source(role), /\btemplates\/(loop|team)\//, `${role} cites a Cortex-internal path`);
+});
+
 test("the Tester's fence is a hook in its own frontmatter, covering every edit tool it holds", () => {
   // #457 removed a promised test-file lock no template provided. The body may say the hook refuses
   // an edit only because this frontmatter declares one and templates/team/test-paths.sh exists.

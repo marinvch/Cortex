@@ -20,6 +20,10 @@ this project now versions independently of any package manager (see `VERSION`).
 
 ### Fixed
 
+- **The team's Implementer stops after two attempts at the same red test.** `templates/team/implementer.md`
+  said "change the code until it is green" with no bound, so a stuck Implementer could loop inside one
+  task. It now returns the red output, its last diff and what each attempt tried, matching the two
+  continuations in `templates/loop/agent-evals.yml`.
 - **The README's install table names product owners and business analysts**, and the site sync knows their
   two pages.
 - **Five Claude Code rules quote the docs as they now read.** The skills, hooks and Code Review pages

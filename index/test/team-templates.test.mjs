@@ -280,6 +280,15 @@ test("the three debating roles point at the team skill, and only point — the l
   for (const role of ["implementer", "project-manager"]) assert.ok(!source(role).includes(DEBATE), `${role} does not debate`);
 });
 
+test("the Implementer stops after two attempts at the same red test and hands back the evidence", () => {
+  // "Change the code until it is green" had no bound, so a stuck Implementer looped inside one task.
+  // The bound matches templates/loop/agent-evals.yml: two continuations, then a person decides.
+  const body = source("implementer").replace(/\s*\n\s*/g, " ");
+  assert.match(body, /Two attempts is the limit/, "no attempt limit");
+  assert.match(body, /return the red output, your last diff/, "the evidence is not handed back");
+  assert.match(body, /do not make a third/, "a third attempt is not ruled out");
+});
+
 test("the Tester's fence is a hook in its own frontmatter, covering every edit tool it holds", () => {
   // #457 removed a promised test-file lock no template provided. The body may say the hook refuses
   // an edit only because this frontmatter declares one and templates/team/test-paths.sh exists.

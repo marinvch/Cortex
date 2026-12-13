@@ -295,10 +295,9 @@ Cortex will write, in one pass:
   [a]ll   [p]ick a subset   [n]one
 ```
 
-**A row that changes more than its files says so.** A worklist row with an `effect` gets that
-sentence under its paths, as the Team row above shows. A path does not tell the user that the
-playbook changes how every later session starts, and a yes to something they were not told is not
-consent.
+**A row that changes more than its files says so.** A worklist row with an `effect` gets that sentence
+under its paths, as the Team row above shows. A path does not tell the user that the playbook changes
+how every later session starts, and a yes to something they were not told is not consent.
 
 Name the ADR directory the scaffold will use. It is `docs/adr/`, or `adr/` when `docs/` is a
 published site ([`/write-context-docs`](../write-context-docs/SKILL.md) step 3).
@@ -325,6 +324,7 @@ what drifts.
 | the plugin bundle | `node "${CLAUDE_PLUGIN_ROOT}/mcp/ai-os.js" setup-plugins --tier <tier> --scope user`, once per tier they picked. `/connect-mcp` is the same step typed by a person |
 | `.cortex/memory/` | create it, and say it is **committed** on purpose |
 | the team plugin (`team-plugin`) | `node "${CLAUDE_PLUGIN_ROOT}/index/cortex-shared-plugin.mjs" . --write`. It merges and refuses a file that does not parse; never hand-edit the JSON |
+| the other agents (`other-agents`) | the row's `command`, which runs `tools/cortex-setup.mjs`; never write their files by hand. Say its `CORTEX_HOME` line (`cortexHome`) and its `manual` step, and follow its `brief`. Codex is not in the command: its `effect` holds the line each developer runs |
 
 `team-plugin` is offered only on a team's repo: the `work` profile or a team-brain connector. Its
 offer says what committing it does not do: once a teammate trusts the folder, Claude Code registers

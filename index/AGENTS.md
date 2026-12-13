@@ -341,6 +341,15 @@ Its rules are in its comments and `loop.test.mjs`; the second-round rows are `SE
   off four GitHub clones (kapi-sprints has no workflows and now waits on its brief alone), with
   seven guards mutated. Do both again when a row
   or a detector changes — fixtures here share the author's blind spots.
+- **The other agents — `lib/other-agents.mjs` (#708).** A file Cortex wrote is no evidence: a
+  `GEMINI.md` or `copilot-instructions.md` that only points at `AGENTS.md` would open the row on
+  every served repo. The config reader repeats `mergeJsonServer`'s keep-or-refuse rule, because a
+  stamped CI run loads this module and its digest covers no `tools/`; `test/other-agents.test.mjs`
+  holds the two together. Validated on this repo (its `GEMINI.md` is a pointer: no row),
+  llgcode/draw2d (Copilot) and JustinBeckwith/retry-axios (Gemini CLI). The row's command names only the
+  agents with a project config; Codex gets its own line, because a user-scope refusal stops
+  `cortex-setup` from writing anything. Each guard was mutated; the one that survived the first run,
+  the size limit on a pointer, has a test now.
 
 ### The Claude-setup checker — `lib/claude-setup.mjs`
 

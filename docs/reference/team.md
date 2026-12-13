@@ -90,7 +90,11 @@ environment values, and the whole text passes the secret gate before it is writt
 ## Using Cortex with Copilot, Gemini CLI or Codex
 
 A team's developers rarely share one agent. The brain is the MCP server plus the `cortex` CLI, and
-both work the same from any agent. From the repo, with a clone of Cortex:
+both work the same from any agent. `/setup-repo` offers this as its `other-agents` row when the repo
+shows Copilot or Gemini CLI (their folders, or an instruction file with text of its own, not only a
+pointer at `AGENTS.md`), and names Codex and Cursor there when it sees them. Codex or Cursor alone
+gets no row. Codex is configured per user, so the row's command leaves it out and gives the line each
+developer runs on their own machine. To run it yourself, from the repo, with a clone of Cortex:
 
 ```bash
 node /path/to/cortex/tools/cortex-setup.mjs --agents copilot,gemini,codex          # the plan; writes nothing

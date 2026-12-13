@@ -149,9 +149,12 @@ If the repo already has an `AGENTS.md` or `CLAUDE.md`, run `/trim-agent-docs` be
 
 **A team with mixed agents — Claude, Copilot, Gemini CLI, Codex.** The context layer is plain
 `AGENTS.md` plus shims, so every agent reads the same file. The lead runs `/create-team` once; each
-product repo runs `/join-team`. `tools/cortex-setup.mjs --agents copilot,gemini,codex` registers the
-Cortex server in each agent's own config. [Cortex on a team](docs/reference/team.md) covers asks,
-trackers, endpoint contracts and which Copilot surfaces read `AGENTS.md`.
+product repo runs `/join-team`. When `/setup-repo` sees Copilot or Gemini CLI in a repo, it offers
+its `other-agents` row, which registers the Cortex server in each agent's own config
+([how it decides](docs/reference/team.md#using-cortex-with-copilot-gemini-cli-or-codex)).
+`tools/cortex-setup.mjs --agents copilot,gemini,codex` does the same by hand.
+[Cortex on a team](docs/reference/team.md) covers asks, trackers, endpoint contracts and which
+Copilot surfaces read `AGENTS.md`.
 
 **A private copy for an organisation or a homelab.** Host Cortex in a private repository you
 control, keep this repository as an `upstream` remote, and point Cortex at your copy as its source.

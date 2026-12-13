@@ -35,6 +35,14 @@ destination on your company's [approved list](#approved-destinations-on-work).
     creating the file if there is none, and leaves every other key as it was. It refuses a file that
     does not parse as JSON, and writes nothing then. `--hook`, a separate choice, first stamps
     `.claude/hooks/guard-irreversible.sh` and records it, then adds the PreToolUse hook that runs it.
+  - `cortex-safe-to-run.mjs --write` adds a `### Safe to run` list to the end of the
+    `## Verifying your work` section of `CLAUDE.md`, and the same commands to `permissions.allow`
+    in `.claude/settings.json`, leaving every other line and key as they were. It refuses a settings
+    file that does not parse, or a `CLAUDE.md` without that section, and writes nothing then.
+    `--log`, a separate choice, also stamps `.claude/hooks/log-refusal.sh`, wires it as a
+    PermissionDenied hook, and adds `.cortex/refusals.log` to `.gitignore`. That log stays on your
+    machine: the hook writes the refused command and auto mode's reason into it, and nothing reads it
+    but you.
   - `cortex-section.mjs --append CLAUDE.md --from <file>` adds a block to the end of a markdown
     file in the repo, in that file's own line endings, and changes nothing already in it.
   - `cortex-section.mjs --replace team` rewrites the `## Working as a team` section of `CLAUDE.md`,

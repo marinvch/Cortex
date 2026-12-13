@@ -7,6 +7,25 @@ this project now versions independently of any package manager (see `VERSION`).
 
 ### Added
 
+- **A `safe-to-run` loop row lists the commands Claude may run without asking** (#715). It proposes
+  only commands the repo itself defines: `package.json` scripts for test, lint, build, typecheck and
+  format, Makefile targets, tox, nox, pytest and ruff config, Cargo, Go, and the Maven or Gradle
+  lifecycle. Scripts that start a watcher are left out. `node index/cortex-safe-to-run.mjs .` prints
+  the list for review and writes nothing. `--write --drop "<command>,..."` writes the rest twice from
+  the same list. One copy is a `### Safe to run` subsection at the end of the `CLAUDE.md`
+  verification block. The other is one exact `Bash(<command>)` entry per command in
+  `permissions.allow` in `.claude/settings.json`. It never writes a wildcard, a shell, a runner such
+  as `npx`, or a bare tool. Deny still wins: a command a deny or ask rule matches, the guards row's
+  included, is left off the list, and `deny` is never touched. Once the subsection exists it is the
+  list, so a struck command stays struck. The merge follows the guards discipline: it appends and never
+  replaces, and it refuses a settings file that does not parse, or a `CLAUDE.md` with no verification
+  block, writing nothing then. A separate yes/no, unticked by default, adds `--log`. That stamps
+  `templates/loop/log-refusal.sh` as a `PermissionDenied` hook. The hook appends one line per
+  refused Bash or PowerShell call to `.cortex/refusals.log`, which is gitignored. The event fires
+  only for auto mode's refusals, never for a deny rule, a `PreToolUse` hook or a dialog answered no,
+  and the offer says so. Four rules back it, each quoting its page: `permission.allow.exact-match`,
+  `permission.bash.runner-not-stripped`, `hook.permission-denied.logs` and
+  `hook.permission-denied.not-for-rules`.
 - **A `guards` loop row denies actions that cannot be undone** (#729). On a yes,
   `index/cortex-guards.mjs . --write` merges `Read(./.env)` and `Read(./.env.*)` into
   `permissions.deny` in `.claude/settings.json`. It also merges `!` carve-outs for `.env.example`,

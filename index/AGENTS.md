@@ -9,7 +9,7 @@ holds the rules for that module alone — read it before editing the module.
 - **Nothing here may modify a target repository**, except by writing under `.cortex/`. `findings`
   returns data; `/write-context-docs` is the separate skill that applies changes. This separation is
   what makes "the user decides" structural rather than a promise a model has to keep — if you add
-  a write to a source file here, you have broken the product's central claim. **Six named
+  a write to a source file here, you have broken the product's central claim. **Seven named
   exceptions.** The first is `cortex-stamps.mjs`, in two commands. `stamp` writes one file
   `/setup-repo` was told to stamp, renders and records it in the same act (`stampFile`), and refuses
   to write over a file the record does not hold or one edited since, unless `--force` carries the
@@ -49,6 +49,15 @@ holds the rules for that module alone — read it before editing the module.
   names a missing script. The hook is a yes/no of its own and is never written without the flag: a
   PreToolUse hook on Bash stops a `/ship` watch from starting, and `core/test/claude-code.test.js`
   allows this one only while the row and the CLI say so.
+  The seventh, **`cortex-safe-to-run.mjs --write`** (#715), writes the `### Safe to run` list at the
+  end of the CLAUDE.md verification block and one exact `Bash(<command>)` entry per command into
+  `permissions.allow`, both from `safeToRunCommands` (`lib/loop.mjs`), which names only commands the
+  repo defines. Settings follow the guards discipline (`lib/safe-to-run.mjs`); the CLAUDE.md
+  insertion is read back as exactly one new section with every other byte in place, and is refused
+  with no verification block. Once the list exists it is the source, so never regenerate it over the
+  team's edits. `assertNarrow` refuses any wildcard, shell, runner or bare tool, and a command a deny
+  or ask rule matches is left out. `--log` stamps `log-refusal.sh` through `stampFile` and wires a
+  PermissionDenied hook, never a PreToolUse or PermissionRequest one.
 - **Tests that count loop rows delete `CORTEX_PROFILE` at the top of the file**, because a developer
   on a work profile must get CI's answers. Which repo is a team's is `teamServed`
   (`lib/shared-plugin.mjs`).

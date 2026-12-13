@@ -841,8 +841,8 @@ test("rows that write under .claude/ say so, and only those", () => {
   }
   assert.deepEqual(
     plan.missing.filter((e) => e.protectedWrites.length).map((e) => e.id).sort(),
-    ["guards", "hooks", "task-tests", "team", "verifier"],
-    "the five .claude/ rows are what is left (no linter or typecheck, so no stop-check)",
+    ["guards", "hooks", "safe-to-run", "task-tests", "team", "verifier"],
+    "the six .claude/ rows are what is left (no linter or typecheck, so no stop-check)",
   );
   assert.ok(plan.missing.every((e) => e.protectedWrites.length), "and nothing else is missing");
   rmSync(root, { recursive: true, force: true });
@@ -922,7 +922,8 @@ test("no row names an artifact that no template provides", () => {
         assert.doesNotMatch(text, /\block\b/i, `${e.id} promises a lock no template provides: ${text}`);
         const own = new Set(e.paths.map((p) => p.replace(/#.*$/, "").split("/").filter(Boolean).pop()));
         for (const [name] of text.matchAll(/[\w.-]+\.(?:sh|ya?ml|json|md)\b/g)) {
-          const ok = chain.has(name) || own.has(name) || fsExists(new URL(name, here)) ||
+          // A manifest the row cites as evidence (safe-to-run's "package.json") is the repo's own file.
+          const ok = chain.has(name) || own.has(name) || fsExists(new URL(name, here)) || fsExists(join(root, name)) ||
             plan.state.protectedPaths.includes(name) || name === plan.state.ci;
           assert.ok(ok, `${e.id} names ${name}, which no template provides`);
         }

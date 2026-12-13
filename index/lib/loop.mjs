@@ -33,6 +33,10 @@ import { readOtherAgents, setupPaths } from "./other-agents.mjs";
 import { sharedPluginStatus, teamServed } from "./shared-plugin.mjs";
 import { TEAM_STAMPS, teamState } from "./team.mjs";
 import { GUARD_SCRIPT, GUARD_SCRIPT_REL, guardsStatus } from "./guards.mjs";
+import { LOG_REL, LOG_SCRIPT, LOG_SCRIPT_REL, safeToRunStatus } from "./safe-to-run.mjs";
+
+// Where the safe-to-run row writes its list: a subsection of the verification block (#715).
+const CLAUDE_MD_SAFE = "CLAUDE.md#Safe to run";
 
 // Where /setup-repo stamps its verifier. The verifier row stamps it here, and the team row offers the
 // agent found here the upgrade to the Reviewer (T9) — one location, read by both.
@@ -478,6 +482,122 @@ function detectFastCheck(root, commands) {
   return commands.lint ? { command: commands.lint, kind: "lint" } : null;
 }
 
+// ---------------------------------------------------------------------------
+// Safe to run — the commands Claude may run without asking (#715)
+// ---------------------------------------------------------------------------
+
+// The safe-to-run row turns this list into `permissions.allow` entries and a `### Safe to run`
+// subsection of the verification block, both from the one array this returns (lib/safe-to-run.mjs).
+// It starts from the commands above, so the verification table and the list never disagree on what
+// `test` is, and adds the checks a repo defines that the table has no row for: a typecheck, a
+// format script, and the Python, Rust and Go toolchains whose config is the declaration.
+//
+// Declared, never assumed, like every command here — and narrower than the formatter list: a
+// formatter `detectFormatters` reads off a config file is run by the after-edit hook on one file,
+// while an allow rule lets Claude run the command whenever it likes, so only a script or target the
+// repo named is taken. Nothing through `npx`: Claude Code does not strip a runner before matching
+// (core/claude-code.js, permission.bash.runner-not-stripped), so an `npx` rule would approve
+// whatever follows it. A script that starts a watcher is left out, because an approved command that
+// never exits hangs the session it was approved for.
+//
+// `detectCommands` is left as it was. Teaching it Cargo or Go would move the verification and
+// verifier rows for every such repo; the list here is additive and nothing else reads it.
+
+const FORMAT_SCRIPTS = ["format", "format:check", "fmt"];
+const MAKE_EXTRA_TARGETS = [["format", "format"], ["fmt", "format"], ["check", "check"]];
+
+function scriptOf(command, pm) {
+  if (command === `${pm} test`) return "test";
+  const m = new RegExp(`^${pm} run (\\S+)$`).exec(command);
+  return m ? m[1] : null;
+}
+
+/**
+ * The commands this repo defines that Claude may run without asking, as
+ * `[{ command, kind, source }]` in a stable order, no command twice. Empty when it defines none.
+ */
+export function safeToRunCommands(root) {
+  const out = [];
+  const add = (command, kind, source) => {
+    if (command && !out.some((c) => c.command === command)) out.push({ command, kind, source });
+  };
+  const makefileName = read(root, "Makefile") !== null ? "Makefile" : read(root, "makefile") !== null ? "makefile" : null;
+  const targets = new Set();
+  for (const line of (makefileName ? read(root, makefileName) : "").split("\n")) {
+    const m = /^([A-Za-z0-9_.-]+)\s*:(?!=)/.exec(line);
+    if (m && m[1] !== ".PHONY") targets.add(m[1]);
+  }
+  let pkg = null;
+  try {
+    pkg = JSON.parse(read(root, "package.json") ?? "null");
+  } catch {
+    pkg = null; // A manifest that does not parse declares nothing.
+  }
+  const scripts = pkg && typeof pkg.scripts === "object" && pkg.scripts ? pkg.scripts : {};
+  const pm = packageManager(root, pkg);
+  const declared = (n) => typeof scripts[n] === "string" && scripts[n].trim();
+  const jvm = has(root, "pom.xml")
+    ? "pom.xml"
+    : ["build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts"].find((f) => has(root, f));
+  const sourceOf = (command) =>
+    command.startsWith("make ") ? makefileName : /^(\.\/)?(mvnw|mvn|gradlew|gradle) /.test(command) ? jvm : "package.json";
+
+  // The verification table's commands first, then the fast check when it is a typecheck.
+  const { commands } = commandsWithNotes(root);
+  const fast = detectFastCheck(root, commands);
+  const seed = [["test", commands.test], ["lint", commands.lint], ["build", commands.build]];
+  if (fast?.kind === "typecheck") seed.push(["typecheck", fast.command]);
+  for (const [kind, command] of seed) {
+    if (!command) continue;
+    const source = sourceOf(command);
+    // `detectCommands` vets only the test script for a watcher; a `build` of `tsc --watch` is caught here.
+    const name = source === "package.json" ? scriptOf(command, pm) : null;
+    if (name && scriptWatches(name, scripts)) continue;
+    add(command, kind, source);
+  }
+
+  // A format script or target. A Makefile `check` target is the repo's own aggregate check.
+  for (const [t, kind] of MAKE_EXTRA_TARGETS) if (targets.has(t)) add(`make ${t}`, kind, makefileName);
+  for (const n of FORMAT_SCRIPTS) if (declared(n) && !scriptWatches(n, scripts)) add(`${pm} run ${n}`, "format", "package.json");
+
+  // Python: the tool's own config is the declaration.
+  const pyproject = read(root, "pyproject.toml") ?? "";
+  const toxIni = read(root, "tox.ini");
+  const setupCfg = read(root, "setup.cfg") ?? "";
+  if (toxIni !== null || /^\[tool\.tox\]/m.test(pyproject)) add("tox", "test", toxIni !== null ? "tox.ini" : "pyproject.toml");
+  if (has(root, "noxfile.py")) add("nox", "test", "noxfile.py");
+  const pytestAt = has(root, "pytest.ini")
+    ? "pytest.ini"
+    : /^\[tool\.pytest\.ini_options\]/m.test(pyproject)
+      ? "pyproject.toml"
+      : /^\[pytest\]/m.test(toxIni ?? "")
+        ? "tox.ini"
+        : /^\[tool:pytest\]/m.test(setupCfg)
+          ? "setup.cfg"
+          : null;
+  if (pytestAt) add("pytest", "test", pytestAt);
+  const ruffAt = has(root, "ruff.toml")
+    ? "ruff.toml"
+    : has(root, ".ruff.toml")
+      ? ".ruff.toml"
+      : /^\[tool\.ruff[\].]/m.test(pyproject)
+        ? "pyproject.toml"
+        : null;
+  if (ruffAt) add("ruff check", "lint", ruffAt);
+
+  // Rust and Go: the manifest declares the toolchain, and with it the toolchain's own lifecycle.
+  if (has(root, "Cargo.toml")) {
+    add("cargo build", "build", "Cargo.toml");
+    add("cargo test", "test", "Cargo.toml");
+  }
+  if (has(root, "go.mod")) {
+    add("go build ./...", "build", "go.mod");
+    add("go test ./...", "test", "go.mod");
+    add("go vet ./...", "lint", "go.mod");
+  }
+  return out;
+}
+
 // Whether a checks row is in place: its script is on disk AND settings.json runs it on the row's own
 // event. Either alone is not served — a script nothing runs checks nothing, an entry naming a missing
 // script fails, and run-tests.sh wired to Stop holds no task open. The settings are parsed rather than
@@ -499,7 +619,11 @@ function runsHook(root, settings, event, script) {
   );
 }
 
-// Whether every hook command in settings.json is the guard's. Stamping the guards row writes a hooks
+// The hooks a row other than the hooks row writes, each its own yes/no: the guards row's (#729) and the
+// safe-to-run row's refusal log (#715).
+const OPT_IN_HOOKS = [GUARD_SCRIPT, LOG_SCRIPT];
+
+// Whether every hook command in settings.json is the guard's or the refusal log's. Stamping the guards row writes a hooks
 // block, and the hooks row read any block as served — so a repo with protected paths would have been
 // told its protected-paths hook was in place when only the guard was. Unparseable settings say
 // nothing here, and the regex beside this keeps its old answer.
@@ -514,7 +638,7 @@ function onlyGuardHook(settings) {
     .flatMap((groups) => (Array.isArray(groups) ? groups : []))
     .flatMap((g) => (Array.isArray(g?.hooks) ? g.hooks : []))
     .map((h) => (typeof h?.command === "string" ? h.command.replace(/\\+/g, "/") : ""));
-  return commands.length > 0 && commands.every((c) => c.includes(`.claude/hooks/${GUARD_SCRIPT}`));
+  return commands.length > 0 && commands.every((c) => OPT_IN_HOOKS.some((script) => c.includes(`.claude/hooks/${script}`)));
 }
 
 // ---------------------------------------------------------------------------
@@ -766,7 +890,7 @@ export function readLoopState(root, index = null, overrides = {}) {
     intents: filesIn(root, "intent"),
     subagents: nonEmptyDir(root, ".claude/agents"),
     // Settings may exist without a hooks block; the gate is the block, not the file. A block holding
-    // only the guards row's hook is that row's, and does not serve this one.
+    // only the guards row's hook or the refusal log is that row's, and does not serve this one.
     hooks: /"hooks"\s*:/.test(settings) && !onlyGuardHook(settings),
     taskTests: runsHook(root, settings, "TaskCompleted", "run-tests.sh"),
     stopCheck: runsHook(root, settings, "Stop", "check-on-stop.sh"),
@@ -781,6 +905,9 @@ export function readLoopState(root, index = null, overrides = {}) {
     // The guards row (#729): which deny entries this repo should carry, which it lacks, and whether
     // the hook and its script are in place (`guards.mjs`).
     guards: guardsStatus(root, index),
+    // The safe-to-run row (#715): the commands the repo defines, the CLAUDE.md list and the allow
+    // entries made from it, and whether the refusal log is wired (`safe-to-run.mjs`).
+    safeToRun: safeToRunStatus(root, safeToRunCommands(root), { index }),
     // Copilot, Gemini CLI, Codex and Cursor, as the repo's own files show them (`other-agents.mjs`).
     otherAgents: readOtherAgents(root, { cortexHome: overrides.cortexHome }),
     // The agent team (plan step 14): which roles the repo's agents already play, what is offered,
@@ -1167,6 +1294,65 @@ export const LOOP_ARTIFACTS = [
       "a /ship or /steward watch will not start in this repo`. Only a yes adds --hook, which stamps " +
       ".claude/hooks/guard-irreversible.sh first. Exit 3 means that script is already there and Cortex did not write it: " +
       "show the diff and ask, and on a yes add --force. Say the row's `effect` in the offer.",
+  },
+  {
+    id: "safe-to-run",
+    stage: "build",
+    title: "Safe to run — the commands this repo defines, allowed without asking, and a refusal log on request",
+    // The log script is written only when the developer also says yes to the log (`--log`).
+    paths: (s) => [CLAUDE_MD_SAFE, ".claude/settings.json", ...(s.safeToRun.logWired ? [LOG_SCRIPT_REL] : [])],
+    // After the guards row: its deny rules are what this row's allow entries must never contradict.
+    rank: 54,
+    template: "settings.safe-to-run.json",
+    // No `stamps`, as in the guards row: the CLI stamps the log script through `stampFile`.
+    // A repo that defines no command has nothing to allow, which is not a gap.
+    applies: (s) => s.safeToRun.detected.length > 0 || s.safeToRun.section === "present",
+    // Served is the CLAUDE.md list there and every command on it allowed (`safeToRunStatus`), so a
+    // command the team struck from the list does not hold the row open.
+    present: (s) => s.safeToRun.served,
+    // The list goes under the verification block, so it waits on one that exists or is being offered.
+    // A settings file that does not parse is waited on, never overwritten.
+    when: (s) =>
+      s.safeToRun.settings !== "unreadable" &&
+      s.safeToRun.section !== "duplicate" &&
+      (s.safeToRun.section === "present" || s.verification || Boolean(s.commands.test || s.commands.build || s.commands.lint)),
+    needs: (s) => [
+      s.safeToRun.settings === "unreadable" && ".claude/settings.json that parses as JSON — Cortex merges into it and never overwrites it",
+      s.safeToRun.section === "duplicate" && "one Safe to run section in CLAUDE.md, not two",
+      s.safeToRun.section !== "present" && !s.verification && !(s.commands.test || s.commands.build || s.commands.lint) &&
+        "the verification block in CLAUDE.md — the list is written under it",
+    ],
+    why: (s) => {
+      const t = s.safeToRun;
+      if (t.settings === "unreadable") return t.problem;
+      const listed = t.commands.map((c) => c.command).join(", ") || "none";
+      const over = [
+        t.denied.length ? `${t.denied.map((c) => c.command).join(", ")} left out: a deny rule matches, and deny is checked before allow` : "",
+        t.asked.length ? `${t.asked.map((c) => c.command).join(", ")} left out: an ask rule matches, and ask is checked before allow` : "",
+      ].filter(Boolean).join("; ");
+      const tail = over ? `; ${over}` : "";
+      if (t.served) return `CLAUDE.md lists ${t.commands.length} command(s) as safe to run and .claude/settings.json allows each${tail}`;
+      if (t.logBroken) return `.claude/settings.json runs ${LOG_SCRIPT_REL} on a refusal, and it is not there${tail}`;
+      if (t.section === "present") {
+        return `CLAUDE.md lists ${listed} as safe to run, and .claude/settings.json allows ${t.rules.length - t.missing.length} of ${t.rules.length}${tail}`;
+      }
+      return `this repo defines ${listed} (${[...new Set(t.commands.map((c) => c.source))].join(", ")}), and nothing says Claude may run them without asking${tail}`;
+    },
+    command: () => `node "\${CLAUDE_PLUGIN_ROOT}/index/cortex-safe-to-run.mjs" . --write`,
+    effect:
+      "Claude Code runs each listed command without asking, exactly as written, in every later session in this repo; anything else still " +
+      "asks, and a deny rule still wins over an allow rule. A listed command runs whatever its script or target says. The refusal log is a " +
+      `separate yes/no: it appends each command auto mode refuses to ${LOG_REL}, gitignored, and logs nothing for a deny rule, a ` +
+      "hook, or a permission dialog you answer no. Removing the allow entries and the CLAUDE.md list undoes it.",
+    brief:
+      "First run the row's command without --write and show the user the list it prints, one command per line: these are the only " +
+      "commands the repo defines, and the user strikes any they do not want, passed as --drop \"<command>,<command>\". " +
+      "Then run the row's `command` as it is, never write these entries by hand: it writes the ### Safe to run list at the end of " +
+      "the CLAUDE.md verification block and the same commands as permissions.allow entries, keeps every other key, and writes " +
+      "nothing if it refuses. Exit 4 means the verification block is missing: write that row first. The log is its own yes/no, " +
+      `unticked by default: \`[ ] refusal log — appends each command auto mode refuses to ${LOG_REL}\`. Only a yes adds --log, ` +
+      "which stamps .claude/hooks/log-refusal.sh first. Exit 3 means that script is already there and Cortex did not write it: show " +
+      "the diff and ask, and on a yes add --force. Say the row's `effect` in the offer.",
   },
   {
     id: "intent",

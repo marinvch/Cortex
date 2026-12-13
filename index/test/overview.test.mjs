@@ -74,7 +74,7 @@ test("the churn window ends at the indexed commit, not at whenever the page is o
       ["rev-parse --is-shallow-repository", "false\n"],
       ["show -s --format=%ct", `${end}\n`],
       ["log 0123456789abcdef --since", inside.join("\n") + "\n"],
-      ["log -n 8", `${end}\x1fabc1234\x1fA Person\x1fa subject\n`],
+      ["log -n 8", `${end}\x1fabc1234\x1fa subject\n`],
     ]);
     const o = buildOverview(index(), root, { git, stale: false });
     assert.ok(git.calls.includes(`log 0123456789abcdef --since=@${end - CHURN_DAYS * DAY} --format=%ct`), "an absolute instant");
@@ -102,7 +102,7 @@ test("memory sits before commits on the same day, and its lag is measured agains
       ["rev-parse --is-shallow-repository", "false\n"],
       ["show -s --format=%ct", `${end}\n`],
       ["log 0123456789abcdef --since", ""],
-      ["log -n 8", `${end}\x1fbbb\x1fA\x1fnewer\n${end - 6 * DAY}\x1faaa\x1fA\x1fsame day\n`],
+      ["log -n 8", `${end}\x1fbbb\x1fnewer\n${end - 6 * DAY}\x1faaa\x1fsame day\n`],
     ]);
     const o = buildOverview(index(), root, { git });
     assert.deepEqual(o.timeline.map((e) => e.tag), ["bbb", "digest", "aaa"]);
@@ -214,11 +214,14 @@ test("memory still sits before the commits of its day when the day has several a
       ["rev-parse --is-shallow-repository", "false\n"],
       ["show -s --format=%ct", `${noon}\n`],
       ["log 0123456789abcdef --since", ""],
-      ["log -n 8", `${noon}\x1fccc\x1fA Person\x1fthe same day\n`],
+      ["log -n 8", `${noon}\x1fccc\x1fthe same day\n`],
     ]);
     const o = buildOverview(index(), root, { git });
     assert.deepEqual(o.timeline.map((e) => e.tag), ["note", "dream", "dream", "decision", "ccc", "note"]);
-    assert.equal(o.timeline[4].author, "A Person", "a commit keeps the author git gave it");
+    assert.equal(o.timeline[4].title, "the same day");
+    // #741: the page never shows who made a commit, so it does not carry the name either.
+    assert.ok(!("author" in o.timeline[4]), "a commit entry carries no author");
+    assert.ok(!git.calls.some((c) => /%a[nNeE]|%c[nNeE]/.test(c)), "git is never asked for a name or an email");
   } finally {
     done();
   }
@@ -236,7 +239,7 @@ test("a commit's timeline date and the status bar's date are the same UTC day", 
       ["rev-parse --is-shallow-repository", "false\n"],
       ["show -s --format=%ct", `${ts}\n`],
       ["log 0123456789abcdef --since", `${ts}\n`],
-      ["log -n 8", `${ts}\x1fabc1234\x1fA\x1fsubject\n`],
+      ["log -n 8", `${ts}\x1fabc1234\x1fsubject\n`],
     ]);
     const o = buildOverview(index(), root, { git });
     assert.ok(git.calls.some((c) => c.startsWith("log -n 8") && c.includes("%ct")), "the timeline asks git for a timestamp");
@@ -258,7 +261,7 @@ test("a shallow clone says churn is unavailable instead of drawing one commit as
       ["rev-parse --is-shallow-repository", "true\n"],
       ["show -s --format=%ct", `${end}\n`],
       ["log 0123456789abcdef --since", `${end}\n`],
-      ["log -n 8", `${end}\x1fabc1234\x1fA\x1fsubject\n`],
+      ["log -n 8", `${end}\x1fabc1234\x1fsubject\n`],
     ]);
     const o = buildOverview(index(), root, { git });
     assert.equal(o.shallow, true);

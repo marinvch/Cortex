@@ -131,17 +131,23 @@ function readChurn(git, commit, shallow) {
 // Dated in UTC, like `commitDate` and the churn window. This read `%cs` — the committer's own local
 // date — so a commit made at 01:00 in +09:00 sat a day later in the timeline than in the status bar
 // above it, on the same page. One convention, and the page says which one.
+//
+// No author is asked for (#741). The timeline draws a commit as its short id and subject and never
+// named who made it, yet `%an` rode along into the data the page inlines — and the page is published
+// and passed around, so every author's name shipped with it; a site sync had to blank them by hand.
+// Authors are personal data (stories.mjs says the same): what the page does not show, it does not
+// carry. A view that needs them later gets an explicit, off-by-default flag, not this field back.
 function readCommits(git, commit) {
   if (!commit) return [];
-  const log = git(["log", "-n", "8", commit, "--format=%ct%x1f%h%x1f%an%x1f%s"]);
+  const log = git(["log", "-n", "8", commit, "--format=%ct%x1f%h%x1f%s"]);
   if (log.error) return [];
   return log.out
     .split("\n")
     .filter(Boolean)
     .map((line) => {
-      const [ts, sha, author, subject = ""] = line.split("\x1f");
+      const [ts, sha, subject = ""] = line.split("\x1f");
       const date = Number(ts) ? isoDay(Number(ts)) : "";
-      return { date, time: "", kind: "commit", tag: sha, author, title: subject.length > 140 ? subject.slice(0, 139) + "…" : subject };
+      return { date, time: "", kind: "commit", tag: sha, title: subject.length > 140 ? subject.slice(0, 139) + "…" : subject };
     });
 }
 

@@ -67,6 +67,13 @@ this project now versions independently of any package manager (see `VERSION`).
 
 ### Fixed
 
+- **Cortex View no longer carries commit author names** (#741). The timeline shows a commit as its
+  short id and subject, yet `index/lib/overview.mjs` asked git for `%an` and the page inlined it, so
+  a published or shared page shipped the name of everyone who committed; the site sync had to blank
+  them by hand. Git is no longer asked for an author's name or email, and neither the page nor
+  `--json` holds one. A test renders a repo with two named committers and searches the whole page
+  and the JSON for their names and emails. A memory entry still shows the slug of the file it came
+  from, as before.
 - **The team's Implementer stops after two attempts at the same red test.** `templates/team/implementer.md`
   said "change the code until it is green" with no bound, so a stuck Implementer could loop inside one
   task. It now stops after two failed attempts and returns the red output, its last diff and what

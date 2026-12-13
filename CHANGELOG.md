@@ -105,7 +105,11 @@ this project now versions independently of any package manager (see `VERSION`).
   directories, is unchanged. Non-ASCII names are case-sensitive: `[[Първа]]` and `първа.md` are two
   ids. A file name with no letter or digit at all (`---.md`) is counted in the summary line and
   listed in Gaps instead of vanishing, ids are sorted and looked up bytewise, and a registered
-  repo whose file name holds a space is read as one file.
+  repo whose file name holds a space is read as one file. Ids of all-ASCII names are unchanged
+  byte for byte. A name that mixes ASCII with other characters gets a new id (`Café.md` was `caf`
+  and is now `café`; `Note — draft.md` was `note-draft`), so a `[[link]]` written to the old id
+  shows as dead and should be updated. The NFC and NFD spellings of the same name (macOS can store
+  NFD) are different ids, so a link typed in one form does not reach a file named in the other.
 - **Cyrillic is kept out of the display font in the navigator and Cortex View** (#743). With a page
   in Bulgarian, Bahnschrift's Bulgarian `locl` forms drew т as m and и as u, and spaced capitals made
   it worse. Note titles, reader headings, markdown headings, folder and area section names and

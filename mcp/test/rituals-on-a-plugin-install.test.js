@@ -124,10 +124,11 @@ test("/connect-mcp registers the plugin's server, not a vault path", () => {
   assert.match(text, /AI_OS_ROOT/, "the older name is mentioned for the reader who has it");
 });
 
-test("the README registers the server as cortex, by CORTEX_ROOT, and says an ai-os registration keeps working", () => {
-  // #552. The README is where a person copies the registration from, so it is where the old name
+test("the vault page registers the server as cortex, by CORTEX_ROOT, and says an ai-os registration keeps working", () => {
+  // #552. This section is where a person copies the registration from, so it is where the old name
   // came back from every time. The section, not the file: `.ai-os/` is named elsewhere on purpose.
-  const readme = readFileSync(join(REPO, "README.md"), "utf8");
+  // It moved from README.md to docs/reference/vault.md when the README became a front door.
+  const readme = readFileSync(join(REPO, "docs", "reference", "vault.md"), "utf8");
   const start = readme.indexOf("## Connect the live brain");
   const section = readme.slice(start, readme.indexOf("\n## ", start + 1));
   assert.ok(start > 0 && section.length > 300, "the section was found");

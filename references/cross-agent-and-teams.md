@@ -20,7 +20,7 @@ for each tool that just says "read AGENTS.md":
 |---|---|---|
 | Claude Code | only with no `CLAUDE.md` present; some sessions cannot | `CLAUDE.md` → `@AGENTS.md` |
 | Gemini CLI | only if configured; default is `GEMINI.md` | `GEMINI.md` → "see AGENTS.md" |
-| GitHub Copilot | on some surfaces: the README's Copilot table lists them | nothing from `/setup-repo` |
+| GitHub Copilot | on some surfaces: the Copilot table in [`docs/reference/team.md`](../docs/reference/team.md#using-cortex-with-copilot-gemini-cli-or-codex) lists them | nothing from `/setup-repo` |
 | Cursor | yes, nested too | nothing from `/setup-repo` |
 | Codex / Zed / Windsurf / Amp / Aider / Jules | yes | nothing |
 

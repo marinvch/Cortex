@@ -35,6 +35,19 @@ this project now versions independently of any package manager (see `VERSION`).
   `PreToolUse` hook the templates stamp reaches a shell tool, the page's example of a hook that
   blocks a watch. The page does not say an `Edit|Write` hook is clear; that is Cortex's reading.
 
+### Changed
+
+- **The README is a front door, and the reference moved to `docs/reference/`.** It now says what
+  Cortex does, who it is for, the three install commands, what a first `/setup-repo` run prints
+  (real output from the site demo's `legacy` repo), the five rituals used most, and where each role
+  starts. Install details, the setup sequence, what lands, the repo map and CLIs, team features,
+  privacy, the personal vault and the Tools table each have a page under `docs/reference/`, moved
+  with their text. The README now says plainly that Cortex's `/merge-work` is not Claude Code's
+  built-in `/ship`, and `docs/reference/install.md` gains "A private copy": a private repository
+  with Cortex as an `upstream` remote, since a GitHub fork of a public repository stays public.
+  `tools/test/tools-table.test.sh` and the `Connect the live brain` test read the new pages, and
+  `skills/sync-website/PAGES.md` points each route at them.
+
 ### Fixed
 
 - **The team's Implementer stops after two attempts at the same red test.** `templates/team/implementer.md`

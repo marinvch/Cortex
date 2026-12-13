@@ -112,7 +112,10 @@ at other points. Whether that reason still applies is the first decision.
 
 - **`templates/loop/settings.checks.json`**, merged into `.claude/settings.json` the way
   `settings.hooks.json` is. It adds a `TaskCompleted` entry and a `Stop` entry, each calling a
-  script and ending in `|| exit 2`, so a missing or crashing script blocks rather than being
+  script and ending in `|| exit 2`, so a crashing script blocks rather than being (2026-12-13: not
+  a missing one — for `Stop` and `TaskCompleted` exit 2 with a `No such file` error is
+  non-blocking, rule `hook.stop.missing-script-non-blocking`; the `hook-script-missing` finding
+  catches a deleted script)
   skipped silently. That is the reason already given in `settings.hooks.json`.
 - **`templates/loop/run-tests.sh`** (TaskCompleted). It runs `{{TEST}}`, sends its output to
   stderr, and exits 2 on failure with one line saying which task stayed open and why.

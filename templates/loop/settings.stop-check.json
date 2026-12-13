@@ -1,5 +1,5 @@
 {
-  "//": "Written by /setup-repo (ADR 0034). Before a turn ends, check-on-stop.sh runs this repo's typecheck or linter, but only when the turn changed HEAD, the diff or an untracked file, and sends Claude back if it fails. Stop fires after every response, so it never runs the test suite; that runs at task completion and in CI. After eight continuations in a row Claude Code ends the turn anyway. The command ends in `|| exit 2` so a missing or crashing script blocks instead of switching the check off silently.",
+  "//": "Written by /setup-repo (ADR 0034). Before a turn ends, check-on-stop.sh runs this repo's typecheck or linter, but only when the turn changed HEAD, the diff or an untracked file, and sends Claude back if it fails. Stop fires after every response, so it never runs the test suite; that runs at task completion and in CI. After eight continuations in a row Claude Code ends the turn anyway. The command ends in `|| exit 2` so a script that crashes blocks instead of switching the check off. A missing script does not block: for Stop, Claude Code treats exit 2 with a `No such file` error as a missing script and lets the turn end, so the claude-setup finding hook-script-missing is what catches a deleted script.",
   "hooks": {
     "Stop": [
       {

@@ -367,6 +367,13 @@ export const RULES = Object.freeze([
       "A hook that blocks by exiting 2 routes the same way as `reason`: Claude receives the stderr message as the explanation for why it should continue.",
   },
   {
+    id: "hook.stop.missing-script-non-blocking",
+    value: "No such file",
+    source: HOOKS,
+    evidence:
+      "when stdout is blank and stderr contains `No such file` or `can't open` in any letter case, Claude Code assumes a missing script, so exit 2 is a non-blocking error.",
+  },
+  {
     id: "hook.stop.block-cap",
     value: 8,
     source: HOOKS,

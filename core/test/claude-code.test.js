@@ -89,9 +89,13 @@ test("the AGENTS.md and mods rules are present and sourced from their pages", ()
     "agents-md.setting-loads-both",
     "agents-md.import-not-read-twice",
     "agents-md.min-version",
+    "claude-md.prompt-audit",
+    "claude-md.prompt-audit.min-version",
   ]) {
     assert.equal(rule(id).source, "https://code.claude.com/docs/en/memory", id);
   }
+  assert.equal(limit("claude-md.prompt-audit"), "/doctor prompt-audit");
+  assert.equal(limit("claude-md.prompt-audit.min-version"), "2.1.283");
   for (const id of [
     "mod.min-version",
     "mod.not-sandboxed",

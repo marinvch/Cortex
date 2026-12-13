@@ -6,10 +6,10 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { leavesNotLoaded, leavesNote } from "../lib/instructions.mjs";
+import { leavesNotLoaded, leavesNote, promptAuditNote } from "../lib/instructions.mjs";
 import { render } from "../lib/findings.mjs";
 import { nextSteps } from "../lib/next.mjs";
 import { rule } from "../../core/claude-code.js";
@@ -96,4 +96,29 @@ test("cortex-next carries the same sentence on the brief step, and only when it 
   const direct = make(["AGENTS.md", "src/auth/AGENTS.md"]);
   assert.ok(!nextSteps(direct).steps.find((s) => s.id === "brief").why.includes("routing table only"));
   rmSync(direct, { recursive: true, force: true });
+});
+
+// #733: Claude Code audits instruction files itself. The /setup-repo report points at it from the
+// glance list (setup-repo's SKILL.md body is evaled, so the pointer lives in code), and
+// /trim-agent-docs names it in its official lens.
+test("the findings report points at /doctor prompt-audit when the repo has instruction files", () => {
+  const r = rule("claude-md.prompt-audit");
+  assert.equal(r.value, "/doctor prompt-audit");
+  const some = [{ severity: "low", kind: "x", title: "T", detail: "D", evidence: [] }];
+  for (const paths of [["CLAUDE.md"], ["AGENTS.md"], ["src/api/AGENTS.md"], [".claude/skills/x/SKILL.md"], ["CLAUDE.local.md"]]) {
+    const note = promptAuditNote(paths);
+    assert.ok(note, paths.join(","));
+    assert.ok(note.includes("`/doctor prompt-audit`") && note.includes(`\`${r.id}\``) && note.includes(r.source), note);
+    assert.ok(note.includes("v2.1.283"), note);
+    assert.ok(render(indexOf(paths), [], { day: "2026-12-13" }).includes(`- ${note}`));
+    assert.ok(render(indexOf(paths), some, { day: "2026-12-13" }).includes(`- ${note}`));
+  }
+  assert.equal(promptAuditNote(["src/a.js", "README.md"]), null);
+  assert.ok(!render(indexOf(["src/a.js"]), [], { day: "2026-12-13" }).includes("prompt-audit"));
+});
+
+test("/trim-agent-docs names /doctor prompt-audit and the rule it rests on", () => {
+  const body = readFileSync(new URL("../../skills/trim-agent-docs/SKILL.md", import.meta.url), "utf8");
+  assert.ok(body.includes("`/doctor prompt-audit`"));
+  assert.ok(body.includes("`claude-md.prompt-audit`"));
 });

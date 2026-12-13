@@ -128,6 +128,13 @@ What the page says belongs in the file, and what does not
 If the repo's `/setup-repo` report already carries `claude-setup/claude-md-*` findings, start
 from those — they are the mechanical half of this lens, and this pass is the judgment half.
 
+**`claude-md.prompt-audit`** — Claude Code has its own audit: suggest the user run
+`/doctor prompt-audit` in a session (v2.1.283 or later, rule `claude-md.prompt-audit.min-version`).
+It finds instructions written for older models, references to files or commands that do not exist,
+and files that contradict each other, and proposes edits. Do not re-derive those here; this ritual
+keeps the line budget, the prune test, duplication and dead references, and adds what the audit
+does not: always-loaded bytes, and the hard rule on deleting prose.
+
 ## Pass 3 — Find missing structure
 The only pass that *adds*. Find directories that are high-churn, security/data sensitive, or hold an
 invariant an agent could break, **and** have no scoped `AGENTS.md` leaf. Read the code to confirm

@@ -19,7 +19,11 @@ fmval(){ awk -v k="$2" 'BEGIN{f=0} /^---[[:space:]]*$/{f++; next} f==1 && $0 ~ "
 label_of(){ local t; t="$(fmval "$1" title)"; [ -z "$t" ] && t="$(fmval "$1" name)"; [ -z "$t" ] && t="$(basename "$1" .md)"; printf '%s' "$t"; }
 layer_of(){ case "$1" in context) echo Context;; notes) echo Knowledge;; projects) echo Projects;; areas) echo Areas;; references) echo References;; decisions) echo Decisions;; daily) echo Daily;; resources) echo Resources;; inbox) echo Inbox;; .) echo Map;; *) echo "$1";; esac; }
 color_of(){ case "$1" in Context) echo '#eab308';; Knowledge) echo '#3b82f6';; Projects) echo '#f97316';; Areas) echo '#a855f7';; References) echo '#14b8a6';; Decisions) echo '#b45309';; Daily) echo '#06b6d4';; Resources) echo '#10b981';; Inbox) echo '#64748b';; Map) echo '#ec4899';; *) echo '#8b97ab';; esac; }
-jbody(){ awk 'BEGIN{f=0} NR==1&&/^---[[:space:]]*$/{f=1;next} f==1&&/^---[[:space:]]*$/{f=0;next} f==1{next} {gsub(/\r/,""); gsub(/\\/,"\\\\"); gsub(/"/,"\\\""); gsub(/\t/,"    "); printf "%s\\n",$0}' "$1"; }
+jbody(){ awk 'BEGIN{f=0} NR==1&&/^---[[:space:]]*$/{f=1;next} f==1&&/^---[[:space:]]*$/{f=0;next} f==1{next} {gsub(/\r/,""); gsub(/\\/,"&&"); gsub(/"/,"\\\\&"); gsub(/\t/,"    "); printf "%s\\n",$0}' "$1"; }
+# The replacements avoid backslash escapes, which awks read differently: "&&" doubles the matched
+# backslash and "\\\\&" puts one backslash before the matched quote, in gawk and mawk alike. The old
+# "\\\\" left a backslash single, so a note quoting \" in a shell command ended the JSON string and
+# the page's whole script failed to parse, leaving the map blank.
 jesc(){ sed -e 's/\\/\\\\/g; s/"/\\"/g'; }
 
 FILES="$(knowledge_files "$ROOT")"
@@ -97,7 +101,9 @@ cat > "$OUT" <<'HTMLA'
 <div class="view" id="v-gaps"><div class="pane" id="gpane"></div></div>
 </div><div id="tip"></div><div id="toast"></div><script>
 HTMLA
-printf 'const DATA=%s;\n' "$DATA" >> "$OUT"
+# "</" inside the inline script would end it early (a note that quotes "</script>"): "<\/" is the
+# same string to JSON and to JavaScript, and sed treats the replacement the same everywhere.
+printf 'const DATA=%s;\n' "$DATA" | sed 's#</#<\\/#g' >> "$OUT"
 cat >> "$OUT" <<'HTMLB'
 const $=s=>document.querySelector(s),ce=s=>document.getElementById(s);
 function esc(s){return String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));}

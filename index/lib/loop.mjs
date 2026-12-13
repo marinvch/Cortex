@@ -32,6 +32,7 @@ import { list as listMemory } from "../../core/memory.js";
 import { readOtherAgents, setupPaths } from "./other-agents.mjs";
 import { sharedPluginStatus, teamServed } from "./shared-plugin.mjs";
 import { TEAM_STAMPS, teamState } from "./team.mjs";
+import { GUARD_SCRIPT, GUARD_SCRIPT_REL, guardsStatus } from "./guards.mjs";
 
 // Where /setup-repo stamps its verifier. The verifier row stamps it here, and the team row offers the
 // agent found here the upgrade to the Reviewer (T9) — one location, read by both.
@@ -498,6 +499,24 @@ function runsHook(root, settings, event, script) {
   );
 }
 
+// Whether every hook command in settings.json is the guard's. Stamping the guards row writes a hooks
+// block, and the hooks row read any block as served — so a repo with protected paths would have been
+// told its protected-paths hook was in place when only the guard was. Unparseable settings say
+// nothing here, and the regex beside this keeps its old answer.
+function onlyGuardHook(settings) {
+  let parsed;
+  try {
+    parsed = JSON.parse(settings.replace(/^﻿/, ""));
+  } catch {
+    return false;
+  }
+  const commands = Object.values(parsed?.hooks && typeof parsed.hooks === "object" ? parsed.hooks : {})
+    .flatMap((groups) => (Array.isArray(groups) ? groups : []))
+    .flatMap((g) => (Array.isArray(g?.hooks) ? g.hooks : []))
+    .map((h) => (typeof h?.command === "string" ? h.command.replace(/\\+/g, "/") : ""));
+  return commands.length > 0 && commands.every((c) => c.includes(`.claude/hooks/${GUARD_SCRIPT}`));
+}
+
 // ---------------------------------------------------------------------------
 // Formatters — what the after-edit hook may run on the one file that changed
 // ---------------------------------------------------------------------------
@@ -746,8 +765,9 @@ export function readLoopState(root, index = null, overrides = {}) {
     intentHome: nonEmptyDir(root, "intent"),
     intents: filesIn(root, "intent"),
     subagents: nonEmptyDir(root, ".claude/agents"),
-    // Settings may exist without a hooks block; the gate is the block, not the file.
-    hooks: /"hooks"\s*:/.test(settings),
+    // Settings may exist without a hooks block; the gate is the block, not the file. A block holding
+    // only the guards row's hook is that row's, and does not serve this one.
+    hooks: /"hooks"\s*:/.test(settings) && !onlyGuardHook(settings),
     taskTests: runsHook(root, settings, "TaskCompleted", "run-tests.sh"),
     stopCheck: runsHook(root, settings, "Stop", "check-on-stop.sh"),
     evals: nonEmptyDir(root, "evals"),
@@ -758,6 +778,9 @@ export function readLoopState(root, index = null, overrides = {}) {
     // environment; `overrides.team` is how a test states it instead.
     team: teamServed(root),
     sharedPlugin: sharedPluginStatus(root),
+    // The guards row (#729): which deny entries this repo should carry, which it lacks, and whether
+    // the hook and its script are in place (`guards.mjs`).
+    guards: guardsStatus(root, index),
     // Copilot, Gemini CLI, Codex and Cursor, as the repo's own files show them (`other-agents.mjs`).
     otherAgents: readOtherAgents(root, { cortexHome: overrides.cortexHome }),
     // The agent team (plan step 14): which roles the repo's agents already play, what is offered,
@@ -1098,6 +1121,52 @@ export const LOOP_ARTIFACTS = [
       "settings.stop-check.json into .claude/settings.json — merge, never replace. Never the test " +
       "suite: Stop fires after every response. The script keeps its per-session record under the " +
       "git dir, so nothing is added to .gitignore.",
+  },
+  {
+    id: "guards",
+    stage: "build",
+    title: "Guards — deny rules for actions that cannot be undone, and a hook on request",
+    // The script is written only when the developer also says yes to the hook (`--hook`).
+    paths: [".claude/settings.json", GUARD_SCRIPT_REL],
+    // After the other settings.json rows: it is the same file, and the last of them to merge in.
+    rank: 53,
+    template: "settings.guards.json",
+    // No `stamps`. The row's CLI writes the script and records it through `stampFile`, so a later
+    // release can update it; LOOP_STAMPS is pinned to the skill's template table, which lists what
+    // the model stamps itself, and this row's files are the CLI's.
+    // Every repo can force-push and rm -rf, so the row applies everywhere. Served means every wanted
+    // deny entry, and no hook naming a script that is not there (`guardsStatus`). The hook itself is
+    // a yes/no of its own, so a repo that declined it is still served.
+    present: (s) => s.guards.served,
+    // Like team-plugin: a settings file that does not parse is waited on, never overwritten.
+    when: (s) => s.guards.settings !== "unreadable",
+    needs: [".claude/settings.json that parses as JSON — Cortex merges into it and never overwrites it"],
+    why: (s) => {
+      const g = s.guards;
+      if (g.settings === "unreadable") return g.problem;
+      const stacks = g.stacks.length
+        ? `; ${g.stacks.map((x) => `${x.label} detected (${x.evidence}), so its reset is denied too`).join("; ")}`
+        : "";
+      const hook = g.hookWired ? `, and runs ${GUARD_SCRIPT_REL} before each Bash call` : "";
+      if (g.served) return `.claude/settings.json denies all ${g.wanted.length} entries${hook}${stacks}`;
+      if (g.hookBroken) return `.claude/settings.json runs ${GUARD_SCRIPT_REL}, which is not there, so every Bash call is blocked${stacks}`;
+      return `a force push, git reset --hard, git clean -f and rm -rf cannot be undone, and .claude/settings.json denies ${g.wanted.length - g.missing.length} of the ${g.wanted.length} entries that stop them${stacks}`;
+    },
+    command: () => `node "\${CLAUDE_PLUGIN_ROOT}/index/cortex-guards.mjs" . --write`,
+    effect:
+      "Claude Code refuses these commands, and its file tools refuse to read .env files (not .env.example), in every later session in this repo. " +
+      "The rules refuse rm -rf only of /, ~, ., .. and .git written plainly, so rm -rf node_modules still runs, and so does an rm -rf " +
+      "of any other path, spelled any way, unless you take the hook. The hook is a " +
+      "separate yes/no: it refuses the same actions however they are spelled, and a command that only mentions one, and " +
+      "while it is in .claude/settings.json a /ship or /steward watch does not start in this repo. Removing the entries " +
+      "from .claude/settings.json undoes it.",
+    brief:
+      "Run the row's `command` as it is, never write these files by hand: it merges the deny entries, plus the detected " +
+      "stack's, into .claude/settings.json, keeps every other key, and writes nothing if it refuses the file. The hook is " +
+      "its own yes/no in the confirmation, unticked by default: `[ ] hook — refuses these actions however they are spelled; " +
+      "a /ship or /steward watch will not start in this repo`. Only a yes adds --hook, which stamps " +
+      ".claude/hooks/guard-irreversible.sh first. Exit 3 means that script is already there and Cortex did not write it: " +
+      "show the diff and ask, and on a yes add --force. Say the row's `effect` in the offer.",
   },
   {
     id: "intent",

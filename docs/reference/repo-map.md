@@ -69,6 +69,7 @@ node index/cortex-section.mjs .    # whether CLAUDE.md's team section is an olde
 node index/cortex-loop.mjs . --team architect,tester  # the team files, values and roster for those picks; writes nothing
 node index/cortex-impact.mjs src/a.ts --size  # one agent or the team for a task on these files, and why
 node index/cortex-shared-plugin.mjs .  # on a team repo: what --write would add to .claude/settings.json
+node index/cortex-guards.mjs .         # which deny rules --write would add to .claude/settings.json
 ```
 
 An agent can ask the import graph the same questions without a script. The `graph` MCP tool, in

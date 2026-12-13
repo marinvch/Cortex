@@ -13,11 +13,19 @@ import { POINTER_BYTES, pointsAtRootBrief } from "../lib/context-docs.mjs";
 import { readOtherAgents } from "../lib/other-agents.mjs";
 import { COPILOT_POINTER, GEMINI_SHIM } from "../../tools/_setup-agents.mjs";
 import { bothLayouts, newLayoutOnly } from "../../core/test/memory-fixture.js";
+import { GUARD_SCRIPT_REL, mergeGuards } from "../lib/guards.mjs";
 
 // The loop reads this machine's CORTEX_PROFILE for its team-plugin row. These tests describe a repo,
 // not a machine, so a developer on a work profile must get the same answers as CI. A test that is
 // about the profile states it through `teamServed(root, env)`.
 delete process.env.CORTEX_PROFILE;
+
+// The guards row (#729) applies to every repo, so a fixture whose loop is meant to be closed carries
+// it: the hook script, and the deny entries and hook merged into settings.json.
+function putGuards(put, settings = null) {
+  put(GUARD_SCRIPT_REL, "#!/usr/bin/env bash\n");
+  put(".claude/settings.json", mergeGuards(settings).text);
+}
 
 function repo(build) {
   const root = mkdtempSync(join(tmpdir(), "cortex-loop-"));
@@ -805,6 +813,7 @@ test("blocked artifacts do not hold complete open", () => {
     put("CLAUDE.md", "# P\n\n## Working as a team\n\nThis repo has single-job agents.\n");
     put("REVIEW.md");
     put("intent/README.md");
+    putGuards(put);
   });
   const plan = loopPlan(root, indexOf(["src/a.js"]));
   assert.equal(plan.complete, true, `still missing: ${plan.missing.map((e) => e.id).join(", ")}`);
@@ -832,8 +841,8 @@ test("rows that write under .claude/ say so, and only those", () => {
   }
   assert.deepEqual(
     plan.missing.filter((e) => e.protectedWrites.length).map((e) => e.id).sort(),
-    ["hooks", "task-tests", "team", "verifier"],
-    "the four .claude/ rows are what is left (no linter or typecheck, so no stop-check)",
+    ["guards", "hooks", "task-tests", "team", "verifier"],
+    "the five .claude/ rows are what is left (no linter or typecheck, so no stop-check)",
   );
   assert.ok(plan.missing.every((e) => e.protectedWrites.length), "and nothing else is missing");
   rmSync(root, { recursive: true, force: true });
@@ -1605,8 +1614,11 @@ test("the team row says what it changes for every later session, not only which 
     assert.ok(team.effect.includes(said), `the row names ${said}`);
     assert.ok(playbook.includes(said), `and the playbook still says ${said}`);
   }
-  // Rows that only add files say nothing, so the one that changes behaviour stands out.
-  const others = [...plan.missing, ...plan.present, ...plan.blocked].filter((e) => e.id !== "team");
+  // Rows that only add files say nothing, so the ones that change behaviour stand out: the team, and
+  // the guards row, whose deny rules and hook refuse commands in every later session.
+  const all = [...plan.missing, ...plan.present, ...plan.blocked];
+  assert.match(all.find((e) => e.id === "guards").effect, /every later session/);
+  const others = all.filter((e) => e.id !== "team" && e.id !== "guards");
   assert.ok(others.length > 5 && others.every((e) => e.effect === null));
 });
 
@@ -1886,6 +1898,7 @@ test("other agents: the sequence holds the loop step open while the row is missi
     put("REVIEW.md");
     put("intent/README.md");
     put("GEMINI.md", GEMINI_SHIM);
+    putGuards(put);
   });
   const look = () => {
     const seq = nextSteps(root, null);

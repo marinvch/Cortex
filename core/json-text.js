@@ -10,6 +10,10 @@
 //     array the team wrote, and a merge whose diff touches forty lines is not one anyone can review;
 //   - the caller parses the result again and compares it with what it meant to write.
 //
+// Arrays get the same treatment (`arrayAt`, `appendItems`) for the one writer that adds to a list
+// someone else owns: `index/lib/guards.mjs` appends deny rules to `permissions.deny` and its hook to
+// `hooks.PreToolUse`.
+//
 // This file is the scanner and the insertion only. It never decides what to add or whether an
 // existing entry is kept; that is each caller's policy. Text in, text out: no I/O, no clock.
 
@@ -83,7 +87,7 @@ export function textStyle(t, root) {
 }
 
 /** Insert `"name": value` as the last member of the object at `open`, in the file's own style. */
-function insertMember(t, open, name, value, style) {
+export function insertMember(t, open, name, value, style) {
   const { members, close } = objectAt(t, open);
   const key = JSON.stringify(name);
   if (!members.length) {
@@ -111,4 +115,57 @@ function insertMember(t, open, name, value, style) {
 export function insertUnder(t, root, key, name, value, style) {
   const top = objectAt(t, root).members.filter((m) => m.key === key).pop();
   return top ? insertMember(t, top.valueStart, name, value, style) : insertMember(t, root, key, { [name]: value }, style);
+}
+
+/**
+ * The last member named `key` of the object at `open` (the one `JSON.parse` keeps), or null. Only
+ * for text that has already parsed.
+ */
+export function memberAt(t, open, key) {
+  return objectAt(t, open).members.filter((m) => m.key === key).pop() ?? null;
+}
+
+/**
+ * The items of the array whose `[` is at `open`, as `{ start, end }`, and where its `]` is. Only for
+ * text that has already parsed as JSON.
+ */
+export function arrayAt(t, open) {
+  const items = [];
+  let i = skipWs(t, open + 1);
+  if (t[i] === "]") return { items, close: i };
+  for (;;) {
+    const start = i;
+    const end = skipValue(t, i);
+    // Unreachable on text that parsed as an array; it stops a broken caller from scanning forever.
+    if (end <= start) throw new Error(`no array item at offset ${i}`);
+    items.push({ start, end });
+    i = skipWs(t, end);
+    if (t[i] === "]") return { items, close: i };
+    i = skipWs(t, i + 1);
+  }
+}
+
+/** One value as the file would write it at `indent`: pretty-printed, every line re-indented. */
+const pretty = (v, indent, style) => JSON.stringify(v, null, style.unit).split("\n").join(style.eol + indent);
+
+/**
+ * Append `values` as the last items of the array at `open`, in the file's own style: a one-line array
+ * stays one line, a multi-line one gets each item on its own line at its first item's indent, and an
+ * empty one opens onto lines of its own.
+ */
+export function appendItems(t, open, values, style) {
+  if (!values.length) return t;
+  const { items, close } = arrayAt(t, open);
+  if (!items.length) {
+    const outer = lineIndent(t, open);
+    const indent = outer + style.unit;
+    const body = values.map((v) => indent + pretty(v, indent, style)).join("," + style.eol);
+    return t.slice(0, open + 1) + style.eol + body + style.eol + outer + t.slice(close);
+  }
+  const last = items[items.length - 1];
+  if (!t.slice(open + 1, items[0].start).includes("\n")) {
+    return t.slice(0, last.end) + values.map((v) => `, ${JSON.stringify(v)}`).join("") + t.slice(last.end);
+  }
+  const indent = lineIndent(t, items[0].start);
+  return t.slice(0, last.end) + values.map((v) => "," + style.eol + indent + pretty(v, indent, style)).join("") + t.slice(last.end);
 }

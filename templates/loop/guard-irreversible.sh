@@ -1,0 +1,237 @@
+#!/usr/bin/env bash
+# Refuses Bash commands that cannot be undone: a force push, `git reset --hard`, `git clean -f`, a
+# recursive forced `rm` of /, ~, ., .., .git, a variable or a path outside the repo (a named build
+# directory such as node_modules passes), and the database and infrastructure resets of common
+# stacks (`prisma migrate reset`, `terraform destroy`, `rails db:drop`, `manage.py flush`). `git rm`
+# is git's subcommand and is not judged as `rm`. It runs before every Bash call,
+# from the PreToolUse hook /setup-repo merged into .claude/settings.json when the developer said yes
+# to it. While that hook is there, a /ship or /steward watch does not start in this repo: Claude Code
+# starts none where a project hook could approve shell commands. Removing the hook entry undoes that.
+#
+# The deny rules beside it in settings.json stop the spelling Claude usually writes. They match the
+# command text, so `git -C . push --force`, `/bin/rm -rf build` or `sh -c 'git push -f'` gets past
+# them (https://code.claude.com/docs/en/permissions, "What a Bash rule doesn't match"). This script
+# reads the whole command instead: every word in it, quotes and all, wherever the verb sits. So a
+# command that only MENTIONS one of these actions, in an echo or a commit message, is refused too.
+# That is the price of not parsing shell, and the message says how to go ahead.
+#
+# A block explains itself. Exit 2 refuses the call and sends stderr to Claude, so the reason and the
+# way past it are in the message.
+#
+# Fail CLOSED. Claude Code treats any exit other than 2 as a non-blocking error, so input this script
+# cannot read is refused rather than waved on. jq is preferred; without it the command is read with
+# sed -E, which follows escaped quotes, and nothing cut short by an odd escape can widen what passes,
+# because every word that survives is still checked.
+#
+# Not covered: the PowerShell tool on Windows (the hook's matcher is Bash), and a script that runs
+# one of these commands from a file Claude wrote first. The sandbox is the boundary for those.
+set -uo pipefail
+
+refuse() {
+  echo "guard-irreversible: $1" >&2
+  echo "It cannot be undone, so Claude does not run it. If it is what you want, run it yourself in a terminal." >&2
+  echo "To change what is refused, edit .claude/hooks/guard-irreversible.sh and the deny rules in .claude/settings.json." >&2
+  exit 2
+}
+
+input=$(cat)
+[ -n "$input" ] || refuse "the hook input was empty, so the command could not be read and is blocked."
+if command -v jq >/dev/null 2>&1; then
+  printf '%s' "$input" | jq -e 'type == "object"' >/dev/null 2>&1 \
+    || refuse "the hook input is not a JSON object, so the command could not be read and is blocked."
+  cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // empty | strings' 2>/dev/null)
+else
+  # The value of the last "command" key, escaped quotes included, then the JSON escapes undone.
+  cmd=$(printf '%s' "$input" | tr '\n' ' ' \
+    | sed -nE 's/.*"command"[[:space:]]*:[[:space:]]*"(([^"\\]|\\.)*)".*/\1/p' | head -n 1)
+  # An escaped backslash first, parked on a byte no command holds, so `\\n` stays a backslash and an n.
+  cmd=${cmd//\\\\/$'\001'}
+  cmd=${cmd//\\n/;}
+  cmd=${cmd//\\t/ }
+  cmd=${cmd//\\\"/\"}
+  cmd=${cmd//$'\001'/\\}
+fi
+[ -n "$cmd" ] || refuse "could not read a command from the hook input, so it is blocked."
+
+# One word per line, lowercased once. Quotes, backslashes, brackets and backticks go, so
+# `sh -c 'rm -rf x'`, `C:\Git\bin\git.exe` and `"$(git rev-parse --show-toplevel)"` are read as their
+# words, and `${DIR}` or a `$(...)` inside an argument list does not cut it short. Only a line break,
+# `;`, `&&`, `||`, `|` and `&` end a command, so a flag after `&&` belongs to the next one. Lowercase
+# costs nothing: `-R` and `-r` both recurse, and every verb below is lowercase. One pipeline rather
+# than a subshell per word, because a fork costs tens of milliseconds on Windows and this runs before
+# every Bash call. Known gap: a separator inside quotes, as in `rm -r "a;b" -f`, splits the command.
+words=$(printf '%s' "$cmd" | tr '\\\r\n' '/;;' | tr "\"'(){}\`" '       ' | tr '[:upper:]' '[:lower:]' \
+  | sed -E 's/(&&|\|\||[;&|])/ ; /g' | tr -s ' \t' '\n\n')
+
+# A short-option cluster carrying letter $2: `-f`, `-rf`, `-xdf`. Never a long option.
+has_short() {
+  case "$1" in
+    --*) return 1 ;;
+    -*"$2"*) return 0 ;;
+  esac
+  return 1
+}
+
+# Into an array with a read loop: mapfile is bash 4, and macOS still ships 3.2.
+w=()
+while IFS= read -r line; do
+  [ -n "$line" ] && w+=("$line")
+done <<<"$words"
+n=${#w[@]}
+
+# The arguments of the command starting at $1, up to the next separator, in ARGS.
+args_from() {
+  ARGS=()
+  local j=$1
+  while [ "$j" -lt "$n" ] && [ "${w[$j]}" != ";" ]; do
+    ARGS+=("${w[$j]}")
+    j=$((j + 1))
+  done
+}
+
+# The project directory in the words' own form — lowercase, forward slashes, `c:/x` as `/c/x` — so an
+# absolute rm target can be placed inside or outside the repo. One fork, here, not one per target.
+drive() { # c:/x -> /c/x
+  case "$1" in
+    [a-z]:/*) printf '/%s%s' "${1%%:*}" "${1#?:}" ;;
+    *) printf '%s' "$1" ;;
+  esac
+}
+project=$(printf '%s' "${CLAUDE_PROJECT_DIR:-}" | tr '\\' '/' | tr '[:upper:]' '[:lower:]')
+project=$(drive "${project%/}")
+
+# Why a recursive forced delete of this target cannot be allowed, or nothing. A named directory in
+# the repo — node_modules, dist, build — is the everyday case and passes. What is refused is a target
+# nobody deletes on purpose, one this script cannot place, and anything outside the repo.
+rm_target_risk() {
+  local t=$1
+  case "$t" in
+    *'$'*) echo "a variable could expand to anything, including / or the home directory." ; return ;;
+    / | /'*' | '*' | ./'*' | . | ./ | .. | ../ | '~' | '~/' | '~/'*) echo "that is the whole filesystem, the home directory or the repo." ; return ;;
+    .git | .git/ | ./.git | ./.git/ | */.git | */.git/) echo "that is the repository's history." ; return ;;
+    '~'*) echo "that is outside the repo, in the home directory." ; return ;;
+    .. | ../* | */.. | */../*) echo "that steps out of the repo." ; return ;;
+  esac
+  local abs
+  abs=$(drive "$t")
+  case "$abs" in
+    /*)
+      if [ -z "$project" ]; then echo "an absolute path, and CLAUDE_PROJECT_DIR is not set to place it." ; return; fi
+      case "$abs" in
+        "$project" | "$project"/) echo "that is the repo itself." ;;
+        "$project"/*) ;;
+        *) echo "that is outside the repo." ;;
+      esac
+      ;;
+  esac
+}
+
+i=0
+seg_git=0
+while [ "$i" -lt "$n" ]; do
+  # A separator ends the command, and with it whether `git` came first in it.
+  [ "${w[$i]}" = ";" ] && seg_git=0
+  # The program a word names: its last path part, without .exe.
+  p=${w[$i]##*/}
+  p=${p%.exe}
+  case "$p" in
+    git)
+      seg_git=1
+      args_from $((i + 1))
+      # The verb anywhere in the invocation, not at a computed position: `git -C "$(git rev-parse
+      # --show-toplevel)" push --force` hides its subcommand from any parse of git's own options.
+      push=0 reset=0 clean=0
+      for a in ${ARGS[@]+"${ARGS[@]}"}; do
+        case "$a" in
+          push) push=1 ;;
+          reset) reset=1 ;;
+          clean) clean=1 ;;
+        esac
+      done
+      # Long options by prefix, because git and GNU rm both take any unambiguous one: `--forc` is
+      # `--force`, `--har` is `--hard`, `--rec` is `--recursive`.
+      for a in ${ARGS[@]+"${ARGS[@]}"}; do
+        if [ "$push" = 1 ]; then
+          # `--forc` and longer: `--for` alone is ambiguous to git, and `--format` is not a force.
+          case "$a" in
+            --forc* | --mirr*) refuse "\`git push $a\` rewrites the remote's history." ;;
+            +?*) refuse "\`git push ... $a\` force-pushes that ref (a leading + overrides the remote)." ;;
+          esac
+          has_short "$a" f && refuse "\`git push $a\` force-pushes and rewrites the remote's history."
+        fi
+        if [ "$reset" = 1 ]; then
+          case "$a" in
+            --ha*) refuse "\`git reset $a\` throws away uncommitted work." ;;
+          esac
+        fi
+        if [ "$clean" = 1 ]; then
+          case "$a" in
+            --f*) refuse "\`git clean $a\` deletes untracked files, which git cannot bring back." ;;
+          esac
+          has_short "$a" f && refuse "\`git clean $a\` deletes untracked files, which git cannot bring back."
+        fi
+      done
+      ;;
+    rm)
+      # `git rm` is git's subcommand: it removes files from the index, and git keeps the history.
+      [ "$seg_git" = 1 ] && { i=$((i + 1)); continue; }
+      args_from $((i + 1))
+      r=0 f=0 opts=1
+      targets=()
+      for a in ${ARGS[@]+"${ARGS[@]}"}; do
+        if [ "$opts" = 1 ]; then
+          case "$a" in
+            --) opts=0; continue ;;
+            --r*) r=1; continue ;;
+            --f*) f=1; continue ;;
+            --*) continue ;;
+            -?*)
+              has_short "$a" r && r=1
+              has_short "$a" f && f=1
+              continue
+              ;;
+          esac
+        fi
+        targets+=("$a")
+      done
+      if [ "$r" = 1 ] && [ "$f" = 1 ]; then
+        for t in ${targets[@]+"${targets[@]}"}; do
+          why=$(rm_target_risk "$t")
+          [ -n "$why" ] && refuse "\`rm\` with recursive and force flags on $t: $why"
+        done
+      fi
+      ;;
+    prisma)
+      args_from $((i + 1))
+      case " ${ARGS[*]-} " in
+        *" migrate reset "*) refuse "\`prisma migrate reset\` drops the database and every row in it." ;;
+        *" db push "*"--force-reset"*) refuse "\`prisma db push --force-reset\` drops the database and every row in it." ;;
+      esac
+      ;;
+    terraform | tofu)
+      args_from $((i + 1))
+      case " ${ARGS[*]-} " in
+        *" destroy "* | *" -destroy "* | *" --destroy "*) refuse "\`$p destroy\` tears down the infrastructure it manages." ;;
+      esac
+      ;;
+    rails | rake)
+      args_from $((i + 1))
+      for a in ${ARGS[@]+"${ARGS[@]}"}; do
+        case "$a" in
+          db:drop* | db:reset* | db:purge* | db:schema:load* | db:migrate:reset*)
+            refuse "\`$p $a\` drops or wipes the database." ;;
+        esac
+      done
+      ;;
+    manage.py | django-admin)
+      args_from $((i + 1))
+      for a in ${ARGS[@]+"${ARGS[@]}"}; do
+        case "$a" in
+          flush | reset_db) refuse "\`$p $a\` deletes every row in the database." ;;
+        esac
+      done
+      ;;
+  esac
+  i=$((i + 1))
+done
+exit 0

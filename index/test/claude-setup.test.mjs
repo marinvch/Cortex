@@ -608,6 +608,30 @@ test("a .claudeignore file, at the root or below it", () => {
   assert.deepEqual(check({ ".gitignore": "dist/\n", "docs/claudeignore.md": "# notes\n", ".claudeignore.bak": "x\n" }), []);
 });
 
+test("a .env file no Read deny rule covers", () => {
+  const f = assertFinding(check({ ".env": "A=1\n", "packages/api/.env.production": "B=2\n" }), "env-file-readable");
+  assert.deepEqual(f.evidence, [
+    ".env — no Read deny rule in .claude/settings.json covers it",
+    "packages/api/.env.production — no Read deny rule in .claude/settings.json covers it; Read(./.env) is anchored at the root, so it needs Read(./packages/api/.env.production)",
+  ]);
+  // A committed template holds no secret, and a file that merely starts with .env is not one.
+  assert.deepEqual(check({ ".env.example": "A=\n", "app/.env.sample": "A=\n", ".envrc": "use nix\n", "docs/env.md": "# env\n" }), []);
+  // Every documented spelling of a rule that covers the file clears it.
+  const covered = (deny, files = { ".env": "A=1\n", ".env.local": "B=2\n" }) =>
+    only(check({ ...files, ".claude/settings.json": perms({ deny }) }), "env-file-readable");
+  assert.deepEqual(covered(["Read(./.env)", "Read(./.env.*)"]), []);
+  assert.deepEqual(covered(["Read(.env*)"]), [], "a bare name matches at any depth");
+  assert.deepEqual(covered(["Read(**/.env)", "Read(**/.env.*)"]), []);
+  assert.deepEqual(covered(["Read(//**/.env*)"]), [], "anchored at the filesystem root reaches the repo");
+  assert.deepEqual(covered(["Read"]), [], "a bare Read denies every read");
+  assert.deepEqual(only(check({ ".env": "A=1\n", ".claude/settings.local.json": perms({ deny: ["Read(./.env)"] }) }), "env-file-readable"), [], "local settings count too");
+  // Not covered: the other file, a carve-out, a rule on another tool, and a home path.
+  assert.deepEqual(covered(["Read(./.env)"])[0].evidence, [".env.local — no Read deny rule in .claude/settings.json covers it"]);
+  assert.equal(covered(["Read(./.env*)", "Read(!.env.local)"])[0].evidence.length, 1);
+  assert.equal(covered(["Edit(./.env*)", "Read(~/.env)"])[0].evidence.length, 2);
+  assert.equal(covered(["Read(./.env)"], { "sub/.env": "x\n" })[0].evidence.length, 1, "./ anchors at the root");
+});
+
 test("initialPrompt is the fourth key a plugin agent ignores", () => {
   const fm = "---\nname: r\ndescription: Reviews code.\ninitialPrompt: Start by reading the diff.\n---\nBody.\n";
   assertFinding(check({ ".claude-plugin/plugin.json": "{}", "agents/r.md": fm }), "subagent-plugin-ignored-key");

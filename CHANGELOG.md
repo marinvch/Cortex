@@ -7,6 +7,25 @@ this project now versions independently of any package manager (see `VERSION`).
 
 ### Added
 
+- **A `guards` loop row denies actions that cannot be undone** (#729). On a yes,
+  `index/cortex-guards.mjs . --write` merges `Read(./.env)` and `Read(./.env.*)` into
+  `permissions.deny` in `.claude/settings.json`. It also merges `!` carve-outs for `.env.example`,
+  `.sample` and `.template`, so Claude can still read them, and a `Read` rule for each committed
+  `.env` below the root. The force-push, `git reset --hard` and `git clean -f` rules come with it.
+  For `rm -rf` it denies only `/`, `~`, `.`, `..` and `.git`, so `rm -rf node_modules` still runs.
+  A detected stack adds its own reset: Prisma, Terraform, Rails or Django.
+  It merges and never replaces, and it refuses a settings file that does not parse, writing nothing.
+  A Bash rule does not match `git -C . push --force`, so the row also offers a PreToolUse hook,
+  `templates/loop/guard-irreversible.sh`, as its own yes/no (`--hook`), unticked by default. The hook
+  refuses those actions however they are spelled, and refuses input it cannot read. It judges each
+  target of a recursive forced `rm`: it allows a named directory in the repo and refuses `/`, `~`, a
+  variable, `.`, `..`, `.git` or a path outside the repo. It leaves `git rm` alone, and it runs
+  without jq.
+  A `/ship` or `/steward` watch does not start while it is wired, and the offer says so. A new
+  `claude-setup/env-file-readable` finding names a `.env` file that no `Read` deny rule covers,
+  gitignored ones included. Four permissions-page rules back it, each quoting its sentence:
+  `permission.order.deny-ask-allow`, `permission.bash.not-a-boundary`,
+  `permission.bash.other-spelling-unmatched` and `permission.read-deny.blocks-file`.
 - **A hook that refuses with `exit 1` on an event that can block is reported** (#731). The new
   `claude-setup/blocking-hook-exit-1` finding covers `PreToolUse`, `Stop`, `SubagentStop`,
   `TaskCompleted` and `UserPromptSubmit` command hooks whose script refuses with `exit 1`, names

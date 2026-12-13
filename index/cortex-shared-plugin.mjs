@@ -25,7 +25,7 @@
 // clones it from, `cloneUrl`). With nothing set, the output and the file written are what they were.
 // A source that is set and unusable — a relative path, a URL carrying a token — is refused, exit 1.
 //
-// This is one of three scripts in index/ that write outside `.cortex/` (the others are
+// This is one of the scripts in index/ that write outside `.cortex/` (the others include `cortex-guards.mjs`,
 // `cortex-stamps.mjs update` and `cortex-section.mjs --replace`), and it writes one file: `.claude/settings.json`, through a temp file
 // renamed into place, so an interrupted run leaves the old file whole. Committing it does not install
 // anything for anyone — each teammate still installs once — and the output says so.

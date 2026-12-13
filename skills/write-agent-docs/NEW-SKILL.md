@@ -34,7 +34,8 @@ description stays loaded every turn, and other skills can reach it) versus user-
    - Add a row to the ritual **table** in `AGENTS.md` (`| /name | when | does |`). If the skill has a
      non-obvious gotcha — an ordering constraint, or an overlap with a sibling ritual — add it to the
      "Gotchas worth knowing" list below that table instead of padding the row.
-   - Add a row to the "## The rituals (skills)" table in `README.md`.
+   - Add a row to the rituals table in `AGENTS.md`. `README.md` shows only a fixed handful of the
+     most-used rituals; change it only when the new ritual belongs in that handful.
    - Expose it as a slash command: `bash tools/cortex-sync-skills.sh`. Not a hand-rolled `cp -r` —
      that copies once and thereafter never refreshes a changed skill or removes a deleted one, which
      is how the mirror drifted to 22 of 30 skills with 9 stale copies.

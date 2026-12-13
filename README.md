@@ -40,8 +40,8 @@ auto-update**. [Keep it current](docs/reference/install.md#keep-it-current) has 
 and what changes on a team.
 
 **Used Cortex before 3.0.0?** Every ritual now has a plain name: `/cortex` is `/setup-repo`, and
-`/cortex-review` is `/review-change`. Cortex's old `/ship` is now `/merge-work`. Typing `/ship`
-today runs Claude Code's own command, which does a different job
+`/cortex-review` is `/review-change`. Cortex's old `/ship` is now `/merge-work`. On current Claude
+Code, typing `/ship` runs Claude Code's own command, which does a different job
 ([below](#merge-work-is-not-claude-codes-ship)).
 [docs/renamed-rituals.md](docs/renamed-rituals.md) lists every old name and its new one.
 
@@ -124,14 +124,15 @@ source of truth. When you do not know which ritual you want, that is `/resume-wo
 ### `/merge-work` is not Claude Code's `/ship`
 
 Claude Code bundles its own `/ship` and `/steward` where they are available
-([its /ship pages](https://code.claude.com/docs/en/ship-command-troubleshooting), as read in
-December 2026). Neither is part of Cortex, and neither does what `/merge-work` does:
+([its /ship page](https://code.claude.com/docs/en/ship-command), as read in December 2026).
+Neither is part of Cortex, and neither does what `/merge-work` does:
 
-- **Claude Code's `/ship`** commits and pushes the branch you are on, opens one pull request for it,
-  reviews it, then tends it — CI failures, conflicts, review comments — until it is merged or closed.
-  It never merges.
+- **Claude Code's `/ship`** gets the current branch onto a pull request (pushing it, and on the
+  default branch creating a new one first), reviews it, then tends it — CI failures, conflicts,
+  review comments — until it is merged or closed. It is blocked from merging on its own and leaves
+  the merge to you.
 - **Claude Code's `/steward`** tends the open pull request of the current branch the same way,
-  without reviewing it first. It never merges either.
+  without reviewing it first, and leaves the merge to you as well.
 - **Cortex's `/merge-work`** judges finished work against the repo's own docs, works out the order
   several pull requests can merge in without stranding any, says that order and why, merges them one
   at a time, and deletes the branches that are merged.
@@ -152,7 +153,8 @@ If the repo already has an `AGENTS.md` or `CLAUDE.md`, run `/trim-agent-docs` be
 product repo runs `/join-team`. When `/setup-repo` sees Copilot or Gemini CLI in a repo, it offers
 its `other-agents` row, which registers the Cortex server in each agent's own config
 ([how it decides](docs/reference/team.md#using-cortex-with-copilot-gemini-cli-or-codex)).
-`tools/cortex-setup.mjs --agents copilot,gemini,codex` does the same by hand.
+`tools/cortex-setup.mjs --agents copilot,gemini,codex` prints the same plan by hand, and `--write`
+applies it.
 [Cortex on a team](docs/reference/team.md) covers asks, trackers, endpoint contracts and which
 Copilot surfaces read `AGENTS.md`.
 

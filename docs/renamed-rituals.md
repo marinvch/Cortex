@@ -55,8 +55,8 @@ not rituals, and keep their names.
 ## `/ship` is now Claude Code's, not Cortex's
 
 Cortex's `/ship` became `/merge-work`. Claude Code now has its own built-in `/ship`, so typing
-`/ship` today runs that one. It opens and tends one pull request for the current branch and never
-merges. `/merge-work` judges and orders several pull requests, merges them and cleans up the
+`/ship` on current Claude Code runs that one. It opens and tends one pull request for the current
+branch and leaves the merge to you. `/merge-work` judges and orders several pull requests, merges them and cleans up the
 branches. The [README](../README.md#merge-work-is-not-claude-codes-ship) compares the two.
 
 ## The three merges

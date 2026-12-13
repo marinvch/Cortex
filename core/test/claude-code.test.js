@@ -214,7 +214,7 @@ test("the nested-brief, code review, team and worktree rules are present and sou
       "review.claude-md.violation-is-a-finding",
     ],
     "code-review-pull-requests": ["review.check-run.neutral"],
-    "code-review-local": ["review.local-command.no-review-md"],
+    "code-review-local": ["review.local-command.reads-root-review-md"],
     "agent-teams": [
       "team.off-by-default", "team.definition.skills-not-applied", "team.one-per-session",
       "team.no-nested", "team.permissions.from-lead",
@@ -272,4 +272,47 @@ test("protectedClaudePath answers for .claude/ and nothing that merely looks lik
   for (const p of yes) assert.equal(protectedClaudePath(p), true, p);
   const no = [".claude/worktrees", ".claude/worktrees/agent-1/AGENTS.md", "CLAUDE.md", ".claudeignore", "docs/.claude/x", "CLAUDE.md#Verifying your work"];
   for (const p of no) assert.equal(protectedClaudePath(p), false, p);
+});
+
+// Claude Ship (December 2026). A /ship or /steward watch does not start where a project hook could
+// approve shell commands, and a skill named ship, ship-local or steward does not load where /ship
+// is available. /setup-repo stamps PreToolUse hooks and /suggest-skills stamps skills into a user's
+// repo, so both are checked against what Cortex actually ships, not only pinned by id.
+test("the Claude Ship rules are sourced, and nothing Cortex stamps collides with /ship or blocks a watch", async () => {
+  const { readFileSync, readdirSync } = await import("node:fs");
+  const repo = (p) => new URL(`../../${p}`, import.meta.url);
+  assert.equal(rule("review.approvals.stops-automatic-reviews").source, "https://code.claude.com/docs/en/approvals");
+  assert.equal(limit("review.approvals.stops-automatic-reviews"), "claude/code_review");
+  assert.equal(rule("ship.watch.no-project-hook-on-shell").source, "https://code.claude.com/docs/en/ship-command-troubleshooting");
+  assert.equal(rule("skill.name.reserved-by-ship").source, "https://code.claude.com/docs/en/skills");
+  assert.equal(rule("review.local-command.reads-root-review-md").source, "https://code.claude.com/docs/en/code-review-local");
+
+  // Every PreToolUse matcher a template stamps: the merged settings block and each agent's frontmatter.
+  const matchers = [];
+  const blocks = readdirSync(repo("templates/loop")).filter((n) => /^settings\..*\.json$/.test(n));
+  assert.ok(blocks.includes("settings.hooks.json"), "found the stamped settings blocks");
+  for (const name of blocks) {
+    const settings = JSON.parse(readFileSync(repo(`templates/loop/${name}`), "utf8"));
+    for (const event of ["PreToolUse", "PermissionRequest"]) {
+      for (const entry of settings.hooks?.[event] ?? []) matchers.push({ from: `${name} ${event}`, m: entry.matcher ?? "" });
+    }
+  }
+  for (const name of readdirSync(repo("templates/team")).filter((n) => n.endsWith(".md"))) {
+    const front = readFileSync(repo(`templates/team/${name}`), "utf8").split(/^---$/m)[1] ?? "";
+    for (const line of front.matchAll(/^\s*-?\s*matcher:\s*["']?([^"'\n]*)["']?\s*$/gm)) matchers.push({ from: name, m: line[1] });
+  }
+  assert.ok(matchers.length >= 2, "found the stamped PreToolUse matchers");
+  for (const { from, m } of matchers) {
+    const all = m === "" || m === "*";
+    for (const tool of ["Bash", "PowerShell"]) {
+      assert.ok(!all && !new RegExp(`^(?:${m})$`).test(tool), `${from}: matcher "${m}" reaches ${tool}, so a /ship watch would not start`);
+    }
+  }
+
+  // No ritual and no /suggest-skills candidate takes a name /ship reserves.
+  const reserved = limit("skill.name.reserved-by-ship");
+  const names = readdirSync(repo("skills"));
+  for (const m of readFileSync(repo("index/lib/skills.mjs"), "utf8").matchAll(/^\s+id: "([^"]+)"/gm)) names.push(m[1]);
+  assert.ok(names.includes("merge-work") && names.includes("ship-it"), "read both name lists");
+  for (const n of names) assert.ok(!reserved.includes(n), `${n} is a name /ship reserves`);
 });

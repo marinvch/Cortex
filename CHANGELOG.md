@@ -26,6 +26,14 @@ this project now versions independently of any package manager (see `VERSION`).
   runs it on that row's own event. `/setup-repo` runs the fast check once before offering
   `stop-check` and offers a red one unticked. `check-on-stop.sh` records its fingerprint after the
   check runs, so a check that writes into the tree does not set itself off on the next turn.
+- **Three Claude Code rules from the Claude Ship pages** (#701). `skill.name.reserved-by-ship`: a
+  skill named `ship`, `ship-local` or `steward` does not load where `/ship` is available.
+  `ship.watch.no-project-hook-on-shell`: a `/ship` or `/steward` watch does not start where a project
+  hook could approve shell commands. `review.approvals.stops-automatic-reviews`: a Claude Approvals
+  policy file stops automatic Code Reviews unless a rule names `claude/code_review`. A test now
+  checks that no ritual or `/suggest-skills` candidate takes a reserved name, and that no
+  `PreToolUse` hook the templates stamp reaches a shell tool, the page's example of a hook that
+  blocks a watch. The page does not say an `Edit|Write` hook is clear; that is Cortex's reading.
 
 ### Fixed
 
@@ -41,6 +49,17 @@ this project now versions independently of any package manager (see `VERSION`).
   `hook.exit.other-codes-non-blocking`, `review.claude-md.violation-is-a-finding` and
   `review.check-run.neutral`. The meaning each rule records did not change. Every rule is confirmed
   as of 2026-12-05.
+- **The local `/code-review` reads `REVIEW.md` now** (#701). The docs reversed the sentence behind
+  `review.local-command.no-review-md`: since Claude Code v2.1.333 the local review follows the root
+  `REVIEW.md` from the default branch. The rule is replaced by
+  `review.local-command.reads-root-review-md`. Four more rules quote the reworded sentences of the
+  skills, hooks, memory and permission-modes pages, with the same meaning:
+  `skill.name.reserved-namespace`, `hook.timeout.default-seconds`,
+  `agents-md.import-not-read-twice` and `permission.protected-path.bypass-allows`. The memory page
+  now states the not-read-twice sentence in the row for the `claude-md-and-agents-md` setting. By
+  default, a repo with a `CLAUDE.md` reads `AGENTS.md` only through the import. The 32 docs pages
+  and blog posts the daily check reported are recorded as seen. Every rule is confirmed as of
+  2026-12-13.
 
 ## [3.2.0] — 2026-11-23
 

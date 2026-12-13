@@ -13,8 +13,9 @@
 import { tempDir } from "./tmp.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { homedir, userInfo } from "node:os";
 import { execFileSync } from "node:child_process";
 
@@ -27,6 +28,7 @@ import { analyse } from "../lib/findings.mjs";
 import { runOverview } from "./browser.mjs";
 
 const git = (cwd, ...args) => execFileSync("git", args, { cwd, stdio: ["ignore", "pipe", "ignore"], encoding: "utf8" });
+const HERE = dirname(fileURLToPath(import.meta.url));
 
 function put(root, rel, body) {
   const abs = join(root, rel);
@@ -232,4 +234,48 @@ test("a shallow clone reports churn as unavailable, not as a table of ones", () 
   const full = render(origin).view;
   assert.equal(full.gaps.churn.known, true);
   assert.ok(full.gaps.hot.length > 0);
+});
+
+// ── 7. commit authors ────────────────────────────────────────────────────────────────────────────
+//
+// #741: the timeline shows a commit as its id and subject, yet the inlined data carried `%an` for
+// every one, so a published page shipped the names of everyone who committed. The CLIs are run as a
+// user runs them, and the whole file is searched — not one panel — because the leak was in the data.
+
+test("the written page and --json carry no commit author's name or email", () => {
+  const root = tempDir("cortex-view-authors-");
+  put(root, "package.json", '{ "name": "p", "version": "1.0.0" }\n');
+  put(root, "src/a.js", "export const a = 1;\n");
+  git(root, "init", "-q", ".");
+  const people = [
+    { name: "Ada Quillfeather", email: "ada.quillfeather@example.invalid" },
+    { name: "Bram Oosterveld", email: "bram.o@example.invalid" },
+  ];
+  const as = (p, ...args) =>
+    git(root, "-c", `user.name=${p.name}`, "-c", `user.email=${p.email}`, "-c", "commit.gpgsign=false", ...args);
+  git(root, "add", "-A");
+  as(people[0], "commit", "-qm", "first change");
+  put(root, "src/b.js", 'import { a } from "./a.js";\nexport const b = a;\n');
+  git(root, "add", "-A");
+  as(people[1], "commit", "-qm", "second change");
+
+  const env = { ...process.env, CORTEX_ROOT: "", AI_OS_ROOT: "", NO_COLOR: "1" };
+  const cli = (name, ...args) =>
+    execFileSync(process.execPath, [join(HERE, "..", name), root, ...args], { env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  cli("cortex-index.mjs");
+  const out = join(root, ".cortex", "view", "authors.html");
+  cli("cortex-view.mjs", "--out", out, "--no-open");
+  const html = readFileSync(out, "utf8");
+  const json = cli("cortex-view.mjs", "--json");
+
+  // The page did draw both commits, so a clean search is not an empty timeline.
+  assert.ok(html.includes("first change") && html.includes("second change"), "both commits are on the timeline");
+  for (const [what, text] of [["page", html], ["--json", json]]) {
+    for (const p of people) {
+      for (const s of [p.name, p.email, ...p.name.split(" ")]) {
+        assert.ok(!text.includes(s), `the ${what} does not contain "${s}"`);
+      }
+    }
+  }
+  assert.ok(!JSON.parse(json).overview.timeline.some((e) => e.kind === "commit" && "author" in e), "no commit entry has an author field");
 });

@@ -639,7 +639,7 @@ test("an author on a timeline entry is escaped like every other value on the pag
     findings: { counts: { critical: 0, high: 0, medium: 0, low: 0 }, total: 0, top: [] },
     timeline: [
       { date: "2026-01-02", time: "09:00", kind: "memory", tag: "digest", author: "<b>x</b>", title: "one" },
-      { date: "2026-01-02", time: "", kind: "commit", tag: "abc1234", author: "A Person", title: "two" },
+      { date: "2026-01-02", time: "", kind: "commit", tag: "abc1234", title: "two" },
     ],
     timelineNote: null,
     generated: [],

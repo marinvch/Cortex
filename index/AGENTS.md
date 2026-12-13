@@ -91,7 +91,9 @@ holds the rules for that module alone — read it before editing the module.
   started. The timeline reads the newest three **days**, and orders a day's entries by time, then
   no-author before author, then slug: keys read off the files, so the same tree draws the same
   page. An entry's `author` is the slug from its path, or `null`, and the page shows nothing for
-  `null`.
+  `null`. A **commit** entry has no `author` at all (#741): the page never showed who made a commit,
+  and the page is published, so git is not asked for `%an`/`%ae`. `test/view-repo.test.mjs` searches
+  the whole written page and `--json` for two committers' names and emails.
 - **`cortex-memory.mjs append` passes no author; `core/memory.js` finds it.** The entry lands in
   `<date>/<author>.md`. With no usable name it lands in `<date>.md`, the exit is still 0, stdout is
   still the one `wrote` line, and one line on stderr says so on every such write. A

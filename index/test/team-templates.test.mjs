@@ -295,10 +295,13 @@ test("the Implementer stops after two attempts at the same red test and hands ba
   assert.match(source("tester").replace(/\s*\n\s*/g, " "), /If it is still red, report red with the output/, "the Tester has no step for a red hand-back");
 });
 
-test("no role template cites a path inside the Cortex repository", () => {
+test("no stamped team file cites a path inside the Cortex repository", () => {
   // These files are stamped into another repo, where Cortex's own templates/ tree does not exist; a
-  // role told to cite path:line must not itself cite a dead path (#709 review).
-  for (const role of ROLES) assert.doesNotMatch(source(role), /\btemplates\/(loop|team)\//, `${role} cites a Cortex-internal path`);
+  // role told to cite path:line must not itself cite a dead path (#709 review). Every stamped file,
+  // not only the roles: the team skill and the playbook land in the same repo (#709 re-review, M9).
+  for (const name of Object.keys(TEMPLATES)) {
+    assert.doesNotMatch(source(name), /\btemplates\/(loop|team)\//, `${name} cites a Cortex-internal path`);
+  }
 });
 
 test("the Tester's fence is a hook in its own frontmatter, covering every edit tool it holds", () => {

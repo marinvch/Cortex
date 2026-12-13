@@ -35,4 +35,12 @@ test("the navigator sets nothing under 13px, the canvas included", () => {
   ];
   assert.ok(sizes.length > 30, "the sizes were found, or this proves nothing");
   assert.deepEqual(sizes.filter(([, px]) => px < 13).map(([s]) => s), [], "no size under 13px");
+  // <small>, <sub> and <sup> shrink by default (font-size: smaller), so a rule styling one without
+  // its own size slips under the floor while declaring nothing a size check can see: the legend's
+  // "click to hide" rendered at 10.8px that way.
+  const shrinking = [...SRC.matchAll(/([^{}]*\b(?:small|sub|sup)\b[^{}]*)\{([^}]*)\}/g)]
+    .filter(([, sel]) => !/^\s*@/.test(sel))
+    .filter(([, , body]) => !/font-size\s*:/.test(body))
+    .map(([, sel]) => sel.trim());
+  assert.deepEqual(shrinking, [], "every rule for small, sub or sup sets its own font-size");
 });

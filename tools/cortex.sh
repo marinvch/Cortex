@@ -252,7 +252,7 @@ button.lg[aria-pressed=false]{text-decoration:line-through;color:var(--ink-2)}
 button.lg[aria-pressed=false] .sw{background:transparent!important;outline:2px solid var(--ink-2);outline-offset:-2px}
 .sw{width:11px;height:11px;border-radius:50%;flex:0 0 11px;display:inline-block}
 .lgh{font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--label);font-weight:600;margin:16px 0 6px}
-.lgh small{text-transform:none;letter-spacing:0;font-weight:500;color:var(--ink-2);margin-left:4px}
+.lgh small{font-size:13px;text-transform:none;letter-spacing:0;font-weight:500;color:var(--ink-2);margin-left:4px}
 .tl{list-style:none;margin:0;padding:0}
 .tl li{display:grid;grid-template-columns:100px minmax(0,1fr);gap:12px;padding:8px 6px;margin:0 -6px;border-bottom:1px solid var(--line-2);font-size:14px;line-height:1.45;cursor:pointer;border-radius:6px}
 .tl li:hover{background:var(--surface-2)}

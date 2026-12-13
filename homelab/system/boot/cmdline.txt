@@ -1,1 +1,0 @@
-console=serial0,115200 console=tty1 root=PARTUUID=d4216406-02 rootfstype=ext4 fsck.repair=yes rootwait cfg80211.ieee80211_regdom=BG usb-storage.quirks=174c:55aa:u cgroup_enable=memory cgroup_memory=1 usbcore.autosuspend=-1

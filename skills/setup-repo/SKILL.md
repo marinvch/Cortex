@@ -295,10 +295,9 @@ Cortex will write, in one pass:
   [a]ll   [p]ick a subset   [n]one
 ```
 
-**A row that changes more than its files says so.** A worklist row with an `effect` gets that
-sentence under its paths, as the Team row above shows. A path does not tell the user that the
-playbook changes how every later session starts, and a yes to something they were not told is not
-consent.
+**A row that changes more than its files says so.** A worklist row with an `effect` gets that sentence
+under its paths, as the Team row above shows. A path does not tell the user that the playbook changes
+how every later session starts, and a yes to something they were not told is not consent.
 
 Name the ADR directory the scaffold will use. It is `docs/adr/`, or `adr/` when `docs/` is a
 published site ([`/write-context-docs`](../write-context-docs/SKILL.md) step 3).

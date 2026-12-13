@@ -71,11 +71,12 @@ ind(){ grep -c "	$1\$" "$EDGES"; }
 #            characters, or one of the generic names in GEN below, never matches. "Atlas" matches
 #            "worked on atlas today" and not "atlases".
 #
-# A pair a real [[link]] already joins, in either direction, gets no implicit link.
+# A pair a real [[link]] already joins, in either direction, gets no implicit link. The name and mention
+# passes run in the C locale, so tolower() and length() count bytes the same under gawk and mawk: the rule is ASCII.
 NAMES="$TMP/names"; DMAP="$TMP/dated"; IRAW="$TMP/iraw"; : >"$IRAW"
 awk -F'\t' '$5!="-"{print $6"\t"$5"\t"$3"\t"$1}' "$NODES" | LC_ALL=C sort \
   | awk -F'\t' '{ if ($1==pf) print pid"\t"$4"\tchain"; pf=$1; pid=$4 }' >> "$IRAW"
-awk -F'\t' '
+LC_ALL=C awk -F'\t' '
   function add(n, id){ gsub(/^[ \t]+|[ \t]+$/, "", n); if (length(n) < 4 || (n in GEN)) return
     if (!((n SUBSEP id) in seen)) { seen[n SUBSEP id]=1; print n "\t" id } }
   BEGIN{ split("readme index home overview notes todo inbox projects areas archive untitled", g, " "); for (i in g) GEN[g[i]]=1 }
@@ -86,7 +87,7 @@ if [ -s "$NAMES" ] && [ -s "$DMAP" ]; then
   set --; while IFS=$'\t' read -r rel _; do set -- "$@" "$rel"; done < "$DMAP"
   # One pass over every dated note. index() and a look at the neighbouring characters, not a regex:
   # a name can hold regex metacharacters, and mawk has no word boundaries.
-  awk -F'\t' '
+  LC_ALL=C awk -F'\t' '
     FNR==1 { fi++ }
     fi==1 { nm[++nn]=$1; nt[nn]=$2; next }
     fi==2 { src[$1]=$2; next }
@@ -547,12 +548,15 @@ function draw(){if(!W||!ctx||!sprite)return;const add=T.blend==='lighter',focus=
       if(r.x>2&&r.x+r.w<W-2&&ty0>10&&ty0<H-8&&free(r)){halo(t,sx,ty0,T.ink2);placed.push(r);first=false;}
       m=new Date(Date.UTC(m.getUTCFullYear(),m.getUTCMonth()+1,1));}}
   ctx.font='600 13px '+T.ui;ctx.textAlign='center';ctx.textBaseline='alphabetic';
+  // The discs of the larger notes are obstacles too, so a label is never drawn across a hub.
+  const discs=AN.filter(n=>n.rad>=5&&!dimN(n)).map(n=>{const [x,y]=toS(n.x,n.y),r=n.rad*scale+2;return {x:x-r,y:y-r,w:2*r,h:2*r};});
+  const clear=r=>free(r)&&!discs.some(p=>r.x<p.x+p.w&&p.x<r.x+r.w&&r.y<p.y+p.h&&p.y<r.y+r.h);
   const pri=n=>n===focus?1e9:(NB&&NB.has(n))?1e6+n.w:matches(n)?1e5+n.w:n.w;
   const cand=AN.filter(n=>!dimN(n)&&(n===focus||(NB&&NB.has(n))||matches(n)||(!n.pin&&n.real!==false&&n.deg+(n.ideg||0)>=2))).sort((a,b)=>pri(b)-pri(a));
   let count=0;
   for(const n of cand){if(count>=60)break;const t=n.label.length>30?n.label.slice(0,29)+'…':n.label,w=ctx.measureText(t).width;
     const [sx,sy0]=toS(n.x,n.y),sy=sy0-n.rad*scale-7,r={x:sx-w/2-3,y:sy-14,w:w+6,h:19};
-    if(r.x<2||r.y<2||r.x+r.w>W-2||sy>H-2||!free(r))continue;
+    if(r.x<2||r.y<2||r.x+r.w>W-2||sy>H-2||!clear(r))continue;
     halo(t,sx,sy,T.ink);placed.push(r);count++;}
   LABELS=placed;}
 // ---- pointer: drag a note, pan the canvas, pinch or wheel to zoom; on touch a tap selects ----

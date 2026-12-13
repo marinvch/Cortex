@@ -25,7 +25,7 @@
 // opinion, and the point of this file is that none of it is.
 
 /** The date every rule below was last confirmed against its page. */
-export const CHECKED = "2026-12-05";
+export const CHECKED = "2026-12-13";
 
 const SKILLS = "https://code.claude.com/docs/en/skills";
 const SUBAGENTS = "https://code.claude.com/docs/en/sub-agents";
@@ -53,6 +53,8 @@ const LOADING = "https://code.claude.com/docs/en/plugins/loading";
 const MODS = "https://code.claude.com/docs/en/plugins/mods/overview";
 const MODS_REF = "https://code.claude.com/docs/en/plugins/mods/reference";
 const MODS_ADMIN = "https://code.claude.com/docs/en/plugins/mods/admin";
+const APPROVALS = "https://code.claude.com/docs/en/approvals";
+const SHIP_TROUBLESHOOTING = "https://code.claude.com/docs/en/ship-command-troubleshooting";
 const OPUS_5_5 =
   "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-5";
 
@@ -134,7 +136,7 @@ export const RULES = Object.freeze([
     value: "anthropic-skills",
     source: SKILLS,
     evidence:
-      "Claude Code reserves the name `anthropic-skills`, and every name inside that namespace such as `anthropic-skills:pdf`, for skills synced from claude.ai.",
+      "Claude Code reserves the name `anthropic-skills`, and names that start with `anthropic-skills:`, for skills synced from your claude.ai account.",
   },
   {
     id: "skill.frontmatter.portable-keys",
@@ -168,6 +170,17 @@ export const RULES = Object.freeze([
     source: SKILLS,
     evidence:
       "Claude Code applies a project skill's `allowed-tools` even in a `-p` run in a folder you've never trusted.",
+  },
+  // /suggest-skills writes `.claude/skills/<id>/` into a target and Cortex names its own rituals; a
+  // skill under one of these names is not loaded where /ship is available. A repo's
+  // `.claude/skills/steward/SKILL.md` is the exception the /ship pages carve out: PR Steward and a
+  // watch read it as instructions. core/test/claude-code.test.js checks no Cortex name collides.
+  {
+    id: "skill.name.reserved-by-ship",
+    value: ["ship", "ship-local", "steward"],
+    source: SKILLS,
+    evidence:
+      "A skill or command of yours named `ship`, `ship-local`, or `steward` | Where `/ship` is available, the bundled `/ship` or `/steward`.",
   },
 
   // --- skills: the Agent Skills format, from the platform's authoring page ------------------------
@@ -333,7 +346,8 @@ export const RULES = Object.freeze([
     id: "hook.timeout.default-seconds",
     value: { command: 600, prompt: 30, agent: 60 },
     source: HOOKS,
-    evidence: "Defaults: 600 for `command`, `http`, and `mcp_tool`; 30 for `prompt`; 60 for `agent`.",
+    evidence:
+      "By default, a `command`, `http`, or `mcp_tool` hook can run for 600 seconds, a `prompt` hook for 30, and an `agent` hook for 60.",
   },
 
   // Stop and TaskCompleted: where the loop's `checks` row runs the repo's fast check and its tests.
@@ -404,8 +418,9 @@ export const RULES = Object.freeze([
   // /setup-repo writes a REVIEW.md. These are what the managed Code Review does with it and with
   // CLAUDE.md. The managed reviewer no longer promises to flag a CLAUDE.md the change made wrong
   // (the docs dropped that sentence in October 2026), so the stamped REVIEW.md asks for it in its
-  // own words and /review-change keeps it as its second axis. The local /code-review command does
-  // not read REVIEW.md at all, so a rule both reviewers must apply belongs in CLAUDE.md.
+  // own words and /review-change keeps it as its second axis. The local /code-review command reads
+  // the root REVIEW.md from the default branch since v2.1.333 (December 2026; before that it read
+  // only CLAUDE.md), so the stamped REVIEW.md now reaches both reviewers once it is merged.
   {
     id: "review.review-md.location",
     value: "REVIEW.md",
@@ -437,10 +452,35 @@ export const RULES = Object.freeze([
       "The check run concludes as neutral, or as skipped after some pushes that [keep the earlier result](#when-a-push-keeps-the-earlier-result).",
   },
   {
-    id: "review.local-command.no-review-md",
-    value: "CLAUDE.md",
+    id: "review.local-command.reads-root-review-md",
+    value: "REVIEW.md",
     source: REVIEW_LOCAL,
-    evidence: "It doesn't read `REVIEW.md`.",
+    evidence:
+      "the review follows the root `REVIEW.md` from your `origin` remote's default branch, as of your last fetch. Requires Claude Code v2.1.333 or later.",
+  },
+
+  // --- Claude Ship: Approvals, /ship and /steward, and what a stamped repo must not break ----------
+  //
+  // /setup-repo stamps REVIEW.md for the managed Code Review. A Claude Approvals policy file in the
+  // repo stops those automatic reviews unless a rule names the `claude/code_review` classifier, so
+  // the stamped REVIEW.md can go unread. No finding reads this yet.
+  {
+    id: "review.approvals.stops-automatic-reviews",
+    value: "claude/code_review",
+    source: APPROVALS,
+    evidence:
+      "Automatic reviews normally stop on a pull request whose changed files are each under a directory with a policy file, unless a rule for those files names the `claude/code_review` classifier.",
+  },
+  // /setup-repo stamps PreToolUse hooks into a committed .claude/settings.json and a Tester's
+  // frontmatter. A /ship or /steward watch refuses to start where a project hook could approve shell
+  // commands, so every stamped hook matches `Edit|Write` and never Bash. core/test/claude-code.test.js
+  // pins that against the templates.
+  {
+    id: "ship.watch.no-project-hook-on-shell",
+    value: "PreToolUse",
+    source: SHIP_TROUBLESHOOTING,
+    evidence:
+      "A watch on a GitHub pull request needs `gh`, `git commit`, and `git push`, and it doesn't start where a project's hook could approve commands:",
   },
 
   // --- agent teams and worktrees: what the stamped team can rely on -------------------------------
@@ -672,7 +712,7 @@ export const RULES = Object.freeze([
     value: "@AGENTS.md",
     source: MEMORY,
     evidence:
-      "Keeping the import never makes Claude read `AGENTS.md` twice, whichever **Project instructions** value you use.",
+      "Claude Code skips an `AGENTS.md` it has already loaded, so one that your `CLAUDE.md` imports or symlinks to isn't read twice",
   },
   {
     id: "agents-md.min-version",
@@ -914,7 +954,7 @@ export const RULES = Object.freeze([
     value: "bypassPermissions",
     source: MODES,
     evidence:
-      "`bypassPermissions` mode disables permission prompts and safety checks so tool calls execute immediately, including writes to protected paths",
+      "`bypassPermissions` mode disables most permission prompts and safety checks so tool calls execute immediately, including writes to protected paths",
   },
   {
     id: "permission.protected-path.allow-rules-do-not-apply",

@@ -117,6 +117,6 @@ knowledge_files(){
       done < .cortexignore
     fi
     find . -type f -name '*.md' 2>/dev/null | sed 's#^\./##' \
-      | { if [ -s "$pf" ]; then grep -vEf "$pf"; else cat; fi; } | sort
+      | { if [ -s "$pf" ]; then grep -vEf "$pf"; else cat; fi; } | LC_ALL=C sort
     rm -f "$pf" )
 }

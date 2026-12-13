@@ -75,6 +75,8 @@ export const CONTRAST = {
 const DISPLAY = `Bahnschrift,"DIN Alternate","Barlow Condensed","Roboto Condensed","Arial Narrow",system-ui,sans-serif`;
 const UI = `system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",sans-serif`;
 const MONO = `"Cascadia Mono",ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace`;
+/** The three font stacks, exported so tools/cortex.sh (the vault navigator) can be held to them. */
+export const FONTS = { display: DISPLAY, ui: UI, mono: MONO };
 const tokens = (t) => Object.entries(t).map(([k, v]) => `--${k}:${v};`).join("");
 
 // Three blocks and one set of values. The OS preference picks a palette unless the reader has

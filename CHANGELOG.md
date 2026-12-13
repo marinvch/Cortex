@@ -7,6 +7,13 @@ this project now versions independently of any package manager (see `VERSION`).
 
 ### Added
 
+- **`/setup-repo` offers Copilot and Gemini CLI when the repo shows them** (#708). The `other-agents`
+  row names each agent with the file that gave it away, and carries the one `cortex-setup.mjs` command
+  that writes their configs, the `CORTEX_HOME` line, the github.com step for Copilot's cloud agent and
+  the offer of the `.agents/skills/` copy. Codex and Cursor are named on that row and never open it
+  alone. Codex is written at user scope, so it is left out of the command and the row gives the line
+  each developer runs. A `GEMINI.md` or `copilot-instructions.md` that only points at `AGENTS.md` is not evidence.
+  A config that does not parse blocks the row and nothing is written.
 - **Seven Claude Code rules for the loop's coming `checks` row and per-role models**:
   `hook.stop.every-turn`, `hook.stop.exit-2-continues`, `hook.stop.block-cap`,
   `hook.stop.active-flag`, `hook.task-completed.fires-on`, `hook.task-completed.exit-2` and

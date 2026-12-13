@@ -24,10 +24,12 @@
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { labelsFor } from "./stack.mjs";
 import { categoryOf, detectLanguage } from "./langs.mjs";
 import { protectedClaudePath } from "../../core/claude-code.js";
 import { list as listMemory } from "../../core/memory.js";
+import { readOtherAgents, setupPaths } from "./other-agents.mjs";
 import { sharedPluginStatus, teamServed } from "./shared-plugin.mjs";
 import { TEAM_STAMPS, teamState } from "./team.mjs";
 
@@ -756,6 +758,8 @@ export function readLoopState(root, index = null, overrides = {}) {
     // environment; `overrides.team` is how a test states it instead.
     team: teamServed(root),
     sharedPlugin: sharedPluginStatus(root),
+    // Copilot, Gemini CLI, Codex and Cursor, as the repo's own files show them (`other-agents.mjs`).
+    otherAgents: readOtherAgents(root, { cortexHome: overrides.cortexHome }),
     // The agent team (plan step 14): which roles the repo's agents already play, what is offered,
     // and the values each file would be rendered with. `null` without an index — the agents are
     // listed from it, and "no agents" must not be read off an index nobody built.
@@ -773,12 +777,48 @@ export function readLoopState(root, index = null, overrides = {}) {
 // The artifacts
 // ---------------------------------------------------------------------------
 
+// The other-agents row's sentences. Each reads `state.otherAgents`, and every one holds on a repo
+// that shows no agent, because `why` is asked of every row.
+const detected = (s) => s.otherAgents.detected;
+const projectAgents = (s) => detected(s).filter((d) => d.config);
+// cortex-setup, for the agents named. Codex is never among the row's: it is written at user scope
+// (#708), so its line is each developer's to run, and what is wrong on one machine never stops the
+// team's project configs.
+const setupLine = (agents) => `node "\${CLAUDE_PLUGIN_ROOT}/tools/cortex-setup.mjs" --agents ${agents} --repo . --write`;
+
+function otherAgentsWhy(s) {
+  const problems = projectAgents(s).map((d) => d.problem).filter(Boolean);
+  if (problems.length) return problems.join("; ");
+  if (!detected(s).length) return "no other agent's files in this repo";
+  const aside = { codex: "; user scope", cursor: "; nothing is written for it" };
+  const seen = detected(s).map((d) => `${d.agent} (${d.evidence.join(", ")}${aside[d.agent] ?? ""})`).join(", ");
+  const held = projectAgents(s).filter((d) => d.served).map((d) => d.config);
+  const lacking = projectAgents(s).filter((d) => !d.served).map((d) => d.config);
+  if (!lacking.length) return `in use here: ${seen}; the cortex server is in ${held.join(" and ") || "no project config"}`;
+  return `in use here: ${seen}; no cortex server in ${lacking.join(" or ")}, so setup writes ${setupPaths(s.root, detected(s)).join(", ")}`;
+}
+
+// One line on CORTEX_HOME, which every committed config starts Cortex from. It never decides whether
+// the row applies: it is this machine's fact, not the repo's.
+function cortexHomeLine(s) {
+  const { state, value } = s.otherAgents.cortexHome;
+  if (state === "ok") return `CORTEX_HOME is ${value} on this machine, and the committed configs start Cortex from there.`;
+  const here = fileURLToPath(new URL("../../", import.meta.url)).replace(/[\\/]$/, "");
+  const how = process.platform === "win32" ? `setx CORTEX_HOME "${here}"` : `export CORTEX_HOME="${here}" in your shell profile`;
+  // A clone stays where it is; a plugin's folder is named for its version.
+  const stale = existsSync(join(here, ".git"))
+    ? ""
+    : " That is the plugin's folder, which moves on every plugin update: set it again after one, or point it at a clone.";
+  const said = state === "wrong" ? `CORTEX_HOME is ${value}, which holds no mcp/server.js` : "CORTEX_HOME is not set";
+  return `${said}. Each developer sets it once: ${how}, then restart the editor.${stale}`;
+}
+
 /**
  * Every artifact `/setup-repo` can stamp. Each row is:
  *   id        — stable key; also the offer key the ritual records a yes/no against
  *   stage     — which of the six stages it belongs to
  *   title     — one line, shown in the offer
- *   paths     — what it would write, as the user will see them in the playback
+ *   paths     — what it would write, as the user will see them in the playback; or (s) => that list
  *   rank      — lower is offered first; ties broken by id, so the order is deterministic
  *   template  — under templates/loop/, or null where the body is written from the index
  *   stamps    — the whole files this row writes from a loop template, as { path, template }. These
@@ -790,6 +830,8 @@ export function readLoopState(root, index = null, overrides = {}) {
  *   when      — (s) => is this repo a candidate at all. Pure predicate over the state.
  *   why       — (s) => the evidence sentence. Must name what was DETECTED.
  *   brief     — instructions to the writer, not the body itself.
+ *   effect    — optional, a sentence or (s) => one: what the row changes beyond `paths`.
+ *   command, manual, cortexHome — optional, (s) => string or null, carried to the plan as they are.
  */
 export const LOOP_ARTIFACTS = [
   {
@@ -1125,6 +1167,38 @@ export const LOOP_ARTIFACTS = [
       "diagnoses read-only, 3σ may open a PR or trigger a pre-approved runbook. Never more.",
   },
   {
+    id: "other-agents",
+    stage: "maintain",
+    title: "Cortex for the other agents this repo shows — Copilot, Gemini CLI",
+    paths: (s) => setupPaths(s.root, detected(s)),
+    // Before team-plugin, and after the brief: setup adds an agent's pointer file only beside a
+    // root AGENTS.md.
+    rank: 85,
+    template: null,
+    // Only an agent with a committed config can hold the row open, so Codex or Cursor alone has no
+    // row: nothing in the repo could ever say it was served.
+    applies: (s) => projectAgents(s).length > 0,
+    present: (s) => projectAgents(s).every((d) => d.served),
+    when: (s) => !projectAgents(s).some((d) => d.problem),
+    needs: (s) => projectAgents(s).filter((d) => d.problem).map((d) => `${d.config} that parses as a JSON object — Cortex merges into it and never overwrites it`),
+    why: otherAgentsWhy,
+    command: (s) => setupLine(projectAgents(s).map((d) => d.agent).join(",")),
+    manual: (s) =>
+      detected(s).some((d) => d.agent === "copilot")
+        ? "For Copilot's cloud agent, on github.com open the repository's Settings > Copilot > MCP servers and add the cortex server there; its runner also needs a Cortex checkout (copilot-setup-steps.yml). Nothing is written for it."
+        : null,
+    cortexHome: cortexHomeLine,
+    effect: (s) =>
+      detected(s).some((d) => d.agent === "codex")
+        ? `Codex is not in this command: it is set up at user scope (~/.codex/config.toml or $CODEX_HOME), so each developer who uses it runs, on their own machine: ${setupLine("codex")}`
+        : null,
+    brief:
+      "Run the row's `command` as it is, never write these files by hand: it merges, keeps a cortex entry already " +
+      "there, and writes nothing if it refuses one file. Say the row's `cortexHome` line, and its `manual` step when " +
+      "there is one, and its `effect` — the Codex line, which each developer runs themselves. When codex or gemini is detected and state.otherAgents.skillsMirror is false, offer the " +
+      "`.agents/skills/` copy (ADR 0031) in this same question; that answer is /suggest-skills' answer too.",
+  },
+  {
     id: "team-plugin",
     stage: "maintain",
     title: "Cortex for the whole team — its marketplace and plugin in the committed settings",
@@ -1187,16 +1261,17 @@ export function loopPlan(root, index = null, overrides = {}) {
 
   for (const row of rows) {
     if (row.applies && !row.applies(s)) continue;
+    const paths = typeof row.paths === "function" ? row.paths(s) : row.paths;
     const entry = {
       id: row.id,
       stage: row.stage,
       title: row.title,
-      paths: row.paths,
+      paths,
       template: row.template,
       why: row.why(s),
       // What the row changes beyond the files in `paths`, or null. A playback lists paths, and a
       // path does not say that a file changes how every later session behaves.
-      effect: row.effect ?? null,
+      effect: (typeof row.effect === "function" ? row.effect(s) : row.effect) ?? null,
       brief: row.brief,
       // Carried on every entry, not only the blocked ones, so a caller rendering a blocked row
       // never has to reach back into LOOP_ARTIFACTS to find out what it is waiting on. "Waiting on
@@ -1208,8 +1283,9 @@ export function loopPlan(root, index = null, overrides = {}) {
       // permission.protected-path.*), so a headless /setup-repo that stamped everything else still
       // leaves these rows missing. Carried here so the ritual can tell that apart from a user who
       // declined the row, and say what to allow, instead of reporting a write that never landed.
-      protectedWrites: row.paths.filter(protectedClaudePath),
+      protectedWrites: paths.filter(protectedClaudePath),
     };
+    for (const key of ["command", "manual", "cortexHome"]) if (row[key]) entry[key] = row[key](s);
     if (row.present(s)) present.push(entry);
     else if (row.when(s)) missing.push(entry);
     else blocked.push(entry);

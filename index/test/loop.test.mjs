@@ -1,12 +1,17 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync as fsExists, readFileSync as fsRead } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, cpSync, readdirSync, realpathSync, existsSync as fsExists, readFileSync as fsRead } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { detectCommands, detectFormatters, readLoopState, loopPlan, loopLine, loopLineOf, filesIn, has, LOOP_ARTIFACTS, STAGES } from "../lib/loop.mjs";
 import { mergeSharedPlugin, teamServed } from "../lib/shared-plugin.mjs";
+import { nextSteps } from "../lib/next.mjs";
+import { POINTER_BYTES, pointsAtRootBrief } from "../lib/context-docs.mjs";
+import { readOtherAgents } from "../lib/other-agents.mjs";
+import { COPILOT_POINTER, GEMINI_SHIM } from "../../tools/_setup-agents.mjs";
 import { bothLayouts, newLayoutOnly } from "../../core/test/memory-fixture.js";
 
 // The loop reads this machine's CORTEX_PROFILE for its team-plugin row. These tests describe a repo,
@@ -1652,4 +1657,369 @@ test("the protected-paths guard blocks when its script is missing or crashes", (
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// ---------------------------------------------------------------------------
+// the other agents — Copilot, Gemini CLI, Codex, Cursor, offered from repo evidence (#708)
+// ---------------------------------------------------------------------------
+
+const CORTEX_ROOT_DIR = fileURLToPath(new URL("../../", import.meta.url)).replace(/[\\/]$/, "");
+const SETUP_CLI = join(CORTEX_ROOT_DIR, "tools", "cortex-setup.mjs");
+const UNSET = { state: "unset", value: null };
+const SERVED_VSCODE = JSON.stringify({ servers: { cortex: { type: "stdio", command: "node" } } });
+const SERVED_GEMINI = JSON.stringify({ mcpServers: { cortex: { command: "node" } } });
+
+const agentsRow = (plan) => {
+  for (const bucket of ["missing", "present", "blocked"]) {
+    const e = plan[bucket].find((x) => x.id === "other-agents");
+    if (e) return { bucket, ...e };
+  }
+  return null;
+};
+const planAgents = (root) => loopPlan(root, null, { cortexHome: UNSET });
+const detectedIn = (root) => readLoopState(root, null, { cortexHome: UNSET }).otherAgents?.detected;
+const byAgent = (root) => Object.fromEntries((detectedIn(root) ?? []).map((d) => [d.agent, d]));
+const agentsFlag = (list) => new RegExp(`--agents ${list}(?![,\\w])`);
+
+/** Every file and directory under `root` with its bytes, so "nothing was written" is checkable. */
+function fingerprint(root, rel = "") {
+  return readdirSync(join(root, rel), { withFileTypes: true })
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .flatMap((e) => {
+      const at = rel ? `${rel}/${e.name}` : e.name;
+      return e.isDirectory() ? [[at + "/"], ...fingerprint(root, at)] : [[at, fsRead(join(root, at), "base64")]];
+    });
+}
+
+/** A child environment that cannot reach this machine's Codex or Cortex settings. */
+function cleanEnv(home, extra = {}) {
+  const env = { ...process.env, HOME: home, USERPROFILE: home };
+  delete env.CORTEX_HOME;
+  env.CODEX_HOME = home; // an existing temp dir: a command that names codex writes there
+  return { ...env, ...extra };
+}
+const setup = (root, ...args) =>
+  spawnSync(process.execPath, [SETUP_CLI, ...args, "--repo", root], { encoding: "utf8", env: cleanEnv(root) });
+
+test("other agents: a Copilot-only repo is offered the row, naming the file and the command", () => {
+  const root = repo(({ put }) => put(".github/copilot-instructions.md", "# team rules\n"));
+  const row = agentsRow(planAgents(root));
+  assert.equal(row?.bucket, "missing");
+  assert.equal(row.stage, "maintain");
+  assert.match(row.why, /copilot/i);
+  assert.match(row.why, /\.github\/copilot-instructions\.md/, "the evidence names the file that gave it away");
+  assert.match(row.why, /\.vscode\/mcp\.json/, "and the file that will be written");
+  assert.ok(row.paths.includes(".vscode/mcp.json"));
+  assert.match(row.command, /cortex-setup\.mjs/);
+  assert.match(row.command, agentsFlag("copilot"));
+  assert.match(row.command, /--write/);
+  assert.match(row.manual, /Settings.*Copilot.*MCP servers/, "the cloud agent is a step on github.com");
+  assert.match(row.cortexHome, /CORTEX_HOME/);
+
+  const [copilot] = detectedIn(root);
+  assert.equal(copilot.agent, "copilot");
+  assert.ok(copilot.evidence.includes(".github/copilot-instructions.md"));
+  assert.equal(copilot.config, ".vscode/mcp.json");
+  assert.equal(copilot.served, false);
+  assert.equal(copilot.problem, null);
+  rmSync(root, { recursive: true, force: true });
+});
+
+test("other agents: a Gemini-only repo is offered the row for gemini alone", () => {
+  const root = repo(({ put }) => put(".gemini/settings.json", "{}"));
+  const row = agentsRow(planAgents(root));
+  assert.equal(row?.bucket, "missing");
+  assert.match(row.why, /gemini/i);
+  assert.match(row.command, agentsFlag("gemini"));
+  assert.ok(row.paths.includes(".gemini/settings.json"));
+  assert.ok(!row.paths.includes(".vscode/mcp.json"), "no file for an agent this repo does not show");
+  assert.ok(!row.manual, "the github.com step belongs to Copilot");
+  assert.match(row.brief, /\.agents\/skills/, "the skills copy is offered in the same question (ADR 0031)");
+  assert.equal(readLoopState(root, null).otherAgents.skillsMirror, false);
+  rmSync(root, { recursive: true, force: true });
+});
+
+test("other agents: a mixed repo names all four, writes for two, and only project configs hold the row open", () => {
+  const evidence = (put) => {
+    put(".github/copilot-instructions.md", "# team rules\n");
+    put(".gemini/settings.json", "{}");
+    put(".codex/config.toml", "");
+    put(".cursor/rules/a.mdc");
+  };
+  const root = repo(({ put }) => evidence(put));
+  const row = agentsRow(planAgents(root));
+  assert.equal(row?.bucket, "missing");
+  for (const name of [/copilot/i, /gemini/i, /codex/i, /cursor/i]) assert.match(row.why, name);
+  assert.match(row.command, agentsFlag("copilot,gemini"));
+  assert.doesNotMatch(row.command, /codex/, "codex is user scope: named in the plan, never in the row's command");
+  assert.doesNotMatch(row.command, /cursor/, "cortex-setup writes nothing for Cursor");
+  assert.deepEqual(detectedIn(root).map((d) => d.agent), ["copilot", "gemini", "codex", "cursor"]);
+  for (const agent of ["codex", "cursor"]) {
+    assert.equal(byAgent(root)[agent].config, null, agent);
+    assert.equal(byAgent(root)[agent].served, null, agent);
+  }
+
+  // The same four with both project configs served: Codex and Cursor cannot keep the row missing.
+  const served = repo(({ put }) => {
+    evidence(put);
+    put(".vscode/mcp.json", SERVED_VSCODE);
+    put(".gemini/settings.json", SERVED_GEMINI);
+  });
+  const done = agentsRow(planAgents(served));
+  assert.equal(done?.bucket, "present");
+  assert.match(done.why, /codex/i);
+  assert.match(done.why, /cursor/i);
+  rmSync(root, { recursive: true, force: true });
+  rmSync(served, { recursive: true, force: true });
+});
+
+test("other agents: a repo that shows none has no row in any bucket", () => {
+  const root = repo(({ put }) => put("package.json", "{}"));
+  assert.deepEqual(detectedIn(root), []);
+  assert.equal(agentsRow(planAgents(root)), null);
+  rmSync(root, { recursive: true, force: true });
+});
+
+// A pointer at the root brief is what Cortex itself writes; counting it would leave every served
+// repo with a row missing forever.
+const INIT_POINTER = "See AGENTS.md at the repo root for all AI instructions.\n"; // tools/cortex-init.sh
+
+test("other agents: a GEMINI.md that only points at AGENTS.md is no evidence; one with the team's own text is", () => {
+  for (const body of [GEMINI_SHIM, INIT_POINTER, ""]) {
+    const root = repo(({ put }) => {
+      put("AGENTS.md", "# brief\n");
+      put("GEMINI.md", body);
+    });
+    assert.deepEqual(detectedIn(root), [], JSON.stringify(body));
+    assert.equal(agentsRow(planAgents(root)), null, JSON.stringify(body));
+    rmSync(root, { recursive: true, force: true });
+  }
+  const own = repo(({ put }) => put("GEMINI.md", "# Gemini\n\nRun the linter before every commit.\n"));
+  assert.match(agentsRow(planAgents(own))?.command ?? "", agentsFlag("gemini"));
+  assert.ok(byAgent(own).gemini.evidence.includes("GEMINI.md"));
+  rmSync(own, { recursive: true, force: true });
+});
+
+test("other agents: a Copilot pointer Cortex wrote is no evidence on its own", () => {
+  for (const body of [COPILOT_POINTER, INIT_POINTER, ""]) {
+    const root = repo(({ put }) => {
+      put("AGENTS.md", "# brief\n");
+      put(".github/copilot-instructions.md", body);
+    });
+    assert.deepEqual(detectedIn(root), [], JSON.stringify(body));
+    assert.equal(agentsRow(planAgents(root)), null, JSON.stringify(body));
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("other agents: Codex or Cursor alone is detected and gets no row", () => {
+  for (const [agent, file] of [["codex", ".codex/config.toml"], ["codex", ".agents/skills/a/SKILL.md"], ["cursor", ".cursor/rules/a.mdc"]]) {
+    const root = repo(({ put }) => put(file));
+    assert.deepEqual(detectedIn(root)?.map((d) => d.agent), [agent], file);
+    assert.equal(agentsRow(planAgents(root)), null, file);
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("other agents: a .vscode/mcp.json that already holds cortex is served, and setup has nothing to add", () => {
+  const root = repo(({ put }) => put(".vscode/mcp.json", SERVED_VSCODE));
+  const row = agentsRow(planAgents(root));
+  assert.equal(row?.bucket, "present");
+  assert.equal(byAgent(root).copilot.served, true);
+
+  const before = fingerprint(root);
+  const run = setup(root, "--agents", "copilot", "--dry-run", "--json");
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(JSON.parse(run.stdout).files.filter((f) => f.action === "add"), []);
+  assert.deepEqual(fingerprint(root), before);
+  rmSync(root, { recursive: true, force: true });
+});
+
+test("other agents: a config with comments blocks the row with a sentence, and nothing is written", () => {
+  const root = repo(({ put }) => {
+    put("AGENTS.md", "# brief\n"); // without the refusal, setup would add the Copilot pointer beside it
+    put(".vscode/mcp.json", '{\n  // ours\n  "servers": {}\n}\n');
+  });
+  const row = agentsRow(planAgents(root));
+  assert.equal(row?.bucket, "blocked");
+  assert.match(row.why, /\.vscode\/mcp\.json is not plain JSON/);
+  assert.ok(row.needs.length > 0, "a blocked row names what it waits on");
+  assert.match(byAgent(root).copilot.problem, /\.vscode\/mcp\.json/);
+
+  const before = fingerprint(root);
+  const run = setup(root, "--agents", "copilot", "--write");
+  assert.equal(run.status, 2, run.stdout + run.stderr);
+  assert.deepEqual(fingerprint(root), before);
+  rmSync(root, { recursive: true, force: true });
+});
+
+test("other agents: running the row's command gives the same tree as cortex-setup run directly", () => {
+  const offered = repo(({ put }) => {
+    put("AGENTS.md", "# brief\n");
+    put(".github/copilot-instructions.md", "# team rules\n");
+  });
+  const direct = mkdtempSync(join(tmpdir(), "cortex-loop-"));
+  cpSync(offered, direct, { recursive: true });
+  const home = mkdtempSync(join(tmpdir(), "cortex-loop-home-"));
+
+  const row = agentsRow(planAgents(offered));
+  assert.ok(row?.command, "the row carries the command to run");
+  const viaRow = spawnSync("bash", ["-c", row.command], {
+    cwd: offered,
+    encoding: "utf8",
+    env: cleanEnv(home, { CLAUDE_PLUGIN_ROOT: CORTEX_ROOT_DIR }),
+  });
+  assert.equal(viaRow.status, 0, viaRow.stdout + viaRow.stderr);
+  const run = setup(direct, "--agents", "copilot", "--write");
+  assert.equal(run.status, 0, run.stderr);
+
+  assert.ok(JSON.parse(fsRead(join(offered, ".vscode/mcp.json"), "utf8")).servers.cortex);
+  assert.deepEqual(fingerprint(offered), fingerprint(direct));
+  for (const d of [offered, direct, home]) rmSync(d, { recursive: true, force: true });
+});
+
+test("other agents: the sequence holds the loop step open while the row is missing, and lets go once served", () => {
+  // Every other loop row that applies here is served, so the loop step speaks for this one alone.
+  const root = repo(({ put }) => {
+    put("AGENTS.md", "# brief\n");
+    put("CLAUDE.md", "@AGENTS.md\n");
+    put("REVIEW.md");
+    put("intent/README.md");
+    put("GEMINI.md", GEMINI_SHIM);
+  });
+  const look = () => {
+    const seq = nextSteps(root, null);
+    return { missing: seq.state.loopMissing, loop: seq.steps.find((s) => s.id === "loop") };
+  };
+  assert.deepEqual(look().missing, [], "the fixture's loop is closed before any other agent shows");
+
+  mkdirSync(join(root, ".github"), { recursive: true });
+  writeFileSync(join(root, ".github/copilot-instructions.md"), "# team rules\n");
+  assert.deepEqual(look().missing, ["other-agents"]);
+  assert.deepEqual(planAgents(root).missing.map((m) => m.id), ["other-agents"]);
+  assert.equal(look().loop.done, false);
+  assert.equal(look().loop.cmd, "/setup-repo");
+
+  mkdirSync(join(root, ".vscode"), { recursive: true });
+  writeFileSync(join(root, ".vscode/mcp.json"), SERVED_VSCODE);
+  assert.deepEqual(look().missing, []);
+  assert.equal(look().loop.done, true);
+  assert.equal(agentsRow(planAgents(root))?.bucket, "present");
+  rmSync(root, { recursive: true, force: true });
+});
+
+test("other agents: /setup-repo and the README both say the row exists", () => {
+  const skill = fsRead(new URL("../../skills/setup-repo/SKILL.md", import.meta.url), "utf8");
+  assert.match(skill, /`other-agents`/);
+  assert.match(skill, /cortex-setup\.mjs/, "and that the writing is that script's, not the skill's");
+  assert.match(skill, /CORTEX_HOME/);
+  const readme = fsRead(new URL("../../README.md", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  const section = readme.split("### Using Cortex with Copilot, Gemini CLI or Codex\n")[1]?.split(/\n##+ /)[0] ?? "";
+  assert.match(section, /\/setup-repo/);
+  assert.match(section, /`other-agents`/);
+});
+
+test("other agents: a file over the pointer size is the team's own, however short it looks", () => {
+  // Three lines or fewer naming AGENTS.md is a pointer by shape; past POINTER_BYTES it carries rules.
+  const sized = (bytes) => "See AGENTS.md.\n" + "x".repeat(bytes - "See AGENTS.md.\n".length);
+  assert.ok(pointsAtRootBrief(sized(POINTER_BYTES + 1)), "by shape alone this would read as a pointer");
+  for (const [agent, file] of [["copilot", ".github/copilot-instructions.md"], ["gemini", "GEMINI.md"]]) {
+    for (const [bytes, expected] of [[POINTER_BYTES, []], [POINTER_BYTES + 1, [agent]]]) {
+      const root = repo(({ put }) => put(file, sized(bytes)));
+      assert.deepEqual(detectedIn(root).map((d) => d.agent), expected, `${file} at ${bytes} B`);
+      rmSync(root, { recursive: true, force: true });
+    }
+  }
+});
+
+test("other agents: CORTEX_HOME is read as ok only when it holds mcp/server.js", () => {
+  const root = repo(() => {});
+  const state = (env) => readOtherAgents(root, { env }).cortexHome;
+  assert.deepEqual(state({ CORTEX_HOME: CORTEX_ROOT_DIR }), { state: "ok", value: CORTEX_ROOT_DIR });
+  assert.deepEqual(state({ CORTEX_HOME: root }), { state: "wrong", value: root });
+  assert.deepEqual(state({ CORTEX_HOME: "  " }), UNSET);
+  rmSync(root, { recursive: true, force: true });
+});
+
+const homeSentence = (plan, root, cortexHome) => agentsRow(plan(root, null, { cortexHome })).cortexHome;
+
+test("other agents: the CORTEX_HOME sentence says set, wrong or unset, and how to set it", () => {
+  const root = repo(({ put }) => put(".gemini/settings.json", "{}"));
+  const ok = homeSentence(loopPlan, root, { state: "ok", value: "/opt/cortex" });
+  assert.match(ok, /CORTEX_HOME is \/opt\/cortex on this machine/);
+  assert.doesNotMatch(ok, /export |setx /, "nothing to set");
+  const wrong = homeSentence(loopPlan, root, { state: "wrong", value: "/opt/gone" });
+  assert.match(wrong, /CORTEX_HOME is \/opt\/gone, which holds no mcp\/server\.js/);
+  const unset = homeSentence(loopPlan, root, UNSET);
+  assert.match(unset, /CORTEX_HOME is not set/);
+  for (const said of [wrong, unset]) {
+    assert.match(said, /(export |setx )CORTEX_HOME/);
+    assert.ok(said.includes(CORTEX_ROOT_DIR), "the line names this Cortex");
+  }
+  rmSync(root, { recursive: true, force: true });
+});
+
+test("other agents: from a plugin's folder the sentence proposes that path and warns it goes stale", async () => {
+  // A plugin install is this code with no .git beside it; a clone keeps its path.
+  const install = realpathSync(mkdtempSync(join(tmpdir(), "cortex-plugin-")));
+  for (const dir of ["core", "index"]) cpSync(join(CORTEX_ROOT_DIR, dir), join(install, dir), { recursive: true });
+  const installed = await import(pathToFileURL(join(install, "index", "lib", "loop.mjs")).href);
+  const root = repo(({ put }) => put(".gemini/settings.json", "{}"));
+
+  for (const cortexHome of [UNSET, { state: "wrong", value: "/opt/gone" }]) {
+    const said = homeSentence(installed.loopPlan, root, cortexHome);
+    assert.ok(said.includes(`CORTEX_HOME="${install}"`) || said.includes(`CORTEX_HOME "${install}"`), said);
+    assert.match(said, /moves on every plugin update/);
+  }
+  mkdirSync(join(install, ".git"));
+  assert.doesNotMatch(homeSentence(installed.loopPlan, root, UNSET), /plugin update/, "a clone stays where it is");
+  for (const d of [root, install]) rmSync(d, { recursive: true, force: true });
+});
+
+// Codex is user scope (#708: "name it only in the plan"): each developer runs its line on their own
+// machine, and what is wrong there never stops the team's project configs.
+const CODEX_LINE = 'node "${CLAUDE_PLUGIN_ROOT}/tools/cortex-setup.mjs" --agents codex --repo . --write';
+const saidBy = (row) => `${row.why}\n${row.effect ?? ""}`;
+
+test("other agents: with codex the row names it and gives its own line; without codex it says nothing", () => {
+  const root = repo(({ put }) => {
+    put(".gemini/settings.json", "{}");
+    put(".codex/config.toml", "");
+  });
+  const row = agentsRow(planAgents(root));
+  assert.match(saidBy(row), /codex/i);
+  assert.ok(saidBy(row).includes(CODEX_LINE), saidBy(row));
+  rmSync(join(root, ".codex"), { recursive: true });
+  const without = agentsRow(planAgents(root));
+  assert.doesNotMatch(saidBy(without), /--agents codex/);
+  assert.equal(without.effect, null);
+  rmSync(root, { recursive: true, force: true });
+});
+
+test("other agents: a Gemini repo with the skills copy gets a command for gemini alone", () => {
+  const root = repo(({ put }) => {
+    put(".gemini/settings.json", "{}");
+    put(".agents/skills/plan/SKILL.md");
+  });
+  const row = agentsRow(planAgents(root));
+  assert.match(row.command, agentsFlag("gemini"));
+  assert.doesNotMatch(row.command, /codex/);
+  assert.ok(saidBy(row).includes(CODEX_LINE), "codex is still named, with its own line");
+  rmSync(root, { recursive: true, force: true });
+});
+
+test("other agents: a broken Codex setup on this machine does not stop the row's command", () => {
+  const root = repo(({ put }) => {
+    put(".github/copilot-instructions.md", "# team rules\n");
+    put(".codex/config.toml", "");
+  });
+  const home = mkdtempSync(join(tmpdir(), "cortex-loop-home-"));
+  const run = spawnSync("bash", ["-c", agentsRow(planAgents(root)).command], {
+    cwd: root,
+    encoding: "utf8",
+    env: cleanEnv(home, { CLAUDE_PLUGIN_ROOT: CORTEX_ROOT_DIR, CODEX_HOME: join(home, "not-there") }),
+  });
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  assert.ok(JSON.parse(fsRead(join(root, ".vscode/mcp.json"), "utf8")).servers.cortex);
+  for (const d of [root, home]) rmSync(d, { recursive: true, force: true });
 });

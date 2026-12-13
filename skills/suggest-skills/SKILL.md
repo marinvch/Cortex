@@ -98,7 +98,7 @@ drift and neither is trusted.
 
 **Other agents.** Claude Code, Copilot in VS Code and Cursor all read `.claude/skills/`. Codex and
 Gemini CLI read only `.agents/skills/`. Before writing, ask once whether anyone on the team uses
-Codex or Gemini CLI, unless `.agents/skills/` already exists, which answers it. On a yes, write a
+Codex or Gemini CLI, unless `.agents/skills/` already exists or this `/setup-repo` pass already asked, either of which answers it. On a yes, write a
 byte-identical copy of each skill to `.agents/skills/<id>/SKILL.md`. The `.claude/skills/` file is
 the source and the copy is never edited on its own. A copy that differs shows up as `mirror` drift.
 Do not symlink it: a Windows checkout without `core.symlinks` turns the link into a one-line text

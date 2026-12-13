@@ -9,15 +9,17 @@
 //
 // This test is the seam that keeps the four honest. Same shape as manifest-parity.test.js.
 //
-// Fixtures stay ASCII on purpose: `tr 'A-Z' 'a-z'` is byte-wise and would diverge from
-// String.toLowerCase() on non-ASCII input. That divergence is real but out of this test's scope.
+// slugify() fixtures stay ASCII on purpose: `tr 'A-Z' 'a-z'` is byte-wise and would diverge from
+// String.toLowerCase() on non-ASCII input. The note id is the exception (#745): it keeps non-ASCII
+// characters and folds only ASCII, on purpose, so it is the same bytes in the shell, in the page and
+// in mcp/lib/slug.js noteId(). UNICODE below holds the three to that.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { slugify } from "../lib/slug.js";
+import { slugify, noteId } from "../lib/slug.js";
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const LIB = join(REPO_ROOT, "tools", "_cortex-lib.sh");
@@ -39,6 +41,20 @@ const FIXTURES = [
   "x---y",
 ];
 
+// Note names in other scripts. Before #745 every one of these got an empty id and the navigator
+// dropped the note; a mixed name lost its non-ASCII half.
+const UNICODE = [
+  "първа.md",
+  "Първа.MD",       // only ASCII folds: the id keeps the capital П, in the shell and in the page alike
+  "втора бележка",
+  "Mixed Име.md",
+  "αβγ-Delta",
+  "Проект_X 2.md",
+  "notes/първа.md", // a path-keyed id for a second note with a shared name
+  "ünïcode — 日本",
+  "!!!.md",         // no letter or digit at all: still empty, and the navigator lists it in Gaps
+];
+
 function bashAvailable() {
   return spawnSync("bash", ["-c", "exit 0"], { stdio: "ignore" }).status === 0;
 }
@@ -47,12 +63,12 @@ function bashAvailable() {
  * Run one shell snippet per fixture; returns the outputs in fixture order.
  * The snippet must not emit its own newline — these helpers use printf, so the harness adds one.
  */
-function runBash(snippet) {
-  const script = FIXTURES.map((f) => `IN=${shq(f)}; ${snippet}; echo`).join("\n");
+function runBash(snippet, list = FIXTURES) {
+  const script = list.map((f) => `IN=${shq(f)}; ${snippet}; echo`).join("\n");
   const r = spawnSync("bash", ["-c", script], { encoding: "utf8" });
   assert.equal(r.status, 0, `bash failed: ${r.stderr}`);
   // Every fixture prints exactly one line, so a trailing newline split is safe.
-  return r.stdout.split("\n").slice(0, FIXTURES.length);
+  return r.stdout.split("\n").slice(0, list.length);
 }
 
 function shq(s) {
@@ -71,6 +87,16 @@ test("tools/_cortex-lib.sh note_id() is slugify() with a .md extension dropped f
   assert.deepEqual(got, FIXTURES.map((f) => slugify(f.replace(/\.md$/i, ""))));
 });
 
+test("note_id() keeps non-ASCII names, the same bytes as mcp/lib/slug.js noteId()", (t) => {
+  if (!bashAvailable()) return t.skip("bash not available");
+  const want = UNICODE.map(noteId);
+  assert.deepEqual(want.slice(0, 4), ["първа", "Първа", "втора-бележка", "mixed-Име"], "the reference rule is the one #745 asked for");
+  assert.deepEqual(runBash(`. ${shq(LIB)}; note_id "$IN"`, UNICODE), want);
+  // The shell runs it in the C locale whatever the caller's is; a UTF-8 caller gets the same bytes.
+  assert.deepEqual(runBash(`. ${shq(LIB)}; LC_ALL=C note_id "$IN"`, UNICODE), want);
+  assert.deepEqual(FIXTURES.map(noteId), FIXTURES.map((f) => slugify(f.replace(/\.md$/i, ""))), "for ASCII it is slugify() minus .md");
+});
+
 test("the viewer's browser-side slug() matches note_id()", (t) => {
   if (!bashAvailable()) return t.skip("bash not available");
   // cortex.sh emits a self-contained HTML app; its inline slug() builds the same node ids the
@@ -82,6 +108,8 @@ test("the viewer's browser-side slug() matches note_id()", (t) => {
 
   const fromBash = runBash(`. ${shq(LIB)}; note_id "$IN"`);
   assert.deepEqual(FIXTURES.map(browserSlug), fromBash);
+  // A [[първа]] in a note is resolved by this copy, against ids the shell wrote: they must agree.
+  assert.deepEqual(UNICODE.map(browserSlug), runBash(`. ${shq(LIB)}; note_id "$IN"`, UNICODE));
 });
 
 test("cortex-init.sh's inline slug expression matches the canonical rule", (t) => {

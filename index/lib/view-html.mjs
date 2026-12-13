@@ -95,7 +95,7 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);
    the viewport minus 60px against a bar fixed at 60px, which is a promise a phone cannot keep — the bar
    has to wrap there, and a fixed height either clips it or pushes the page past the screen. */
 body{overflow:hidden;display:flex;flex-direction:column}
-code,.mono{font-family:${MONO};font-size:13.5px}
+code,.mono{font-family:${MONO};font-feature-settings:"locl" 0;font-size:13.5px}
 button{font:inherit;color:inherit}
 /* Focus is drawn, always, in a colour chosen to be seen — never left to a browser default that is
    a 1px dotted line on some platforms and nothing at all on others. */
@@ -106,7 +106,7 @@ button{font:inherit;color:inherit}
 #top{display:flex;align-items:center;gap:18px;padding:0 20px;min-height:60px;flex:0 0 auto;
   border-bottom:1px solid var(--line);background:var(--bg);position:relative;z-index:20}
 #brand{display:flex;align-items:baseline;gap:10px;white-space:nowrap}
-#brand b{font:600 22px/1 ${DISPLAY};letter-spacing:.24em;color:var(--ink)}
+#brand b{font:600 22px/1 ${DISPLAY};font-feature-settings:"locl" 0;letter-spacing:.24em;color:var(--ink)}
 #brand span{font-size:15px;color:var(--ink-2)}
 #tabs{display:flex;gap:2px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;min-width:0}
 .tab{appearance:none;border:0;background:transparent;padding:8px 12px;border-radius:8px;cursor:pointer;
@@ -145,10 +145,10 @@ button{font:inherit;color:inherit}
 .st::before{content:"";width:9px;height:9px;border-radius:50%;background:var(--ink-3);flex:0 0 9px}
 .st.ok::before{background:var(--ok)}.st.warn::before{background:var(--warn)}.st.bad::before{background:var(--bad)}
 #ovbar .when{margin-left:auto;font-size:14px;color:var(--ink-2);white-space:nowrap}
-#ovbar .when b{color:var(--ink);font-family:${MONO};font-weight:500;font-size:13.5px}
+#ovbar .when b{color:var(--ink);font-family:${MONO};font-feature-settings:"locl" 0;font-weight:500;font-size:13.5px}
 .col{overflow-y:auto;padding:22px 24px 40px;scrollbar-width:thin;scrollbar-color:var(--line) transparent;min-height:0}
 #ovl{border-right:1px solid var(--line-2)}#ovr{border-left:1px solid var(--line-2)}
-.sh{display:flex;align-items:center;gap:10px;margin:0 0 14px;font:600 14px/1.2 ${DISPLAY};
+.sh{display:flex;align-items:center;gap:10px;margin:0 0 14px;font:600 14px/1.2 ${DISPLAY};font-feature-settings:"locl" 0;
   letter-spacing:.16em;text-transform:uppercase;color:var(--label)}
 .sh small{font:500 13px ${UI};letter-spacing:.02em;text-transform:none;color:var(--ink-2)}
 .sh::after{content:"";flex:1;height:1px;background:var(--line)}
@@ -157,7 +157,7 @@ button{font:inherit;color:inherit}
 .vk{display:flex;align-items:baseline;gap:8px;font-size:13px;letter-spacing:.1em;text-transform:uppercase;
   color:var(--ink-2);font-weight:600}
 .vk .aside{margin-left:auto;letter-spacing:.02em;text-transform:none;font-weight:500;text-align:right}
-.vv{font:600 40px/1.1 ${DISPLAY};letter-spacing:.01em;color:var(--ink);font-variant-numeric:tabular-nums;margin-top:4px}
+.vv{font:600 40px/1.1 ${DISPLAY};font-feature-settings:"locl" 0;letter-spacing:.01em;color:var(--ink);font-variant-numeric:tabular-nums;margin-top:4px}
 .vv small{font-size:18px;color:var(--ink-2);margin-left:8px;letter-spacing:.04em}
 .bar{height:8px;border-radius:99px;background:var(--surface-2);margin-top:9px;overflow:hidden;border:1px solid var(--line-2)}
 .bar i{display:block;height:100%;background:var(--acc)}
@@ -188,8 +188,8 @@ button{font:inherit;color:inherit}
 #ovz button:disabled{opacity:.45;cursor:default}
 #hero{position:absolute;left:0;right:0;bottom:0;padding:64px 20px 22px;text-align:center;pointer-events:none;
   background:linear-gradient(to top,var(--bg) 0,var(--bg) 60%,transparent)}
-#hero .lbl{font:600 15px ${DISPLAY};letter-spacing:.3em;text-transform:uppercase;color:var(--label)}
-#hero .big{font:600 84px/1 ${DISPLAY};color:var(--ink);font-variant-numeric:tabular-nums;margin:6px 0 10px}
+#hero .lbl{font:600 15px ${DISPLAY};font-feature-settings:"locl" 0;letter-spacing:.3em;text-transform:uppercase;color:var(--label)}
+#hero .big{font:600 84px/1 ${DISPLAY};font-feature-settings:"locl" 0;color:var(--ink);font-variant-numeric:tabular-nums;margin:6px 0 10px}
 #hero .rule{width:min(520px,70%);height:2px;margin:0 auto 12px;background:linear-gradient(90deg,transparent,var(--acc),transparent)}
 #hero .strip{display:flex;justify-content:center;flex-wrap:wrap;gap:6px 26px;font-size:14px;letter-spacing:.08em;
   text-transform:uppercase;color:var(--ink-2)}
@@ -201,7 +201,7 @@ button{font:inherit;color:inherit}
 .deck{display:flex;flex-wrap:wrap;gap:6px 8px}
 .deck-h{font-size:13px;color:var(--ink-2);margin:16px 0 8px;letter-spacing:.06em;text-transform:uppercase;font-weight:600}
 .cmd{appearance:none;display:flex;align-items:center;gap:9px;width:auto;max-width:100%;text-align:left;border:1px solid var(--line);
-  background:var(--surface);border-radius:8px;padding:7px 10px;cursor:pointer;font:500 13.5px ${MONO};color:var(--ink)}
+  background:var(--surface);border-radius:8px;padding:7px 10px;cursor:pointer;font:500 13.5px ${MONO};font-feature-settings:"locl" 0;color:var(--ink)}
 .cmd::before{content:"";flex:0 0 7px;height:7px;border-radius:50%;background:var(--acc)}
 .cmd .c{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cmd:hover{border-color:var(--acc)}
@@ -210,9 +210,9 @@ button{font:inherit;color:inherit}
 .tl{list-style:none;margin:0;padding:0}
 .tl li{display:grid;grid-template-columns:96px minmax(0,1fr);gap:12px;padding:9px 0;border-bottom:1px solid var(--line-2);
   font-size:14px;line-height:1.45}
-.tl .when{font:500 13px/1.45 ${MONO};color:var(--label);font-variant-numeric:tabular-nums}
+.tl .when{font:500 13px/1.45 ${MONO};font-feature-settings:"locl" 0;color:var(--label);font-variant-numeric:tabular-nums}
 .tl .when small{display:block;font-size:13px;color:var(--ink-2)}
-.tl .tag{display:block;font:500 13px/1.45 ${MONO};color:var(--ink-2)}
+.tl .tag{display:block;font:500 13px/1.45 ${MONO};font-feature-settings:"locl" 0;color:var(--ink-2)}
 .tl li.memory .tag{color:var(--acc)}
 .tl .tt{color:var(--ink);overflow-wrap:anywhere}
 .hint2{font-size:14px;color:var(--ink-2);margin:12px 0 0;line-height:1.5}
@@ -230,14 +230,14 @@ button{font:inherit;color:inherit}
 .sgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(205px,1fr));gap:40px 16px;margin-top:48px}
 .sarea{display:flex;flex-direction:column;gap:8px}
 .sb{appearance:none;display:block;width:100%;text-align:left;border:2px solid var(--c);background:var(--t);border-radius:10px;
-  padding:9px 13px;color:var(--ink);font:500 14.5px/1.35 ${MONO};position:relative;margin:0}
+  padding:9px 13px;color:var(--ink);font:500 14.5px/1.35 ${MONO};font-feature-settings:"locl" 0;position:relative;margin:0}
 .sb small{display:block;font:500 13px/1.4 ${UI};color:var(--ink-2);margin-top:2px}
 .sb .nm{overflow-wrap:anywhere}
 button.sb{cursor:pointer}button.sb:hover{box-shadow:0 0 0 3px var(--acc-soft)}
 .k-ctx{--c:var(--c-ctx);--t:var(--t-ctx)}.k-code{--c:var(--c-code);--t:var(--t-code)}
 .k-test{--c:var(--c-test);--t:var(--t-test)}.k-gen{--c:var(--c-gen);--t:var(--t-gen)}
 .sb.root{width:auto;min-width:320px;text-align:center;font-size:20px;font-weight:600;padding:14px 30px}
-.sb.head{text-align:center;font:600 15px/1.3 ${DISPLAY};letter-spacing:.14em;text-transform:uppercase}
+.sb.head{text-align:center;font:600 15px/1.3 ${DISPLAY};font-feature-settings:"locl" 0;letter-spacing:.14em;text-transform:uppercase}
 .sb.head small{letter-spacing:.02em;text-transform:none}
 .sb.area{font-size:16px;font-weight:600;padding-left:24px}
 .sb.area::before{content:"";position:absolute;left:9px;top:10px;bottom:10px;width:6px;border-radius:3px;background:var(--sw)}
@@ -257,7 +257,7 @@ button.sb{cursor:pointer}button.sb:hover{box-shadow:0 0 0 3px var(--acc-soft)}
 #hud .grp,#hud .zm{display:inline-flex;align-items:center;gap:6px}
 #hud .zm{margin-left:auto}
 #hud .msel{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#hud .msel b{font-family:${MONO};font-weight:500;font-size:13.5px}
+#hud .msel b{font-family:${MONO};font-feature-settings:"locl" 0;font-weight:500;font-size:13.5px}
 #hud button{appearance:none;border:1px solid var(--line);background:var(--surface);border-radius:7px;padding:3px 10px;
   font-size:13.5px;cursor:pointer;color:var(--ink);min-width:34px;font-variant-numeric:tabular-nums}
 #hud button:hover{border-color:var(--acc)}
@@ -292,7 +292,7 @@ button.sb{cursor:pointer}button.sb:hover{box-shadow:0 0 0 3px var(--acc-soft)}
 /* ── file list + reader ──────────────────────────────────────────────── */
 .list{width:320px;flex:0 0 320px;border-right:1px solid var(--line-2);overflow-y:auto;
   padding:12px 10px 40px;background:var(--surface);scrollbar-width:thin}
-.list .sect{font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:var(--label);
+.list .sect{font-size:13px;color:var(--label);
   margin:16px 8px 5px;font-weight:600;display:flex}
 .list .sect .n{margin-left:auto;font-weight:500;color:var(--ink-2)}
 .row{padding:6px 9px;border-radius:8px;cursor:pointer;display:flex;gap:9px;align-items:center;
@@ -303,15 +303,15 @@ button.sb{cursor:pointer}button.sb:hover{box-shadow:0 0 0 3px var(--acc-soft)}
 .row .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #reader{flex:1;overflow-y:auto;padding:34px 40px 70px;scrollbar-width:thin}
 #reader .inner{max-width:760px}
-#reader h1{font:600 28px/1.2 ${DISPLAY};margin:0 0 4px;letter-spacing:.01em;word-break:break-all}
-#reader h2{font:600 14px ${DISPLAY};text-transform:uppercase;letter-spacing:.14em;color:var(--label);margin:30px 0 10px}
+#reader h1{font:600 26px/1.25 ${UI};margin:0 0 4px;word-break:break-all}
+#reader h2{font:600 14px ${DISPLAY};font-feature-settings:"locl" 0;text-transform:uppercase;letter-spacing:.14em;color:var(--label);margin:30px 0 10px}
 #reader .path{color:var(--ink-2);font-size:13.5px;margin-bottom:22px;word-break:break-all}
 #empty{display:grid;place-items:center;height:100%;color:var(--ink-2);font-size:15px;text-align:center;padding:20px}
 
 /* ── primitives ──────────────────────────────────────────────────────── */
 .kpi{display:flex;flex-wrap:wrap;gap:9px;margin:0 0 6px}
 .kpi .k{background:var(--surface);border:1px solid var(--line-2);border-radius:12px;padding:11px 15px;min-width:100px}
-.kpi .k b{display:block;font:600 28px/1.15 ${DISPLAY};font-variant-numeric:tabular-nums}
+.kpi .k b{display:block;font:600 28px/1.15 ${DISPLAY};font-feature-settings:"locl" 0;font-variant-numeric:tabular-nums}
 .kpi .k span{font-size:13px;color:var(--ink-2);text-transform:uppercase;letter-spacing:.06em;font-weight:600}
 .kpi .k.warn b{color:var(--warn)} .kpi .k.bad b{color:var(--bad)}
 .chip{display:inline-flex;align-items:center;gap:5px;background:var(--surface-2);border:1px solid var(--line-2);
@@ -328,9 +328,9 @@ button.sb{cursor:pointer}button.sb:hover{box-shadow:0 0 0 3px var(--acc-soft)}
 .card .s{color:var(--ink-2);font-size:14px;font-variant-numeric:tabular-nums}
 .card .p{color:var(--ink-2);font-size:14px;margin-top:2px}
 .card .foot{margin-top:10px}
-h2.vh{margin:34px 0 6px;font:600 15px ${DISPLAY};letter-spacing:.14em;text-transform:uppercase;color:var(--label)}
+h2.vh{margin:34px 0 6px;font:600 15px ${DISPLAY};font-feature-settings:"locl" 0;letter-spacing:.14em;text-transform:uppercase;color:var(--label)}
 h2.vh:first-child{margin-top:0}
-h2.vh small{font:600 14px ${MONO};letter-spacing:0;color:var(--ink-2);margin-left:8px}
+h2.vh small{font:600 14px ${MONO};font-feature-settings:"locl" 0;letter-spacing:0;color:var(--ink-2);margin-left:8px}
 .hint{color:var(--ink-2);font-size:14px;margin:0 0 14px;max-width:680px;line-height:1.6}
 code{background:var(--surface-2);border:1px solid var(--line-2);border-radius:6px;padding:2px 7px;color:var(--ink);overflow-wrap:anywhere}
 .chip .mono{overflow-wrap:anywhere}
@@ -359,7 +359,7 @@ td.num{font-variant-numeric:tabular-nums;color:var(--ink-2);width:1%;white-space
 .step.done .ti{color:var(--ink-2);font-weight:500}
 .step .wy{color:var(--ink-2);font-size:14px;margin-top:3px;line-height:1.55}
 .step .cm{margin-top:9px;display:inline-block}
-.badge{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--ink-2);
+.badge{font-size:13px;color:var(--ink-2);
   border:1px solid var(--line);border-radius:5px;padding:1px 6px;font-weight:600}
 .badge.hot{color:var(--acc);border-color:currentColor}
 

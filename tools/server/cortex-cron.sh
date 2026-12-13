@@ -113,10 +113,6 @@ remotes_ok() {
     done < <(git remote get-url "${args[@]}" "$r")
   done
 }
-# Resolve the health collector to an ABSOLUTE path before the cd below —
-# `dirname "$0"` is relative when this script is invoked by a relative path,
-# and would then point inside $BRAIN_DIR instead of the tools directory.
-HL="$(cd "$(dirname "$0")" && pwd)/homelab-health.sh"
 cd "$BRAIN_DIR"
 
 # 1. sync
@@ -137,36 +133,6 @@ changed="$(git log --since="$SINCE" --name-only --pretty=format: -- '*.md' \
 # recent note bodies as raw material (bounded, so cron stays cheap)
 material="$(git log --since="$SINCE" -p --pretty='commit %h %ad' --date=short -- '*.md' \
   | head -c 60000 || true)"
-
-# 2b. homelab health — ISOLATED. This script runs `set -euo pipefail` and ends
-# in the commit+push that backs up the brain, so a failing probe must never be
-# able to abort it. `|| echo` absorbs any non-zero exit, 2>/dev/null keeps
-# stderr out of the note, and command substitution cannot abort the parent.
-health="$(bash "$HL" 2>/dev/null || echo '- (health collection failed)')"
-health_fm="$(bash "$HL" --frontmatter 2>/dev/null || true)"
-
-# 2b. дрейф между репото ~/homelab и живата машина, плюс седмичен индекс/findings.
-# ⚠️ Този скрипт е `set -euo pipefail`, а проверката за дрейф ИЗЛИЗА С 1, когато има
-# находки — това е нормалният ѝ изход, не грешка. Без `|| true` едно разминато
-# копие би валило целия ритуал, тоест и дайджеста, и бекъпа на мозъка.
-# Същото важи за timeout: масивът може да е зает и четенето да заседне.
-# Относително спрямо $HOME, не абсолютен път към конкретен checkout — иначе
-# tools/test/no-private-names.test.sh пада, и с право: този файл се слива с upstream.
-HOMELAB_REPO_DIR="${HOMELAB_REPO_DIR:-$HOME/homelab}"
-drift=""
-if [ -x "$HOMELAB_REPO_DIR/tools/homelab-drift.sh" ]; then
-  drift="$(timeout -k 10 120 bash "$HOMELAB_REPO_DIR/tools/homelab-drift.sh" 2>&1 || true)"
-fi
-
-findings=""
-if [ "$MODE" = "--weekly" ] && [ -d "$HOMELAB_REPO_DIR/.cortex" ]; then
-  CIDX="$(cd "$(dirname "$0")/../.." && pwd)/index/cortex-index.mjs"
-  CFIND="$(cd "$(dirname "$0")/../.." && pwd)/index/cortex-findings.mjs"
-  [ -f "$CIDX" ] && timeout -k 10 300 node "$CIDX" "$HOMELAB_REPO_DIR" >/dev/null 2>&1 || true
-  if [ -f "$CFIND" ]; then
-    findings="$(timeout -k 10 300 node "$CFIND" "$HOMELAB_REPO_DIR" 2>&1 | tail -20 || true)"
-  fi
-fi
 
 # 3a. AI summary if a key is present — and only once the diff has passed the scrubber. The diff is
 # the brain's raw history, so a credential, a denylisted employer name or (under CORTEX_PII=refuse)
@@ -250,28 +216,13 @@ report="$(
   echo "type: $([ "$MODE" = "--weekly" ] && echo audit || echo digest)"
   echo "date: $today"
   echo "tags: [cadence, auto]"
-  [ -n "$health_fm" ] && echo "$health_fm"
   echo "---"
   echo
   echo "# $TITLE — $today"
   echo
   if [ -n "$summary" ]; then echo "$summary"; echo; fi
-  echo "$health"
-  echo
   echo "## Files changed (last: ${SINCE})"
   if [ -n "$changed" ]; then printf '%s\n' "$changed" | sed 's/^/- /'; else echo "- (nothing changed)"; fi
-  if [ -n "$drift" ]; then
-    echo
-    echo "## Дрейф — репо ~/homelab срещу живата машина"
-    echo
-    printf '%s\n' "$drift" | sed 's/^/    /'
-  fi
-  if [ -n "$findings" ]; then
-    echo
-    echo "## Cortex findings — оперативният код"
-    echo
-    printf '%s\n' "$findings" | sed 's/^/    /'
-  fi
 )"
 
 # 3c. scrub it before it is written, so a refused digest leaves no file to commit. The summary is
@@ -292,11 +243,3 @@ if ! remotes_ok; then
   exit 4
 fi
 git push -q && echo "pushed $OUT"
-
-# 5. offsite mirror — best-effort. The local push above already succeeded, so a
-# GitHub outage or a dropped WiFi link must not fail the ritual. Silent by
-# design: `|| true` keeps a network blip from turning into a cron error mail.
-# Pushed to refs/backup/ rather than refs/heads/ on purpose: the objects are
-# preserved offsite, but it does not appear as a branch, so the daily mirror
-# cannot undo the repo cleanup. The readable copy lives in main under brain/.
-git push -q offsite HEAD:refs/backup/brain 2>/dev/null && echo "mirrored to offsite" || true

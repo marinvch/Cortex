@@ -1,6 +1,0 @@
-proc            /proc           proc    defaults          0       0
-PARTUUID=d4216406-01  /boot/firmware  vfat    defaults          0       2
-PARTUUID=d4216406-02  /               ext4    defaults,noatime  0       1
-# a swapfile is not a swap partition, no line here
-#   use  dphys-swapfile swap[on|off]  for that
-UUID=04a5b63f-96c0-40fb-96b2-3a2d6ebf6fb1  /mnt/RAID_Storage  ext4  defaults,nofail,noatime,errors=remount-ro,x-systemd.device-timeout=30  0  2

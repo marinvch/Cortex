@@ -13,7 +13,7 @@
 import { tempDir } from "./tmp.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, readFileSync, writeFileSync, appendFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync, appendFileSync, existsSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { join, posix } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -79,7 +79,17 @@ function stamp({ skip = [] } = {}) {
     if (skip.includes(template)) continue;
     const body = fill(readFileSync(join(TEMPLATES, ...templateId(template).split("/")), "utf8"), template);
     if (mode === "append") appendFileSync(join(root, dest), `\n${body}`);
-    else put(dest, body); // merge into a repo with no settings.json is a write
+    else if (mode === "merge" && existsSync(join(root, dest))) {
+      // Several blocks merge into one settings.json. Entries for the same event are appended, as the
+      // ritual's "merge, never replace" requires, so no block can drop another's hook unseen.
+      const into = JSON.parse(readFileSync(join(root, dest), "utf8"));
+      const from = JSON.parse(body);
+      into.hooks ??= {};
+      for (const [event, entries] of Object.entries(from.hooks ?? {})) {
+        into.hooks[event] = [...(into.hooks[event] ?? []), ...entries];
+      }
+      put(dest, JSON.stringify(into, null, 2));
+    } else put(dest, body); // merge into a repo with no settings.json is a write
     if (dest.endsWith(".sh")) executables.push(dest);
   }
   execFileSync("git", ["add", "-A"], { cwd: root });

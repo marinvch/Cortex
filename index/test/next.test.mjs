@@ -416,6 +416,10 @@ test("a memory directory holding only a stray file has not been started", () => 
 // pass cannot invent. The loop row used to answer that with "Next → /setup-repo", again and forever, on
 // a real install (pmndrs/zustand) whose owner had rightly deferred bands for want of a metric.
 
+const TASK_TESTS_SETTINGS = JSON.stringify({
+  hooks: { TaskCompleted: [{ hooks: [{ type: "command", command: 'bash "${CLAUDE_PROJECT_DIR}/.claude/hooks/run-tests.sh" || exit 2' }] }] },
+});
+
 function servedFirstPass({ put }) {
   put(".cortex/index/index.json", INDEX);
   put(".cortex/findings/2026-01-01.md");
@@ -428,7 +432,9 @@ function servedFirstPass({ put }) {
   put("src/auth/AGENTS.md");
   put(".claude/skills/add-test/SKILL.md");
   put(".claude/agents/verifier.md");
-  put(".claude/settings.json", '{ "hooks": {} }');
+  // The task-tests row (ADR 0034): the repo declares a one-shot test script, so a served pass stamped it.
+  put(".claude/hooks/run-tests.sh");
+  put(".claude/settings.json", TASK_TESTS_SETTINGS);
   put(".github/workflows/ci.yml", "name: ci\n");
   put(".github/workflows/cortex-review.yml", "name: cortex-review\njobs:\n  review:\n    steps:\n      - run: node \"$CORTEX/index/cortex-review.mjs\" --since \"$BASE\"\n");
 }
@@ -451,16 +457,20 @@ test("after the first pass, next names /setup-repo evals — not /setup-repo aga
 
 test("a repo whose hooks would have no work finishes the first pass without them", () => {
   // No generated path, no lockfile, no formatter: both hook templates would stamp as no-ops, so the
-  // hooks row does not apply. The pass is done without it — and a hooks block left by an earlier
-  // release is not what made it done.
-  for (const settings of [false, true]) {
-    const root = repo(({ root: r, put }) => {
+  // hooks row does not apply. The pass is done without it — and a leftover PreToolUse block from an
+  // earlier release is not what made it done. The TaskCompleted entry is the task-tests row's own.
+  for (const leftover of [false, true]) {
+    const root = repo(({ put }) => {
       servedFirstPass({ put });
-      if (!settings) rmSync(join(r, ".claude/settings.json"));
+      if (leftover) {
+        const settings = JSON.parse(TASK_TESTS_SETTINGS);
+        settings.hooks.PreToolUse = [];
+        put(".claude/settings.json", JSON.stringify(settings));
+      }
     });
     const plan = nextSteps(root);
     const loop = plan.steps.find((s) => s.id === "loop");
-    assert.equal(loop.done, true, `settings.json ${settings ? "present" : "absent"}: one pass has nothing left to write`);
+    assert.equal(loop.done, true, `leftover hooks block ${leftover ? "present" : "absent"}: one pass has nothing left to write`);
     assert.equal(plan.next.id, "evals");
     assert.equal(nextLine(root), nextLine(root), "deterministic");
     rmSync(root, { recursive: true, force: true });

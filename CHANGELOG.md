@@ -16,7 +16,16 @@ this project now versions independently of any package manager (see `VERSION`).
   `templates/loop/run-tests.sh` runs the tests at `TaskCompleted` and keeps the task open when they
   fail. `templates/loop/check-on-stop.sh` runs the fast check at `Stop`, only when HEAD, the diff or
   an untracked file changed since its last check in that session. Neither reads its input with jq
-  alone. No row stamps them yet; step 3 of the plan.
+  alone.
+- **Two loop rows that stamp them**, offered by `/setup-repo` where a command was detected.
+  `task-tests` stamps `run-tests.sh` and merges `settings.task-tests.json` when the repo has a test
+  command that exits. `stop-check` stamps `check-on-stop.sh` and merges `settings.stop-check.json`
+  when it has a fast check: a `typecheck` Makefile target or package.json script (`typecheck`,
+  `type-check`, `check-types`, never one that watches), else the lint command. A repo with
+  neither gets neither hook. Each row is served only when its script is on disk and settings.json
+  runs it on that row's own event. `/setup-repo` runs the fast check once before offering
+  `stop-check` and offers a red one unticked. `check-on-stop.sh` records its fingerprint after the
+  check runs, so a check that writes into the tree does not set itself off on the next turn.
 - **Three Claude Code rules from the Claude Ship pages** (#701). `skill.name.reserved-by-ship`: a
   skill named `ship`, `ship-local` or `steward` does not load where `/ship` is available.
   `ship.watch.no-project-hook-on-shell`: a `/ship` or `/steward` watch does not start where a project

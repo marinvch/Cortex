@@ -145,6 +145,17 @@ done
 assert_eq "" "$(git -C "$S" status --porcelain --untracked-files=all | grep -v -e 'app.js' -e 'util.js')" \
   "check-on-stop: what it records lives under the git dir, never in the working tree"
 
+# A check that writes into the tree (an emitted file, a cache nobody ignored) must not set itself off:
+# the record is taken after the check ran, so the next turn that changed nothing runs nothing.
+render "$STOP_SRC" FAST_CHECK "echo run >> \"$COUNT\"; date +%s%N > \"\$CLAUDE_PROJECT_DIR/emitted.txt\"" "$F/stop-writes.sh"
+git -C "$S" checkout -q -- . && git -C "$S" clean -qfd
+: > "$COUNT"
+printf 'six\n' > "$S/app.js"
+out="$(stop_hook "$F/stop-writes.sh" "$S" "$(stop_json w false)")"
+assert_eq "0|1" "${out%%|*}|$(runs)" "check-on-stop: a changed tree runs a check that writes a file"
+out="$(stop_hook "$F/stop-writes.sh" "$S" "$(stop_json w false)")"
+assert_eq "0|1" "${out%%|*}|$(runs)" "check-on-stop: what the check itself wrote is not a change on the next turn"
+
 # A turn that commits its change leaves a clean tree; the commit is still a change to check.
 git -C "$S" checkout -q -- . && git -C "$S" clean -qfd
 rm -f "$RED"

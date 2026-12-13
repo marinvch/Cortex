@@ -122,8 +122,8 @@ const named = (ids) => labelsFor(ids ?? []).join(", ");
 const onGitHubActions = (s) => s.ci === ".github/workflows" || (!s.ci && Boolean(s.githubRemote));
 
 // Whether either hook template would do anything here: protected-paths.sh needs a path to block,
-// format-changed.sh a formatter to run. Nothing else — a test command is not hook work, because no
-// template acts on one.
+// format-changed.sh a formatter to run. Nothing else — these run on every edit, so a test command is
+// not their work. Tests run from the `task-tests` row and the fast check from `stop-check` (ADR 0034).
 const hooksHaveWork = (s) => s.protectedPaths.length > 0 || s.formatters.length > 0;
 
 // The team row's evidence: what is offered, what already plays a role and by which agent, and what
@@ -443,6 +443,60 @@ function commandsWithNotes(root) {
 }
 
 // ---------------------------------------------------------------------------
+// The fast check — what the Stop hook runs on a turn that changed code (ADR 0034)
+// ---------------------------------------------------------------------------
+
+// Stop fires after every response, so the check it runs has to be fast and has to exit: the
+// typecheck where the repo declares one, else the linter the commands above found. Never the test
+// suite; that runs at task completion. Declared, never assumed, like every command here: a Makefile
+// `typecheck` target first, as it wraps the tools, then a package.json script by one of the names
+// typecheck goes by. A script that watches (`tsc --watch`) is passed over, because it never returns.
+// A script named `tsc` is not one of them: it is usually the build (`tsc -b`), and running a build
+// after every turn is not a fast check.
+const TYPECHECK_SCRIPTS = ["typecheck", "type-check", "check-types"];
+
+function detectFastCheck(root, commands) {
+  const makefile = read(root, "Makefile") ?? read(root, "makefile");
+  if (makefile && /^typecheck\s*:(?!=)/m.test(makefile)) return { command: "make typecheck", kind: "typecheck" };
+  const text = read(root, "package.json");
+  if (text) {
+    try {
+      const pkg = JSON.parse(text);
+      const scripts = pkg?.scripts;
+      if (scripts && typeof scripts === "object") {
+        const declared = (n) => typeof scripts[n] === "string" && scripts[n].trim();
+        const name = TYPECHECK_SCRIPTS.find((n) => declared(n) && !scriptWatches(n, scripts));
+        if (name) return { command: `${packageManager(root, pkg)} run ${name}`, kind: "typecheck" };
+      }
+    } catch {
+      // A manifest that does not parse declares nothing; the linter below may still be known.
+    }
+  }
+  return commands.lint ? { command: commands.lint, kind: "lint" } : null;
+}
+
+// Whether a checks row is in place: its script is on disk AND settings.json runs it on the row's own
+// event. Either alone is not served — a script nothing runs checks nothing, an entry naming a missing
+// script fails, and run-tests.sh wired to Stop holds no task open. The settings are parsed rather than
+// searched, so a path written with Windows separators still counts and a mention in a comment does not.
+function runsHook(root, settings, event, script) {
+  if (!has(root, `.claude/hooks/${script}`)) return false;
+  let parsed;
+  try {
+    parsed = JSON.parse(settings);
+  } catch {
+    return false;
+  }
+  const entries = parsed?.hooks?.[event];
+  if (!Array.isArray(entries)) return false;
+  return entries.some((m) =>
+    (Array.isArray(m?.hooks) ? m.hooks : []).some(
+      (h) => typeof h?.command === "string" && h.command.replace(/\\+/g, "/").includes(`.claude/hooks/${script}`),
+    ),
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Formatters — what the after-edit hook may run on the one file that changed
 // ---------------------------------------------------------------------------
 
@@ -645,6 +699,7 @@ export function readLoopState(root, index = null, overrides = {}) {
   // is on disk, which is a different fact: a caller may hold neither, either or both.
   const indexed = index !== null && index !== undefined;
   const detected = commandsWithNotes(root);
+  const settings = read(root, ".claude/settings.json") ?? "";
 
   return {
     root,
@@ -662,6 +717,10 @@ export function readLoopState(root, index = null, overrides = {}) {
     // Why a command is not the obvious one, by kind — `{ test: "the `test` script … starts a
     // watcher …" }`. Empty when every command was taken as declared.
     commandNotes: detected.notes,
+    // What the Stop hook would run: `{ command, kind: "typecheck" | "lint" }`, or null.
+    // A caller's own commands win here as they do for `commands` below, so the row never names a
+    // linter the caller replaced.
+    fastCheck: detectFastCheck(root, { ...detected.commands, ...(overrides.commands ?? {}) }),
     formatters: detectFormatters(root),
     protectedPaths: protectedPaths(root, index),
     ci: has(root, ciDir) ? ciDir : has(root, ".gitlab-ci.yml") ? ".gitlab-ci.yml" : null,
@@ -686,7 +745,9 @@ export function readLoopState(root, index = null, overrides = {}) {
     intents: filesIn(root, "intent"),
     subagents: nonEmptyDir(root, ".claude/agents"),
     // Settings may exist without a hooks block; the gate is the block, not the file.
-    hooks: /"hooks"\s*:/.test(read(root, ".claude/settings.json") ?? ""),
+    hooks: /"hooks"\s*:/.test(settings),
+    taskTests: runsHook(root, settings, "TaskCompleted", "run-tests.sh"),
+    stopCheck: runsHook(root, settings, "Stop", "check-on-stop.sh"),
     evals: nonEmptyDir(root, "evals"),
     bands: has(root, "bands.yaml") || has(root, ".cortex/bands.yaml"),
     memory: memoryFiles(root),
@@ -938,12 +999,63 @@ export const LOOP_ARTIFACTS = [
         : "no generated paths and no declared formatter, so no hook has work to do here";
     },
     brief:
-      "Build-phase hooks are fast and scoped to the file that changed; the full suite belongs at " +
-      "the commit. A block must explain itself — the reason and the route to approval go in the " +
+      "Build-phase hooks are fast and scoped to the file that changed; the tests run at task " +
+      "completion (the task-tests row) and in CI, never on an edit. A block must explain itself — the reason and the route to approval go in the " +
       "message, or the user learns only that Claude stopped. protected-paths.sh gets one pattern " +
       "per detected path: a directory entry (ending /) as */<dir>*, a lockfile entry as */<name>. " +
       "format-changed.sh gets one case line per detected formatter and none when nothing was " +
       "detected — it then does nothing.",
+  },
+  {
+    id: "task-tests",
+    stage: "test",
+    title: "Tests at task completion — a task stays open while they fail",
+    paths: [".claude/settings.json", ".claude/hooks/run-tests.sh"],
+    rank: 51,
+    template: "settings.task-tests.json",
+    stamps: [{ path: ".claude/hooks/run-tests.sh", template: "loop/run-tests.sh" }],
+    present: (s) => s.taskTests,
+    // Only a command that exits: the detection already passes a watcher over for a one-shot sibling,
+    // and gives none when there is no such sibling. A hook calling a command the repo lacks fails on
+    // its first run.
+    when: (s) => Boolean(s.commands.test),
+    needs: ["a test command that runs once and exits — a watch script would hold the task until the hook timed out"],
+    // TaskCompleted fires on TaskUpdate and for an agent-team teammate, never for a subagent finishing
+    // (core/claude-code.js, hook.task-completed.fires-on). Cortex's team roles are subagents, so the
+    // row says so rather than promising to hold their work.
+    why: (s) =>
+      s.commands.test
+        ? `\`${s.commands.test}\` runs once and exits, so it can hold a task open when it fails; it runs ` +
+          "when the session marks a task complete, not when a subagent finishes"
+        : s.commandNotes?.test ?? "no test command detected, so there is nothing to run when a task closes",
+    brief:
+      "ADR 0034. Stamp run-tests.sh with TEST set to the detected test command, then merge " +
+      "settings.task-tests.json into .claude/settings.json — merge, never replace. Say in the offer " +
+      "that it fires when the session marks a task complete with the task tools, and that a team " +
+      "role finishing is a subagent and does not fire it; the stop-check row covers a session that " +
+      "never uses the task tools.",
+  },
+  {
+    id: "stop-check",
+    stage: "build",
+    title: "The fast check before a turn that changed code ends",
+    paths: [".claude/settings.json", ".claude/hooks/check-on-stop.sh"],
+    rank: 52,
+    template: "settings.stop-check.json",
+    stamps: [{ path: ".claude/hooks/check-on-stop.sh", template: "loop/check-on-stop.sh" }],
+    present: (s) => s.stopCheck,
+    when: (s) => Boolean(s.fastCheck),
+    needs: ["a typecheck or lint command — Stop fires after every response, so it runs only a check that is fast and exits"],
+    why: (s) =>
+      s.fastCheck
+        ? `\`${s.fastCheck.command}\` (the ${s.fastCheck.kind}) runs before a turn ends, and only when the ` +
+          "turn changed HEAD, the diff or an untracked file — a turn that only answered costs nothing"
+        : "no typecheck or lint command detected, so there is no fast check to run before a turn ends",
+    brief:
+      "ADR 0034. Stamp check-on-stop.sh with FAST_CHECK set to state.fastCheck.command, then merge " +
+      "settings.stop-check.json into .claude/settings.json — merge, never replace. Never the test " +
+      "suite: Stop fires after every response. The script keeps its per-session record under the " +
+      "git dir, so nothing is added to .gitignore.",
   },
   {
     id: "intent",

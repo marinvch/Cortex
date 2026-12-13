@@ -289,9 +289,13 @@ test("the Claude Ship rules are sourced, and nothing Cortex stamps collides with
 
   // Every PreToolUse matcher a template stamps: the merged settings block and each agent's frontmatter.
   const matchers = [];
-  const settings = JSON.parse(readFileSync(repo("templates/loop/settings.hooks.json"), "utf8"));
-  for (const event of ["PreToolUse", "PermissionRequest"]) {
-    for (const entry of settings.hooks[event] ?? []) matchers.push({ from: `settings.hooks.json ${event}`, m: entry.matcher ?? "" });
+  const blocks = readdirSync(repo("templates/loop")).filter((n) => /^settings\..*\.json$/.test(n));
+  assert.ok(blocks.includes("settings.hooks.json"), "found the stamped settings blocks");
+  for (const name of blocks) {
+    const settings = JSON.parse(readFileSync(repo(`templates/loop/${name}`), "utf8"));
+    for (const event of ["PreToolUse", "PermissionRequest"]) {
+      for (const entry of settings.hooks?.[event] ?? []) matchers.push({ from: `${name} ${event}`, m: entry.matcher ?? "" });
+    }
   }
   for (const name of readdirSync(repo("templates/team")).filter((n) => n.endsWith(".md"))) {
     const front = readFileSync(repo(`templates/team/${name}`), "utf8").split(/^---$/m)[1] ?? "";

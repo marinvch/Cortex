@@ -17,7 +17,7 @@ this project now versions independently of any package manager (see `VERSION`).
   `permissions.allow` in `.claude/settings.json`. It never writes a wildcard, a shell, a runner such
   as `npx`, or a bare tool. Deny still wins: a command a deny or ask rule matches, the guards row's
   included, is left off the list, and `deny` is never touched. Once the subsection exists it is the
-  list, so a struck command stays struck. The merge follows the guards discipline: it appends and never
+  list, so a struck command stays struck, and a bullet the repo does not define gets no rule. The merge follows the guards discipline: it appends and never
   replaces, and it refuses a settings file that does not parse, or a `CLAUDE.md` with no verification
   block, writing nothing then. A separate yes/no, unticked by default, adds `--log`. That stamps
   `templates/loop/log-refusal.sh` as a `PermissionDenied` hook. The hook appends one line per

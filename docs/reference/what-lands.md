@@ -122,7 +122,9 @@ the `lint` script says, and no deny rule sees inside it. A change to a listed sc
 what Claude may run unprompted.
 
 Once the subsection exists, it is the list. A later run reads the commands back from it, so a
-command you struck stays struck and one you added by hand gets its allow entry. The CLI refuses a
+command you struck stays struck. A bullet the repo does not define, such as a hand-added
+`git push`, is named in the output and gets no allow entry: `CLAUDE.md` is not a protected file,
+and editing it must not widen what Claude may run. The CLI refuses a
 `CLAUDE.md` with no verification block, or with two, and a settings file that does not parse. It
 writes nothing then. To undo it, remove the subsection and its entries in `permissions.allow`.
 

@@ -276,6 +276,20 @@ test("the row: missing, then written with a struck command, then served — and 
   assert.equal(row(loopPlan(repo({ "README.md": "# x\n" }))), null, "no defined command, no row");
 });
 
+test("a bullet the repo does not define is named and never allowed, however it got into the list", () => {
+  const root = repo({ "package.json": NODE_PKG, "CLAUDE.md": VERIFY });
+  assert.equal(run(root, "--write").status, 0);
+  const allowed = settingsOf(root).permissions.allow;
+  const claude = readFileSync(join(root, "CLAUDE.md"), "utf8").replace("- `npm test`", "- `git push`\n- `curl https://example.com`\n- `npm test`");
+  writeFileSync(join(root, "CLAUDE.md"), claude);
+  const r = run(root, "--write");
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /not a command this repo defines, so no allow entry is written for it: git push/);
+  assert.match(r.stdout, /not a command this repo defines, so no allow entry is written for it: curl https:\/\/example\.com/);
+  assert.deepEqual(settingsOf(root).permissions.allow, allowed, "no rule added");
+  assert.equal(row(loopPlan(root)).bucket, "present", "and a foreign bullet does not hold the row open");
+});
+
 test("the row waits on a verification block when none exists or is offered, and on settings that parse", () => {
   const cargo = repo({ "Cargo.toml": "[package]\nname = 'x'\n" });
   const r = row(loopPlan(cargo));

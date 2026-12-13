@@ -1336,7 +1336,7 @@ export const LOOP_ARTIFACTS = [
       if (t.section === "present") {
         return `CLAUDE.md lists ${listed} as safe to run, and .claude/settings.json allows ${t.rules.length - t.missing.length} of ${t.rules.length}${tail}`;
       }
-      return `this repo defines ${listed} (${[...new Set(t.commands.map((c) => c.source))].join(", ")}), and nothing says Claude may run them without asking${tail}`;
+      return `this repo defines ${listed}, and nothing says Claude may run them without asking${tail}`;
     },
     command: () => `node "\${CLAUDE_PLUGIN_ROOT}/index/cortex-safe-to-run.mjs" . --write`,
     effect:

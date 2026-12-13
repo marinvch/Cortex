@@ -922,8 +922,7 @@ test("no row names an artifact that no template provides", () => {
         assert.doesNotMatch(text, /\block\b/i, `${e.id} promises a lock no template provides: ${text}`);
         const own = new Set(e.paths.map((p) => p.replace(/#.*$/, "").split("/").filter(Boolean).pop()));
         for (const [name] of text.matchAll(/[\w.-]+\.(?:sh|ya?ml|json|md)\b/g)) {
-          // A manifest the row cites as evidence (safe-to-run's "package.json") is the repo's own file.
-          const ok = chain.has(name) || own.has(name) || fsExists(new URL(name, here)) || fsExists(join(root, name)) ||
+          const ok = chain.has(name) || own.has(name) || fsExists(new URL(name, here)) ||
             plan.state.protectedPaths.includes(name) || name === plan.state.ci;
           assert.ok(ok, `${e.id} names ${name}, which no template provides`);
         }

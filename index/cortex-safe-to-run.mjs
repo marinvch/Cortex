@@ -15,7 +15,7 @@
 // it into the two things written from it: a `### Safe to run` subsection at the end of the CLAUDE.md
 // verification block, and one exact `Bash(<command>)` entry per command in `permissions.allow`. Once
 // the subsection exists it is the list: a later run reads the commands back from it, and --drop is
-// ignored. A command a deny or ask rule matches is left out, the file's own rules and the guards
+// ignored. A bullet the repo does not define is named and never allowed. A command a deny or ask rule matches is left out, the file's own rules and the guards
 // row's, because Claude Code checks deny and ask before allow.
 //
 // `--log` is its own choice and off without the flag: it stamps `.claude/hooks/log-refusal.sh`, wires
@@ -109,6 +109,7 @@ const overruled = () => {
   for (const c of status.denied) out.push(`Left out, a deny rule matches it: ${c.command}`);
   for (const c of status.asked) out.push(`Left out, an ask rule matches it: ${c.command}`);
   for (const c of status.refused) out.push(`Left out, not one exact command: ${c.command} — ${c.why}`);
+  for (const c of status.foreign) out.push(`Listed in ${CLAUDE_MD}, but not a command this repo defines, so no allow entry is written for it: ${c}`);
   return out;
 };
 
@@ -118,7 +119,7 @@ if (!args.write) {
     process.exit(0);
   }
   if (status.settings === "unreadable") refuse(status.problem, 2);
-  if (!status.commands.length && !status.denied.length && !status.asked.length) {
+  if (!status.commands.length && !status.denied.length && !status.asked.length && !status.foreign.length) {
     console.log("This repo defines no command Cortex can name (no package.json script, Makefile target, tox, nox, pytest, ruff, Cargo, Go, Maven or Gradle build), so there is nothing to allow.");
     console.log("\nNothing was changed.");
     process.exit(0);

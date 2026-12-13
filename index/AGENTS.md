@@ -55,7 +55,7 @@ holds the rules for that module alone — read it before editing the module.
   repo defines. Settings follow the guards discipline (`lib/safe-to-run.mjs`); the CLAUDE.md
   insertion is read back as exactly one new section with every other byte in place, and is refused
   with no verification block. Once the list exists it is the source, so never regenerate it over the
-  team's edits. `assertNarrow` refuses any wildcard, shell, runner or bare tool, and a command a deny
+  team's edits, and never allow a bullet the repo does not define. `assertNarrow` refuses any wildcard, shell, runner or bare tool, and a command a deny
   or ask rule matches is left out. `--log` stamps `log-refusal.sh` through `stampFile` and wires a
   PermissionDenied hook, never a PreToolUse or PermissionRequest one.
 - **Tests that count loop rows delete `CORTEX_PROFILE` at the top of the file**, because a developer

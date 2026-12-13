@@ -8,7 +8,8 @@
 //
 //   - a `### Safe to run` subsection at the end of the CLAUDE.md verification block, one bullet per
 //     command. It is the list's home: once it exists, a later run reads the commands back from it, so
-//     a command the team struck stays struck and a command they added gets its rule.
+//     a command the team struck stays struck. A bullet the repo does not define gets no rule, whoever
+//     wrote it: CLAUDE.md is not a protected path, and an edit to it must not widen what is allowed.
 //   - one `permissions.allow` entry per command in `.claude/settings.json`, `Bash(<command>)` with no
 //     wildcard. A rule with no `*` "matches one exact command" (core/claude-code.js,
 //     permission.allow.exact-match). A trailing ` *` would also approve `make test deploy` or
@@ -274,12 +275,12 @@ export function sortCandidates(candidates, { deny = [], ask = [] } = {}) {
  * Where this repo stands, for the loop row and the CLI. `detected` is `safeToRunCommands(root)`.
  *
  * `{ settings: "absent" | "ok" | "unreadable", problem, section: "absent" | "present" | "duplicate",
- *    verification, from: "detected" | "section", detected, commands, denied, asked, refused, rules,
+ *    verification, from: "detected" | "section", detected, foreign, commands, denied, asked, refused, rules,
  *    missing, logWired, logBroken, script, served }`
  *
- * `commands` is the list a write would use: the section's bullets once the section exists, else what
- * was detected, either way less what a deny or ask rule overrules — the file's own and the guards
- * row's. `served` is the section there and every one of its commands allowed, and no log hook naming a
+ * `commands` is the list a write would use: the section's bullets that the repo defines once the
+ * section exists, else what was detected, either way less what a deny or ask rule overrules — the
+ * file's own and the guards row's. `foreign` names the bullets the repo does not define. `served` is the section there and every one of its commands allowed, and no log hook naming a
  * script that is not on disk.
  */
 export function safeToRunStatus(root, detected = [], { index = null } = {}) {
@@ -289,10 +290,10 @@ export function safeToRunStatus(root, detected = [], { index = null } = {}) {
   const script = existsSync(join(root, ...LOG_SCRIPT_REL.split("/")));
   const guardsDeny = wantedDeny(root, index);
   const fromSection = sec.state === "present";
-  const candidates = fromSection
-    ? sec.commands.map((command) => detected.find((d) => d.command === command) ?? { command, kind: null, source: CLAUDE_MD })
-    : detected;
-  const base = { section: sec.state, verification, from: fromSection ? "section" : "detected", detected, script };
+  // Only commands the repo defines, whatever the list says: a bullet nothing defines is named, not allowed.
+  const candidates = fromSection ? detected.filter((d) => sec.commands.includes(d.command)) : detected;
+  const foreign = fromSection ? sec.commands.filter((c) => !detected.some((d) => d.command === c)) : [];
+  const base = { section: sec.state, verification, from: fromSection ? "section" : "detected", detected, foreign, script };
 
   const text = read(root, SETTINGS_REL);
   let shape = { allow: [], deny: [], ask: [], denied: [] };

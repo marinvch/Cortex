@@ -20,7 +20,7 @@ assert_contains "$out" "every pack builds, every skill in one is portable, every
 
 out="$(node "$TOOL" --help 2>&1)"; rc=$?
 assert_eq "0" "$rc" "--help exits 0"
-assert_contains "$out" "one of developer, architect, lead, pm, qa" "and names the five jobs"
+assert_contains "$out" "one of developer, architect, lead, pm, qa, po, ba" "and names the seven jobs"
 out="$(node "$TOOL" manager 2>&1)"; rc=$?
 assert_eq "2" "$rc" "an unknown job is a bad argument"
 assert_contains "$out" "unknown job 'manager'" "and is named"
@@ -41,7 +41,7 @@ node "$TOOL" --all --out "$WORK/a" > "$WORK/a.log" 2>&1; rc=$?
 assert_eq "0" "$rc" "--all writes every pack"
 node "$TOOL" --all --out "$WORK/b" > /dev/null 2>&1
 version="$(tr -d '\r\n' < "$REPO_ROOT/VERSION")"
-for job in developer architect lead pm qa; do
+for job in developer architect lead pm qa po ba; do
   [ -f "$WORK/a/cortex-pack-$job-$version.zip" ] && _pass "the $job pack zip is written" || _fail "the $job pack zip is written" "no $WORK/a/cortex-pack-$job-$version.zip"
   [ -f "$WORK/a/cortex-pack-$job/pack.json" ] && _pass "beside its folder" || _fail "beside its folder" "no pack.json"
 done
@@ -87,6 +87,9 @@ assert_eq "" "$scan" "and no file in any pack holds what the credential scan rea
 assert_contains "$(cat "$WORK/a/cortex-pack-pm/mcp/claude-desktop.json")" "<path to your Cortex checkout>/mcp/server.js" "the MCP entries carry placeholders, not values"
 assert_contains "$(cat "$WORK/a/cortex-pack-pm/mcp/claude-desktop.json")" '"CORTEX_TEAM": "<your team' "the Desktop entry names the team, since Desktop has no repo to find a connector in"
 assert_contains "$(cat "$WORK/a/cortex-pack-pm/README.md")" "CORTEX_TEAM_REPO" "and the README says what the two team variables are for"
+assert_contains "$(cat "$WORK/a/cortex-pack-pm/mcp/claude-desktop.json")" '"CORTEX_PROFILE": "<work' "the Desktop entry asks for a profile, so a work machine does not run as home"
+assert_contains "$(cat "$WORK/a/cortex-pack-pm/mcp/claude-desktop.json")" '"CORTEX_AUTHOR": "<your' "and for the handle its notes and decisions are signed with"
+assert_contains "$(cat "$WORK/a/cortex-pack-pm/README.md")" "CORTEX_AUTHOR" "and the README says what the two are for"
 
 # The zips open with a tool that is not ours, when there is one.
 if command -v unzip > /dev/null 2>&1; then
@@ -116,7 +119,7 @@ skill plugin-root "" 'Run `node "${CLAUDE_PLUGIN_ROOT}/index/cortex-index.mjs" .
 skill runs-tools "" '```bash
 node tools/cortex-preflight.mjs
 ```'
-skill runs-mcp "" 'Then `node mcp/ai-os.js inbox`.'
+skill runs-mcp "" 'Then `node mcp/cortex.js inbox`.'
 skill runs-bash "" 'Then bash tools/cortex-init.sh.'
 skill typed-only "disable-model-invocation: true
 " 'Once only.'
@@ -147,7 +150,7 @@ assert_contains "$judged" "  capability: judgment" "and its metadata kept"
 assert_contains "$(line plugin-root)" "a variable only Claude Code sets (CLAUDE_PLUGIN_ROOT)" "\${CLAUDE_PLUGIN_ROOT} is not portable"
 assert_contains "$(line plugin-root)" "runs a Cortex script" "nor is running index/ through it"
 assert_contains "$(line runs-tools)" "runs a Cortex script (node tools/cortex-preflight.mjs)" "nor is node tools/, inside a code fence too"
-assert_contains "$(line runs-mcp)" "runs a Cortex script (node mcp/ai-os.js)" "nor is node mcp/"
+assert_contains "$(line runs-mcp)" "runs a Cortex script (node mcp/cortex.js)" "nor is node mcp/"
 assert_contains "$(line runs-bash)" "runs a Cortex script (bash tools/cortex-init.sh)" "nor is bash tools/"
 assert_contains "$(line typed-only)" "disable-model-invocation" "nor a skill that relies on Claude Code to keep it from starting itself"
 assert_contains "$(line dead-link)" "links to MISSING.md, which is not there" "nor a dead link"

@@ -25,7 +25,7 @@
 // opinion, and the point of this file is that none of it is.
 
 /** The date every rule below was last confirmed against its page. */
-export const CHECKED = "2026-11-08";
+export const CHECKED = "2026-12-05";
 
 const SKILLS = "https://code.claude.com/docs/en/skills";
 const SUBAGENTS = "https://code.claude.com/docs/en/sub-agents";
@@ -134,7 +134,7 @@ export const RULES = Object.freeze([
     value: "anthropic-skills",
     source: SKILLS,
     evidence:
-      "Claude Code reserves the name `anthropic-skills`, and every name inside that namespace such as `anthropic-skills:pdf`, for skills synced from claude.ai, so a synced skill's full name never runs anything else.",
+      "Claude Code reserves the name `anthropic-skills`, and every name inside that namespace such as `anthropic-skills:pdf`, for skills synced from claude.ai.",
   },
   {
     id: "skill.frontmatter.portable-keys",
@@ -227,6 +227,14 @@ export const RULES = Object.freeze([
     evidence: "Only `name` and `description` are required.",
   },
   {
+    // The aliases a team role's stamped `model:` may take; a full model ID is the one other form.
+    id: "subagent.model.values",
+    value: ["sonnet", "opus", "haiku", "fable", "inherit"],
+    source: SUBAGENTS,
+    evidence:
+      "`sonnet`, `opus`, `haiku`, `fable`, a full model ID such as `claude-opus-5-5`, or `inherit`",
+  },
+  {
     id: "subagent.tools.inherit-when-omitted",
     value: "tools",
     source: SUBAGENTS,
@@ -266,7 +274,7 @@ export const RULES = Object.freeze([
     id: "mcp.output.warn-tokens",
     value: 10000,
     source: MCP,
-    evidence: "Claude Code displays a warning when any MCP tool output exceeds 10,000 tokens",
+    evidence: "displays a warning when any MCP tool output exceeds a fixed 10,000 tokens",
   },
   {
     id: "mcp.output.max-tokens",
@@ -300,14 +308,14 @@ export const RULES = Object.freeze([
     value: 1,
     source: HOOKS,
     evidence:
-      "Exit code 1 without valid JSON output is a non-blocking error unless the hook is one [whose failure blocks the action](#block-the-action-when-a-hook-fails), even though 1 is the conventional Unix failure code.",
+      "Exit code 1 without valid JSON output is a non-blocking error unless the hook is one [whose failure blocks the action](#block-the-action-when-a-hook-fails).",
   },
   {
     id: "hook.exit.other-codes-non-blocking",
     value: "non-blocking",
     source: HOOKS,
     evidence:
-      "**Non-blocking error**: your hook exits with any other code, or fails in some other way, such as not starting or printing invalid JSON.",
+      "**Non-blocking error**: your hook exits with any other code, or fails in some other way, such as failing to start or printing invalid JSON.",
   },
   {
     id: "hook.post-tool-use.cannot-block",
@@ -326,6 +334,51 @@ export const RULES = Object.freeze([
     value: { command: 600, prompt: 30, agent: 60 },
     source: HOOKS,
     evidence: "Defaults: 600 for `command`, `http`, and `mcp_tool`; 30 for `prompt`; 60 for `agent`.",
+  },
+
+  // Stop and TaskCompleted: where the loop's `checks` row runs the repo's fast check and its tests.
+  // docs/specs/2026-12-04-delivery-loop-checks-design.md rests on these. Stop fires after every
+  // response, not once per session, which is why it runs the fast check and only on a changed tree.
+  {
+    id: "hook.stop.every-turn",
+    value: "Stop",
+    source: HOOKS,
+    evidence: "Runs when the main Claude Code agent has finished responding.",
+  },
+  {
+    id: "hook.stop.exit-2-continues",
+    value: 2,
+    source: HOOKS,
+    evidence:
+      "A hook that blocks by exiting 2 routes the same way as `reason`: Claude receives the stderr message as the explanation for why it should continue.",
+  },
+  {
+    id: "hook.stop.block-cap",
+    value: 8,
+    source: HOOKS,
+    evidence:
+      "Claude Code applies an 8-consecutive-continuation cap: after stop hooks have continued the turn eight times in a row, Claude Code overrides the next block and ends the turn.",
+  },
+  {
+    id: "hook.stop.active-flag",
+    value: "stop_hook_active",
+    source: HOOKS,
+    evidence:
+      "The `stop_hook_active` field is `true` when Claude Code is already continuing as a result of a stop hook.",
+  },
+  {
+    id: "hook.task-completed.fires-on",
+    value: ["TaskUpdate", "agent-team teammate"],
+    source: HOOKS,
+    evidence:
+      "This fires in two situations: when any agent explicitly marks a task as completed through the TaskUpdate tool, or when an [agent team](https://code.claude.com/docs/en/agent-teams.md) teammate finishes its turn with in-progress tasks.",
+  },
+  {
+    id: "hook.task-completed.exit-2",
+    value: 2,
+    source: HOOKS,
+    evidence:
+      "**Exit code 2**: the task is not marked as completed and the stderr message is fed back to the model as feedback.",
   },
 
   // --- nested instruction files: when a scoped brief is actually read ----------------------------
@@ -374,13 +427,14 @@ export const RULES = Object.freeze([
     value: "finding",
     source: REVIEW_CUSTOMIZE,
     evidence:
-      "A change that violates one of their rules becomes a finding at whichever severity level fits the issue.",
+      "Code Review reads them as project context and flags changes that violate them.",
   },
   {
     id: "review.check-run.neutral",
     value: "neutral",
     source: REVIEW_PRS,
-    evidence: "It never concludes as a failure, so a finished review doesn't fail a required check.",
+    evidence:
+      "The check run concludes as neutral, or as skipped after some pushes that [keep the earlier result](#when-a-push-keeps-the-earlier-result).",
   },
   {
     id: "review.local-command.no-review-md",
@@ -457,7 +511,7 @@ export const RULES = Object.freeze([
     value: ".claude/settings.json",
     source: SETTINGS,
     evidence:
-      "Commit `.claude/settings.json` so everyone who clones the repository gets the same permissions, hooks, and plugins.",
+      "Commit `.claude/settings.json` so everyone who clones the repository gets the same permissions, hooks, and plugin settings.",
   },
   {
     id: "settings.trust.grants-wait",
@@ -549,7 +603,7 @@ export const RULES = Object.freeze([
     value: "claude -p",
     source: PERMISSIONS,
     evidence:
-      "A `claude -p` run or an SDK session never shows it, and trusting a parent folder doesn't count for these rules",
+      "Claude Code shows the trust dialog in interactive terminal sessions, but not in `claude -p` or SDK sessions. Trusting a parent folder doesn't count for these rules.",
   },
   {
     id: "permission.trust.subagent-hooks-need-trust",
@@ -820,15 +874,22 @@ export const RULES = Object.freeze([
     id: "mod.guard.pretooluse-wins",
     value: "PreToolUse",
     source: MODS_ADMIN,
-    evidence: "The mod can't approve a call that any `PreToolUse` hook blocked, either.",
+    evidence: "A call that a `PreToolUse` hook blocked stays blocked",
   },
   {
     // Only with the guard loaded. Without it nothing says a hook wins, so the fences name the gap.
     id: "mod.guard.loads-when",
-    value: ["managed settings", "Team or Enterprise login"],
+    value: ["managed settings", "managed-mcp.json", "Team or Enterprise login"],
     source: MODS_ADMIN,
     evidence:
-      "A user who authenticates with an API key, or through Amazon Bedrock, Google Cloud's Agent Platform, or Microsoft Foundry, gets the guard only on a machine that has managed settings.",
+      "A user with an API key, or on Amazon Bedrock, Google Cloud's Agent Platform, or Microsoft Foundry, gets the guard only on a machine with managed settings or `managed-mcp.json`.",
+  },
+  {
+    // The guard covers Claude's calls. A mod's own calls are outside it, so no fence can promise them.
+    id: "mod.own-calls.skip-hooks",
+    value: ["$.fs", "$.process"],
+    source: MODS_ADMIN,
+    evidence: "calls can skip permission rules and `PreToolUse` hooks",
   },
 
   // --- permissions: why an unattended /setup-repo cannot write under .claude/ ------------------------
@@ -849,11 +910,11 @@ export const RULES = Object.freeze([
     evidence: "Claude's own git worktrees under `.claude/worktrees/`",
   },
   {
-    id: "permission.protected-path.never-auto-approved",
+    id: "permission.protected-path.bypass-allows",
     value: "bypassPermissions",
     source: MODES,
     evidence:
-      "Writes to a small set of paths are never auto-approved, except in `bypassPermissions` mode and in interactive terminal sessions in plan mode with bypass permissions available.",
+      "`bypassPermissions` mode disables permission prompts and safety checks so tool calls execute immediately, including writes to protected paths",
   },
   {
     id: "permission.protected-path.allow-rules-do-not-apply",
@@ -872,7 +933,7 @@ export const RULES = Object.freeze([
     id: "headless.permission.no-host-denied",
     value: "denied",
     source: HEADLESS,
-    evidence: "In a `-p` run with no host, these requests are denied either way, and the flag also tells Claude not to retry them.",
+    evidence: "a call that needs approval is denied unless something approves it",
   },
 
   // --- the model: what a direct Messages API caller and an unattended runner must assume ----------
@@ -947,9 +1008,9 @@ export function limit(id) {
 
 /**
  * Is a write to this repo-relative path one Claude Code treats as a protected-path write under
- * `.claude/`? Those are never auto-approved outside `bypassPermissions`, an allow rule does not
- * change that, and in a `claude -p` run nobody is there to answer the prompt — so the write is
- * refused. `.claude/worktrees` is the one exception applied here. The page lists others (the
+ * `.claude/`? Each permission mode has its own rule for those, an allow rule does not change it,
+ * and in a `claude -p` run nobody is there to answer a prompt — so outside `bypassPermissions` the
+ * write is refused. `.claude/worktrees` is the one exception applied here. The page lists others (the
  * session's plan files and a background session's scratch directory, both under `~/.claude`, and
  * markdown in an auto-memory or `.claude/agent-memory/` directory when the session was not started
  * with `--restricted`). Cortex stamps into none of them and cannot see that flag, so they stay

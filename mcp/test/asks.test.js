@@ -12,13 +12,14 @@ import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseAsk, renderAsk, placeCaller, resolveAddressee, AskRefused } from "../lib/asks.js";
+import { answerAsk, parseAsk, renderAsk, placeCaller, resolveAddressee, AskRefused } from "../lib/asks.js";
 import { checkMember, parseRoster, setMember, jobOf, JOBS, RosterError } from "../lib/roster.js";
+import { policyFor } from "../../core/profile.js";
 import { tempDir } from "./tmp.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SERVER = join(HERE, "..", "server.js");
-const CLI = join(HERE, "..", "ai-os.js");
+const CLI = join(HERE, "..", "cortex.js");
 const IDENTITY = { GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" };
 const FAKE_AWS_KEY = ["AKIA", "Q7X2M4N8P1R5T9V3"].join("");
 
@@ -241,7 +242,7 @@ test("the CLI sends, lists and answers the same asks, and `team member` writes t
   assert.match(add.stdout, /Member added in team\.json — dev-db: roles dba, backend; projects svc-b; job qa, committed and pushed\./);
   const badJob = cli(repoB, "dev-db", "team", "member", "--roles", "dba", "--job", "boss");
   assert.notEqual(badJob.status, 0, "a job that is not one of the five is refused");
-  assert.match(badJob.stderr, /job must be one of developer, architect, lead, pm, qa/);
+  assert.match(badJob.stderr, /job must be one of developer, architect, lead, pm, qa, po, ba/);
   const seed = tempDir("asks-check-");
   git(seed, "clone", "-q", remote, ".");
   const doc = JSON.parse(readFileSync(join(seed, "team.json"), "utf8"));
@@ -319,8 +320,8 @@ test("setMember adds, updates and leaves alone, keeping every other key", () => 
   assert.throws(() => setMember(clone, { handle: "Not A Slug" }), RosterError);
 });
 
-test("a job is one of five words; none, or a bad one, reads as developer and keeps the member", () => {
-  assert.deepEqual(JOBS, ["developer", "architect", "lead", "pm", "qa"]);
+test("a job is one of seven words; none, or a bad one, reads as developer and keeps the member", () => {
+  assert.deepEqual(JOBS, ["developer", "architect", "lead", "pm", "qa", "po", "ba"]);
   assert.deepEqual(checkMember({ handle: "dev-a", job: "pm" }), { member: { handle: "dev-a", roles: [], projects: [], job: "pm" }, errors: [] });
   assert.deepEqual(checkMember({ handle: "dev-a", job: "" }).member, { handle: "dev-a", roles: [], projects: [] }, "an empty job is no job");
   const bad = checkMember({ handle: "dev-a", roles: ["backend"], job: "Product Owner" });
@@ -389,6 +390,58 @@ test("every team command is reachable from the CLI, and `help` lists each one (R
   // Each command `help` names is one the CLI dispatches: it fails on its root or flags, never as unknown.
   for (const cmd of ["ask", "inbox", "answer", "contract", "team"]) {
     const u = spawnSync(process.execPath, [CLI, cmd], { encoding: "utf8", env: bare });
-    assert.doesNotMatch(u.stderr, /usage: ai-os </, cmd);
+    assert.doesNotMatch(u.stderr, /usage: cortex </, cmd);
   }
+});
+
+// --- who can record a decision (ADR 0033) -------------------------------------------------------------
+
+function decisionTeam(members) {
+  const remote = tempDir("dec-remote-");
+  execFileSync("git", ["init", "-q", "--bare", "-b", "master"], { cwd: remote, stdio: "ignore" });
+  const clone = tempDir("dec-clone-");
+  const g = (...a) => execFileSync("git", a, { cwd: clone, stdio: ["ignore", "pipe", "pipe"] }).toString();
+  g("clone", "-q", remote, ".");
+  g("config", "user.email", "t@t");
+  g("config", "user.name", "t");
+  g("checkout", "-q", "-B", "master");
+  mkdirSync(join(clone, "asks"));
+  writeFileSync(join(clone, "asks", "q1.md"), "---\ntype: ask\nid: q1\ntitle: A question\nfrom: ba1\nfromProject: web\nto: product\ntoKind: role\nstatus: open\ncreated: 2026-11-01\nupdated: 2026-11-01\nlinks: []\n---\n\nWhich one?\n");
+  writeFileSync(join(clone, "team.json"), `${JSON.stringify({ members })}\n`);
+  g("add", ".");
+  g("commit", "-qm", "seed");
+  g("push", "-q", "-u", "origin", "master");
+  return { clone, head: () => g("rev-parse", "HEAD").trim(), file: () => readFileSync(join(clone, "asks", "q1.md"), "utf8") };
+}
+const PO = { handle: "po1", roles: ["product"], projects: ["web"] };
+const decide = (t, handle, status = "decided") =>
+  answerAsk(t.clone, { id: "q1", content: "This one.", status, caller: { handle }, today: "2026-11-23", policy: policyFor("home"), env: {} });
+
+test("a handle on the roster can record a decision", () => {
+  const t = decisionTeam([PO]);
+  assert.equal(decide(t, "po1").status, "decided");
+});
+
+test("a handle not on the roster cannot, and nothing is written", () => {
+  const t = decisionTeam([PO]);
+  const head = t.head();
+  const before = t.file();
+  assert.throws(() => decide(t, "not-on-team"), (e) => e.code === "not_on_roster" && /CORTEX_AUTHOR/.test(e.message));
+  assert.equal(t.head(), head);
+  assert.equal(t.file(), before);
+});
+
+test("no handle at all cannot decide on a team with a roster", () => {
+  const t = decisionTeam([PO]);
+  assert.throws(() => decide(t, null), (e) => e.code === "not_on_roster");
+});
+
+test("a team with an empty roster is not checked", () => {
+  const t = decisionTeam([]);
+  assert.equal(decide(t, "anyone").status, "decided");
+});
+
+test("only a decision is checked: an ordinary answer needs no roster entry", () => {
+  const t = decisionTeam([PO]);
+  assert.equal(decide(t, "not-on-team", "answered").status, "answered");
 });

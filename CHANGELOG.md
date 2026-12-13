@@ -7,6 +7,69 @@ this project now versions independently of any package manager (see `VERSION`).
 
 ### Added
 
+- **Seven Claude Code rules for the loop's coming `checks` row and per-role models**:
+  `hook.stop.every-turn`, `hook.stop.exit-2-continues`, `hook.stop.block-cap`,
+  `hook.stop.active-flag`, `hook.task-completed.fires-on`, `hook.task-completed.exit-2` and
+  `subagent.model.values`, each quoting its sentence from the hooks or subagents page. Nothing reads
+  them yet; step 1 of `docs/plans/2026-12-04-delivery-loop-checks.md`.
+- **The two hook scripts the coming `checks` row will stamp** ([ADR 0034](docs/adr/0034-tests-run-at-task-completion-and-stop-runs-only-the-fast-check.md)).
+  `templates/loop/run-tests.sh` runs the tests at `TaskCompleted` and keeps the task open when they
+  fail. `templates/loop/check-on-stop.sh` runs the fast check at `Stop`, only when HEAD, the diff or
+  an untracked file changed since its last check in that session. Neither reads its input with jq
+  alone. No row stamps them yet; step 3 of the plan.
+
+### Fixed
+
+- **The README's install table names product owners and business analysts**, and the site sync knows their
+  two pages.
+- **Five Claude Code rules quote the docs as they now read.** The skills, hooks and Code Review pages
+  reworded the sentences behind `skill.name.reserved-namespace`, `hook.exit.one-does-not-block`,
+  `hook.exit.other-codes-non-blocking`, `review.claude-md.violation-is-a-finding` and
+  `review.check-run.neutral`. The meaning each rule records did not change. Every rule is confirmed
+  as of 2026-12-05.
+
+## [3.2.0] — 2026-11-23
+
+### Added
+
+- **A team's decisions now reach the whole team.** A `decided` ask used to be visible only to the people
+  on its thread. `catch_me_up`, `/whats-changed` and `/story-map` now list what was decided, by whom and
+  when, across every repo of the team.
+- **Only a handle on the team's roster can record a decision** (ADR 0033). A mistyped name used to put a
+  decision in front of the team signed by nobody it knows. This catches mistakes and is not authentication:
+  anyone can set `CORTEX_AUTHOR` to a handle on the roster.
+- **Product owners and business analysts are jobs now.** `po` and `ba` join the roster, each with its own
+  first rituals and its own role pack for Claude Desktop or claude.ai.
+- **`/challenge-plan` can turn a confirmed idea into an intent.** It drafts `intent/<name>.md` from the
+  person's answers, keeps what is still open under "Not yet decided", and writes only after they say yes.
+- **`cortex-review --rules` says which AI tools are not given a rule.** A rule only in `CLAUDE.md` or `GEMINI.md`,
+  a rule in a nested brief, and a nested brief the root never links are now reported.
+- **`cortex-next` says when this machine is behind the team.** It names the rule and decision files origin
+  changed that you do not have, and how far each team-brain clone is from its remote, as of your last fetch.
+
+## [3.1.0] — 2026-11-23
+
+### Deprecated
+
+- **`tools/cortex-vault-extract.sh`** prints a warning and still works. It is removed in 4.0.0, so
+  move a vault that is still inside a Cortex clone before then.
+- **`cortex digest`** prints a warning and still works. It is removed in 4.0.0. Nothing in Cortex
+  calls it.
+- **`/sync-website`** leaves the rituals the plugin ships in 4.0.0. It only works on Cortex's own
+  site, so it does nothing for anyone else's repo. It still works through 3.x.
+- **The `bands` row of the `/setup-repo` loop and `templates/loop/bands.yaml`** are removed in
+  4.0.0. Cortex only checks that the file exists and ships no script that acts on its contents,
+  so a stamped `bands.yaml` does nothing today.
+
+### Changed
+
+- **The CLI is `cortex` now.** `mcp/ai-os.js` moved to `mcp/cortex.js` and the package is
+  `cortex-mcp`. `mcp/ai-os.js` and the `ai-os` and `ai-os-mcp` commands stay as aliases through
+  3.x and are removed in 4.0.0. `AI_OS_ROOT`, `.ai-os/` detection and the path `mcp/server.js` do
+  not change. A brief holding the old inbox line is left as it is and gains no second one.
+
+### Added
+
 - **A router mounted in another file gets its prefix** (#630). `app.use("/api", router)`,
   `include_router(items.router, prefix="/items")` and `register_blueprint(bp, url_prefix="/admin")`
   are followed through the imports the index resolves, and mounts compose, so the route map and the
@@ -20,6 +83,46 @@ this project now versions independently of any package manager (see `VERSION`).
 
 ### Fixed
 
+- **The prompt gate no longer stops on Bulgarian mid-flow replies.** A go-ahead, a status question or
+  "какво следва" scored 5 of 5 as vague, because its word lists are English. A vague task in Cyrillic
+  still scores.
+- **Joining a team now ignores the team-brain clone in the same step.** The ignore line used to arrive
+  with the first ask, so a `git add -A` right after joining could commit the clone as an embedded repo.
+- **The stamped `protected-paths` guard now blocks when it cannot run.** A missing or crashing script let
+  every edit through. A repo stamped earlier keeps its old entry in `.claude/settings.json` until someone
+  adds `|| exit 2` to that command.
+- **A team clone that loses a push race now recovers by itself.** Two people writing at once left one
+  clone stuck: its ask never arrived and it stopped receiving new ones. Its local commits are now replayed
+  onto the remote and pushed. If both changed the same file, nothing is lost, the clone stays as it was,
+  and the error names the file for a person to settle (ADR 0032).
+- **The docs and setup now say how to get the `cortex` command.** The README used it throughout and
+  nothing installed it. Setup reports when it is missing, and `npm link` in `mcp/` no longer leaves the
+  checkout looking modified on Linux or macOS.
+- **Setup now says when git would keep a shared config from the team.** In a repo that ignores
+  `.vscode/`, the printed `git add` failed and Copilot's MCP entry never reached anyone. It now warns and
+  gives the `git add -f` command.
+- **`capture` as a new member's first action no longer breaks the team tools.** It now clones the
+  team-brain before writing. A folder left by the old behaviour is reported with the fix, and its
+  notes are not touched.
+- **The Claude Desktop entry in a role pack now asks for a profile and an author.** Without them a work
+  machine ran as `home`, with no approved destinations, and notes had no author. A value left as
+  `<...>` stops Cortex instead of being used.
+- **Contracts and project files now pass the personal-data check.** They went to the team-brain with
+  only the credential and denylist checks, so an email address in one was published even on `work`.
+  `work` now refuses it, and `home` and `lab` write it with a warning.
+- **Four rituals show their 3.0.0 names in Codex.** Their `agents/openai.yaml` still carried the old
+  display names, and `/challenge-plan` carries its name into the role packs.
+- **`bands.yaml` no longer promises a script Cortex does not ship.** Its header now says that nothing
+  runs the file until a team writes the detector.
+- **The docs now say which Copilot surfaces read `AGENTS.md`.** The README has GitHub's table, and
+  ADR 0031 no longer says code review on github.com skips it. Chat outside VS Code and code review
+  inside an IDE do skip it, and whether a pointer reaches them is not measured.
+- **`cortex-next` no longer calls Cortex's own Copilot pointer a second brief.** `cortex-setup` wrote
+  a pointer one line over the limit, so `cortex-next` offered to reconcile a file with no rules in it.
+  `cortex-setup` and `cortex-init.sh` now write one text, and the older pointer is recognised.
+- **The Claude Code rules match the docs again** (#663). Six pinned sentences had moved. Two change
+  what Cortex tells you: a mod's own `$.fs` and `$.process` calls can skip a `PreToolUse` hook even
+  with the built-in guard loaded, and protected-path writes now have one rule per permission mode.
 - **Python packages in a subdirectory get their imports.** `from app.api.routes import items` in
   `backend/app/` resolved to nothing, because only the repo root and `src/` were tried. An absolute
   import is now also tried from the nearest directory above the file that is not a package. Inside
@@ -5877,6 +5980,8 @@ bash — no Node, no Python, no engine. **Breaking:** the Node installer is reti
 - Demonstrated end-to-end on a real repo: brain installed, old engine migrated (10 verified
   memory facts harvested), nested briefs created for auth / webhooks / RAG.
 
+[3.2.0]: https://github.com/marinvch/Cortex/releases/tag/v3.2.0
+[3.1.0]: https://github.com/marinvch/Cortex/releases/tag/v3.1.0
 [3.0.0]: https://github.com/marinvch/Cortex/releases/tag/v3.0.0
 [3.0.0]: https://github.com/marinvch/Cortex/releases/tag/v3.0.0
 [2.45.0]: https://github.com/marinvch/Cortex/releases/tag/v2.45.0

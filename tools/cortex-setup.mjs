@@ -7,7 +7,7 @@
 //                                                    # ...and do it
 //
 // A team rarely uses one agent, and an ask sent to a role reaches nobody if that role's developer
-// runs an agent with no Cortex in it. MCP plus the `ai-os` CLI is the contract every agent shares
+// runs an agent with no Cortex in it. MCP plus the `cortex` CLI is the contract every agent shares
 // (design R15–R16, docs/specs/2026-10-24-team-brain-rollout-design.md); this puts the server in
 // each agent's own config:
 //
@@ -38,9 +38,10 @@
 //
 // Exit codes: 1 for a bad argument, 2 for a file Cortex will not write into.
 
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { installedHere, readRegistry } from "../core/plugin-registry.js";
 import {
@@ -201,6 +202,24 @@ if (connected && hasBrief) {
   }
 }
 
+// A config the team is meant to share does not reach them if git ignores it, and plain `git add`
+// then fails. Many repos ignore `.vscode/`. A tracked file is not reported: git answers no for it.
+const ignoredByGit = (label) => {
+  try {
+    execFileSync("git", ["check-ignore", "-q", "--", label], { cwd: repo, stdio: "ignore" });
+    return true;
+  } catch {
+    return false; // not ignored, or not a git repo
+  }
+};
+for (const r of rows) {
+  if (r.scope !== COMMIT && r.scope !== "instructions") continue;
+  if ((r.action !== "add" && r.action !== "keep") || !ignoredByGit(r.label)) continue;
+  r.ignored = true;
+  const warning = `git ignores this file, so your team will not get it. Commit it anyway with: git add -f ${r.label}`;
+  r.note = r.note ? `${r.note}. ${warning}` : warning;
+}
+
 const refused = rows.filter((r) => r.action === "refused");
 const writes = rows.filter((r) => r.action === "add");
 const projectScope = rows.some((r) => r.scope === COMMIT && r.action !== "refused");
@@ -234,12 +253,24 @@ const homeLine = () => {
   return `CORTEX_HOME is not set. The committed configs start \${CORTEX_HOME}/mcp/server.js, so each teammate sets it once: ${fix}.`;
 };
 
+// The docs and the rituals' hand-offs say `cortex <command>`, and nothing puts it on PATH by itself.
+const cliOnPath = String(env.PATH ?? env.Path ?? "").split(delimiter).filter(Boolean)
+  .some((d) => ["cortex", "cortex.cmd"].some((n) => existsSync(join(d, n))));
+const cliLine = () => {
+  if (cliOnPath) return null;
+  const direct = `node "${join(CORTEX_DIR, "mcp", "cortex.js")}"`;
+  // A plugin's copy moves on every update, and a link into it would go stale.
+  if (!existsSync(join(CORTEX_DIR, ".git"))) return `The \`cortex\` command is not on your PATH. Run it as: ${direct}`;
+  return `The \`cortex\` command is not on your PATH. Add it once with: cd "${join(CORTEX_DIR, "mcp")}" && npm link. Until then: ${direct}`;
+};
+
 if (args.json) {
   console.log(JSON.stringify({
     repo,
+    cliOnPath,
     write: args.write && !refused.length,
     cortexHome: { ...cortexHome, cortex: CORTEX_DIR },
-    files: rows.map(({ agent, label, scope, action, note, created }) => ({ agent, path: label, scope, action, ...(created !== undefined && action === "add" ? { created } : {}), ...(note ? { note } : {}) })),
+    files: rows.map(({ agent, label, scope, action, note, created, ignored }) => ({ agent, path: label, scope, action, ...(created !== undefined && action === "add" ? { created } : {}), ...(ignored ? { ignored } : {}), ...(note ? { note } : {}) })),
     wrote,
   }, null, 2));
   process.exit(refused.length ? 2 : 0);
@@ -256,6 +287,8 @@ for (const r of rows) {
 }
 const h = homeLine();
 if (h) console.log(`\n${h}`);
+const cl = cliLine();
+if (cl) console.log(`\n${cl}`);
 console.log("");
 if (refused.length) {
   console.log(`Nothing was written: ${refused.length === 1 ? "a file was" : `${refused.length} files were`} refused above. Fix ${refused.length === 1 ? "it" : "them"} or leave that agent out, and run again.`);
@@ -270,5 +303,8 @@ if (!wrote.length) {
   process.exit(0);
 }
 console.log(`Wrote ${wrote.join(", ")}.`);
-const commit = rows.filter((r) => wrote.includes(r.label) && r.scope !== "user scope" && !r.scope.startsWith("user scope")).map((r) => r.label);
+const shared = rows.filter((r) => wrote.includes(r.label) && r.scope !== "user scope" && !r.scope.startsWith("user scope"));
+const commit = shared.filter((r) => !r.ignored).map((r) => r.label);
+const forced = shared.filter((r) => r.ignored).map((r) => r.label);
 if (commit.length) console.log(`Commit them so the whole team gets them: git add ${commit.join(" ")}`);
+if (forced.length) console.log(`Git ignores these, so they need -f: git add -f ${forced.join(" ")}`);

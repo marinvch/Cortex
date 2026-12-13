@@ -1,6 +1,6 @@
 # 🧠 Cortex — a context manager for new and legacy codebases
 
-**v3.0.0** · installable as a Claude plugin · docs at [marinvch.github.io/cortex-site](https://marinvch.github.io/cortex-site/) · see [CHANGELOG.md](CHANGELOG.md)
+**v3.2.0** · installable as a Claude plugin · docs at [marinvch.github.io/cortex-site](https://marinvch.github.io/cortex-site/) · see [CHANGELOG.md](CHANGELOG.md)
 
 Point Cortex at a repository — new or legacy, yours alone or one a whole team shares — and it
 builds real knowledge of it: what is there, how it is wired, where it is changing, and what is
@@ -146,20 +146,25 @@ is running, which is your fork's.
 
 On a team, an agent can send a question to a role or a project instead of to a person. The
 team-brain's `team.json` lists each member's handle, roles and projects; `/join-team` asks for yours
-and runs `ai-os team member --roles backend --job developer`. Your handle is your memory author
+and runs `cortex team member --roles backend --job developer`. Your handle is your memory author
 name: `CORTEX_AUTHOR`, or your git `user.name` as a slug.
 
-Your **job** is one of `developer`, `architect`, `lead`, `pm` or `qa`. It changes what
+Your **job** is one of `developer`, `architect`, `lead`, `pm`, `qa`, `po` (product owner) or `ba`
+(business analyst). It changes what
 `/setup-repo`, `/resume-work` and `/join-team` offer you first, never what you may run. A member
 with no job is a developer, so a roster written before the field existed keeps working.
 
-- `ask` (or `ai-os ask --to backend --title … --body …`) writes `asks/<id>.md` to the team-brain,
+- `ask` (or `cortex ask --to backend --title … --body …`) writes `asks/<id>.md` to the team-brain,
   commits and pushes it. A `to` that no member holds and no project matches is refused, with the
   list of roles and projects that exist.
 - `inbox` pulls the brain, then returns the open asks for your roles and projects and the answers
   to the asks you sent. The MCP server's start-up instructions say how many asks are open for you,
   so an agent sees them at the start of a session.
-- `answer` appends a reply and sets the status: `answered`, `decided` or `wontfix`.
+- `answer` appends a reply and sets the status: `answered`, `decided` or `wontfix`. A `decided` thread
+  reaches the whole team: `/whats-changed`, `catch_me_up` and `/story-map` list it across every repo.
+  Only a handle on the team's roster can record one. That catches a wrong name and is not
+  authentication: a handle is whatever `CORTEX_AUTHOR` says, and access to the team-brain is decided by
+  the repository that hosts it.
 
 The asks travel by `git` alone. A credential in an ask is refused before anything is written.
 
@@ -169,11 +174,11 @@ A team that plans in a tracker can have each ask filed there too. Pick none, one
 you create the brain, or later:
 
 ```bash
-ai-os team init --name acme --repo <git-url> --integrations github,servicenow \
+cortex team init --name acme --repo <git-url> --integrations github,servicenow \
   --servicenow-instance https://acme.service-now.com --servicenow-groups backend="Backend Team"
-ai-os integrations add jira --jira-site https://acme.atlassian.net --jira-project ACME
-ai-os integrations list        # what is selected, the primary, and whether each credential is set
-ai-os integrations remove jira # stops syncing it; its links stay in every ask
+cortex integrations add jira --jira-site https://acme.atlassian.net --jira-project ACME
+cortex integrations list        # what is selected, the primary, and whether each credential is set
+cortex integrations remove jira # stops syncing it; its links stay in every ask
 ```
 
 - A new ask becomes one item per tracker: a GitHub issue in the repo of the ask's project, a
@@ -183,9 +188,9 @@ ai-os integrations remove jira # stops syncing it; its links stay in every ask
 - Credentials come from the environment and never from `team.json`, which refuses one:
   `GITHUB_TOKEN` or `GH_TOKEN`; `SERVICENOW_TOKEN`, or `SERVICENOW_USER` and `SERVICENOW_PASSWORD`;
   `JIRA_EMAIL` and `JIRA_API_TOKEN`. A missing one leaves the link `pending` and names the variable.
-- Sync runs on every `ask`, `answer` and `inbox`, and on demand with `ai-os sync` (`--dry-run`
+- Sync runs on every `ask`, `answer` and `inbox`, and on demand with `cortex sync` (`--dry-run`
   prints the plan, `--status` lists what is stuck). Each run that changes anything is one commit.
-  `ai-os integrations workflow --write` commits a scheduled GitHub Actions sync to the brain, so
+  `cortex integrations workflow --write` commits a scheduled GitHub Actions sync to the brain, so
   status moves when nobody has an agent open; it reads the credentials from the repo's secrets.
 
 With no tracker selected, nothing but `git` touches the network. On the `lab` profile no tracker is
@@ -197,12 +202,12 @@ Each repo can publish a **contract** to the team-brain: the endpoints it serves,
 and the events it publishes or consumes. `node index/cortex-contract.mjs . --out .cortex/index/contract.json`
 extracts it — from an OpenAPI or Swagger file when the repo has one, else from route handlers
 (Spring, Express-style routers, NestJS, FastAPI, Flask) — and
-`ai-os contract publish --file .cortex/index/contract.json` writes `projects/<slug>/contract.json`
+`cortex contract publish --file .cortex/index/contract.json` writes `projects/<slug>/contract.json`
 to the brain and pushes it when it changed. `/join-team` offers both.
 
 - `contract` with `project` returns what that project serves, calls and emits; with `calls`
   (`"/items"`, `"GET /items/{id}"`) it returns who calls the endpoint and who serves it. The CLI
-  has `ai-os contract show`, `who-calls` and `list`.
+  has `cortex contract show`, `who-calls` and `list`.
 - `catch_me_up` reports each project's contract drift since the date: endpoints added, removed or
   changed.
 
@@ -395,7 +400,7 @@ node index/cortex-shared-plugin.mjs .  # on a team repo: what --write would add 
 ```
 
 An agent can ask the import graph the same questions without a script. The `graph` MCP tool, in
-repo mode, and `node mcp/ai-os.js graph <op>` answer `stats`, `node`, `neighbors`, `cluster`,
+repo mode, and `node mcp/cortex.js graph <op>` answer `stats`, `node`, `neighbors`, `cluster`,
 `hubs`, `bridges` and `path` from the stored index, and `callers`, `callees` and `defines` with
 the parser add-on below. The hubs and bridges are the ones
 `cortex-graph.mjs --json` prints. Both refuse a missing or stale index and name the command that
@@ -434,9 +439,9 @@ Three ways to ask about them:
 
 ```bash
 node index/cortex-impact.mjs --symbol src/cart.ts#total   # who calls it, and which callers no test covers
-node mcp/ai-os.js graph callers src/cart.ts#total         # the same callers, through the graph tool
-node mcp/ai-os.js graph callees src/cart.ts#Cart.add      # what it calls
-node mcp/ai-os.js graph defines src/cart.ts               # what a file defines
+node mcp/cortex.js graph callers src/cart.ts#total         # the same callers, through the graph tool
+node mcp/cortex.js graph callees src/cart.ts#Cart.add      # what it calls
+node mcp/cortex.js graph defines src/cart.ts               # what a file defines
 ```
 
 The `graph` MCP tool has the same `callers`, `callees` and `defines` ops. The count of callers is
@@ -459,6 +464,9 @@ context manager. Everything from here down describes that half:
 bash tools/cortex-vault-extract.sh --to ~/cortex-brain          # preview, changes nothing
 bash tools/cortex-vault-extract.sh --to ~/cortex-brain --apply  # copy it out
 ```
+
+This script is deprecated and is removed in 4.0.0. If your vault is still inside a Cortex clone,
+move it before then.
 
 An optional **personal vault** — notes, decisions, a daily log — is served by the same
 rituals, and lives in its own private repo, never in this one. Those rituals ship in the same plugin
@@ -535,13 +543,17 @@ different paths the server says so in one line on stderr. To move to the new nam
 `claude mcp remove ai-os` and then the command above. Do not keep both registrations: they are two
 servers over one vault, and every tool appears twice.
 
-Three names were left as they are, because each is typed in a command or stored in a config that
-this change cannot rewrite: the CLI file `mcp/ai-os.js` and its command name `ai-os`, and the
-package name `ai-os-mcp` in `mcp/package.json` (its `bin` now also answers to `cortex-mcp`).
+The commands in this README that start with `cortex` need it on your PATH, and nothing puts it there
+by itself. From a clone, run `npm link` once in `mcp/`. Without that, or from an installed plugin,
+use `node <cortex>/mcp/cortex.js`. `tools/cortex-setup.mjs` tells you which applies on your machine.
+
+The CLI is now `mcp/cortex.js`, its command is `cortex`, and the package is `cortex-mcp`. The file
+`mcp/ai-os.js` and the `ai-os` and `ai-os-mcp` commands stay as aliases through 3.x and are removed
+in 4.0.0, so a stamped workflow or a saved command keeps working until then.
 
 ### Using Cortex with Copilot, Gemini CLI or Codex
 
-A team's developers rarely share one agent. The brain is the MCP server plus the `ai-os` CLI, and
+A team's developers rarely share one agent. The brain is the MCP server plus the `cortex` CLI, and
 both work the same from any agent. From the repo, with a clone of Cortex:
 
 ```bash
@@ -560,11 +572,27 @@ The committed files start `${CORTEX_HOME}/mcp/server.js`, so each developer sets
 to their Cortex checkout; the plan says whether it is set. An entry named `cortex` already in a
 file is left as it is, and a file that does not parse, such as one with comments, is refused. The
 Copilot cloud coding agent reads MCP servers from the repository's settings on github.com, not
-from a file. The setup also adds `.github/copilot-instructions.md` (Copilot in JetBrains and Visual
-Studio does not read `AGENTS.md`) and `GEMINI.md` when they are missing, and on a team's repo one
-line in `AGENTS.md` telling any agent to call `inbox` at the start of a task. Every team command
-is also a CLI command: `node mcp/ai-os.js help` lists `ask`, `inbox`, `answer`, `contract` and
-the `team` commands.
+from a file. The setup also adds `.github/copilot-instructions.md` and `GEMINI.md` when they are
+missing, and on a team's repo one line in `AGENTS.md` telling any agent to call `inbox` at the
+start of a task. Every team command is also a CLI command: `node mcp/cortex.js help` lists `ask`,
+`inbox`, `answer`, `contract` and the `team` commands.
+
+Copilot is several products, and they do not all read the same file. This is
+[GitHub's support table](https://docs.github.com/en/copilot/reference/custom-instructions-support)
+as of 2026-11-22:
+
+| Copilot surface | Reads `AGENTS.md` |
+|---|---|
+| Cloud agent, Copilot CLI | yes |
+| Code review on github.com | yes, and `REVIEW.md` |
+| Chat in VS Code | yes |
+| Chat on github.com, in Visual Studio, JetBrains, Eclipse and Xcode | no |
+| Code review inside an IDE | no |
+
+The last two rows read `.github/copilot-instructions.md`, and Cortex puts only a pointer there. No
+GitHub page says those surfaces open the file it points at, and nobody has measured it, so do not
+assume your rules reach them. Copilot code review also cannot call Cortex's MCP tools, because it
+accepts only tools that declare `readOnlyHint` and Cortex's do not.
 
 ### Who installs what
 
@@ -575,6 +603,8 @@ Each person installs the part their job needs. The team shares one team-brain ei
 | Developer, team lead, tester | Claude Code, in the repo | the plugin (`/plugin install cortex`) |
 | Architect | Claude Code, or Claude Desktop | the plugin in Claude Code; elsewhere the `architect` pack |
 | Project manager | Claude Desktop, claude.ai, another assistant | the `pm` pack |
+| Product owner | Claude Desktop, claude.ai, another assistant | the `po` pack |
+| Business analyst | Claude Desktop, claude.ai, another assistant | the `ba` pack |
 
 A **role pack** is one job's skills that work without Claude Code, in the Agent Skills format, as
 folders and as zips to upload to claude.ai or Claude Desktop, plus the MCP entry for Claude
@@ -587,8 +617,8 @@ node tools/cortex-pack.mjs pm               # writes cortex-packs/cortex-pack-pm
 ```
 
 A skill goes in a pack only when it needs nothing Claude Code provides: no `${CLAUDE_PLUGIN_ROOT}`,
-no Cortex script to run. The rest are listed in the pack's README with the reason, so a project
-manager knows what to ask a developer for. A pack holds no credential and no path on the machine
+no Cortex script to run. The rest are listed in the pack's README with the reason, so someone
+outside the repo knows what to ask a developer for. A pack holds no credential and no path on the machine
 that built it.
 
 ---
@@ -799,6 +829,9 @@ its own `AGENTS.md`.
 
 ### Approved destinations on work
 
+A machine that never set a profile runs as `home`, and `home` may send to any destination. The list
+below applies only once `CORTEX_PROFILE=work` is set, so every work machine has to set it.
+
 On a `work` profile, company material leaves the machine only for a destination your company
 approved. The list is a file outside every repository, so IT can deploy it:
 `~/.cortex/allowed-destinations`, or the path in `CORTEX_DESTINATIONS`. One line per destination:
@@ -854,7 +887,7 @@ none.
 | `cortex-rm.sh` | Remove a note safely (archive + de-link + refresh) |
 | `cortex-scan-projects.sh` | Register your local git repos into the vault's `projects/`, metadata only |
 | `cortex-sync-skills.sh` | Mirror `skills/` into `.claude/skills/`; `--check` reports drift |
-| `cortex-vault-extract.sh` | Lift the personal-vault half out into its own repo; a dry run unless `--apply` |
+| `cortex-vault-extract.sh` | Lift the personal-vault half out into its own repo; a dry run unless `--apply`. Deprecated, removed in 4.0.0 |
 | `cortex-capability.mjs` | What each ritual needs from the setup running it |
 | `cortex-frontmatter.mjs` | Is every ritual's frontmatter readable by a router; `--check` fails on the first bad line, strictly |
 | `cortex-version.mjs` | `--set X.Y.Z` — stamp the version at all seven sites, refuse without a changelog entry |

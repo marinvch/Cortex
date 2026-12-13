@@ -110,7 +110,7 @@ export const TOOL_TABLE = [
     description: "Append an explicit note to the vault; returns the path. In a repo connected to a team-brain this writes there automatically (one-file-per-note, auto commit+push).",
     inputSchema: { type: "object", properties: { content: { type: "string" }, project: { type: "string" }, tags: { type: "array", items: { type: "string" } }, team: { type: "string", description: "Override the team-brain this writes to. Defaults to the connected team, so you rarely need it." } }, required: ["content"] } },
   { name: "catch_me_up", mode: VAULT, returns: FOREIGN, writes: LOCAL,
-    description: `Assemble notes + team-brain git history since <since> as raw material for the agent to summarize. ${UNTRUSTED_NOTE}`,
+    description: `Assemble notes, the team's decisions + team-brain git history since <since> as raw material for the agent to summarize. ${UNTRUSTED_NOTE}`,
     inputSchema: { type: "object", properties: { project: { type: "string" }, since: { type: "string" }, team: { type: "string", description: "Override the team-brain to read. Defaults to the connected team." } }, required: ["project", "since"] } },
 
   // Asks between roles across repos (#620). They run in either mode because the plugin install is a
@@ -125,7 +125,7 @@ export const TOOL_TABLE = [
     description: "Reply to an ask by id and set its status (answered by default; decided or wontfix). The asker's next `inbox` shows it. Commits and pushes.",
     inputSchema: { type: "object", properties: { id: { type: "string" }, content: { type: "string", description: "The answer. Link the PR or ADR that settles it." }, status: { type: "string", enum: ["answered", "decided", "wontfix"] } }, required: ["id", "content"] } },
   // Contracts (#621). One tool for both questions (R6): a project's surface, or who calls an endpoint.
-  // It reads; publishing is `ai-os contract publish`, a step of /join-team.
+  // It reads; publishing is `cortex contract publish`, a step of /join-team.
   { name: "contract", mode: ANY, returns: FOREIGN, writes: LOCAL,
     description: `The API contracts the team's repos publish to the team-brain. With \`project\`: what it serves (method, path, operation id, response schema), calls and emits — narrow with \`path\`. With \`calls\`: which projects call an endpoint ("/items", "GET /items/{id}") and which serve it. With neither: the projects that have published one. Pulls first; every list is a floor. ${UNTRUSTED_NOTE}`,
     inputSchema: { type: "object", properties: { project: { type: "string", description: "A project slug in the team-brain." }, path: { type: "string", description: "With project: only endpoints under this path." }, calls: { type: "string", description: "An endpoint, optionally led by a method: who calls it, and who serves it." } } } },

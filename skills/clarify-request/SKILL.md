@@ -4,7 +4,7 @@ description: Sharpen a vague or short prompt ("fix it", "make it faster") before
 effort: low
 metadata:
   capability: mechanical
-  reached-by: the UserPromptSubmit hook, on a vagueness score of 4 or higher
+  reached-by: its description, and in Cortex's own checkout the UserPromptSubmit hook on a score of 4 or higher
 ---
 
 # /clarify-request — sharpen a prompt before acting on it
@@ -15,7 +15,7 @@ ritual.
 
 ## What to do
 
-1. **Score it** (the hook does this in Claude Code; do it yourself everywhere else):
+1. **Score it** (Cortex's own checkout has a hook for this; do it yourself everywhere else):
    under 10 words `+2`; no action verb `+1`; no component reference `+1`; no domain keyword `+1`.
    This file is where these rules live — `.claude/hooks/optimize-prompt.mjs` implements them, and
    its test fails if a word below goes missing from this list.
@@ -57,7 +57,10 @@ ritual.
    - asks only what is next, left or remaining (`what is next`, `ok so what is left`). It asks you
      to choose, so there is nothing to sharpen;
    - contains `just`, `quickly`, `only`, `typo`, or `rename`;
-   - names an exact file path or `file:line`.
+   - names an exact file path or `file:line`;
+   - is one of the replies above in Bulgarian: a go-ahead with a tail (`ок оправи го`, `да всичко`), a
+     status question with `ли` in eight words or fewer, `какво следва`, or a prompt with `само`,
+     `просто` or `бързо`. A task in Cyrillic (`оправи го`) still scores.
 
    Set `CORTEX_NO_OPTIMIZE=1` to disable the optimizer entirely.
 2. **Ask at most 2 questions**, highest-value first, skipping any the prompt already answers:

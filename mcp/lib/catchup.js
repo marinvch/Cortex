@@ -6,6 +6,7 @@ import { slugify } from "./slug.js";
 import { openVault } from "./vault.js";
 import { recent as recentMemory } from "../../core/memory.js";
 import { contractDrift } from "./contract.js";
+import { teamDecisions } from "./ask-file.js";
 
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}/;
 
@@ -20,14 +21,14 @@ const TEAM_COMMITS_MAX = 100;
 
 /**
  * The vault half of a catch-up: personal notes for `project`, and — on a team — what every project
- * of the team captured since `since`, read from the team-brain clone after a fast-forward pull.
+ * of the team captured since `since`, read from the team-brain clone after a pull.
  *
  * It reads the notes, not only the log. It used to return the clone's commit subjects and nothing
  * else, from a clone it never pulled, so a teammate's capture in another repo was invisible twice:
  * not fetched, and not read if it had been.
  *
- * The pull is ff-only: a clone with local commits the remote does not have is left exactly as it
- * is. A failed pull is REPORTED in `pull` and the local notes are still returned — an empty or stale
+ * A clone with local commits the remote lacks has them replayed, never discarded (ADR 0032), and on
+ * a conflict is left as it was. A failed pull is REPORTED in `pull` and the local notes are still returned — an empty or stale
  * answer must never pass for a quiet week.
  *
  * @param {string} root  the vault
@@ -57,12 +58,16 @@ export function catchMeUp(root, { project, since, team, policy, env = process.en
   // the clone's history of `projects/*/contract.json`. A consumer learns a backend dropped an
   // endpoint without reading the backend's repo.
   const drift = contractDrift(clone, since);
+  // What the team settled, across every project, so a person who was not on the thread still learns
+  // it. Before this a decision reached only the people who asked and answered.
+  const decisions = teamDecisions(clone, { since });
   return {
     ...out,
+    decisions,
     teamNotes: read.notes,
     commits: log.commits,
     contracts: drift.projects,
-    truncated: read.truncated || log.truncated || drift.truncated,
+    truncated: read.truncated || log.truncated || drift.truncated || decisions.truncated,
   };
 }
 

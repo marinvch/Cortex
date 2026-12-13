@@ -72,6 +72,11 @@ assert_eq "same" "$(same_as "$HOME_DIR/.codex/config.toml" "$FIX/codex.config.to
 assert_eq "no" "$( [ -e "$P/.mcp.json" ] && echo yes || echo no)" "claude: no .mcp.json beside the plugin's server"
 assert_eq "@AGENTS.md" "$(tr -d '\r' < "$P/GEMINI.md")" "gemini: the GEMINI.md shim, pointing at AGENTS.md"
 assert_contains "$(cat "$P/.github/copilot-instructions.md")" "AGENTS.md" "copilot: copilot-instructions.md points at AGENTS.md"
+assert_eq "true" "$(node -e 'import(require("url").pathToFileURL(process.argv[1]).href).then((m) => console.log(m.pointsAtRootBrief(require("fs").readFileSync(process.argv[2], "utf8"))))' "$REPO_ROOT/index/lib/context-docs.mjs" "$P/.github/copilot-instructions.md")" "and cortex-next reads it as a pointer, not as a second brief"
+INIT_P="$WORK/init-pointer"
+mkdir -p "$INIT_P"
+(cd "$INIT_P" && HOME="$HOME_DIR" USERPROFILE="$HOME_DIR" bash "$REPO_ROOT/tools/cortex-init.sh" --yes --agents copilot --no-plugins >/dev/null 2>&1)
+assert_eq "$(tr -d '\r' < "$P/.github/copilot-instructions.md")" "$(tr -d '\r' < "$INIT_P/.github/copilot-instructions.md")" "cortex-init and cortex-setup write the same pointer"
 assert_not_contains "$(cat "$P/.vscode/mcp.json" "$P/.gemini/settings.json")" "$CH" "the committed files carry no path on this machine"
 assert_contains "$out" "git add .vscode/mcp.json .gemini/settings.json" "it names what to commit"
 assert_not_contains "$out" "git add .vscode/mcp.json .gemini/settings.json ~/.codex" "and not the user-scope file"
@@ -92,9 +97,12 @@ printf '{ "team": "platform", "project": "api", "teamBrainRepo": "https://exampl
 setup --agents codex --repo "$T" --write > /dev/null
 brief="$(tr -d '\r' < "$T/AGENTS.md")"
 assert_contains "$brief" '## Team-brain' "with a connector, the brief gains a Team-brain section"
-assert_contains "$brief" 'call the Cortex `inbox` tool (or run `ai-os inbox`) at the start of a task' "holding the inbox line"
+assert_contains "$brief" 'call the Cortex `inbox` tool at the start of a task' "holding the inbox line"
 setup --agents codex --repo "$T" --write > /dev/null
-assert_eq "1" "$(grep -c 'ai-os inbox' "$T/AGENTS.md")" "and a second run does not add it twice"
+assert_eq "1" "$(grep -c 'inbox. tool' "$T/AGENTS.md")" "and a second run does not add it twice"
+sed -i 's/`inbox` tool at the start/`inbox` tool (or run `ai-os inbox`) at the start/' "$T/AGENTS.md"
+setup --agents codex --repo "$T" --write > /dev/null
+assert_eq "1" "$(grep -c 'inbox. tool' "$T/AGENTS.md")" "a brief holding the line from before the rename does not gain a second"
 
 # --- merges: unrelated entries byte-for-byte, an existing cortex kept ------------------------------------
 
@@ -173,3 +181,35 @@ assert_exit 1 "a --repo that does not exist is a usage error" -- setup --agents 
 json="$(setup --agents copilot,codex --repo "$P" --json)"
 assert_contains "$json" '"action": "keep"' "--json reports each file's action"
 assert_contains "$json" '"cortexHome"' "and the CORTEX_HOME it found"
+
+# --- a config the repo's .gitignore would keep from the team -------------------------------------------
+
+IG="$WORK/ignored"
+mkrepo "$IG"
+printf '# Proj\n' > "$IG/AGENTS.md"
+printf '.vscode/\n' > "$IG/.gitignore"
+out="$(setup --agents copilot --repo "$IG")"
+assert_contains "$out" "git ignores this file" "a dry run warns that an ignored config will not reach the team"
+out="$(setup --agents copilot --repo "$IG" --write)"
+assert_contains "$out" "git add -f .vscode/mcp.json" "and names the command that does commit it"
+assert_not_contains "$out" "whole team gets them: git add .vscode/mcp.json" "and not the plain git add, which would fail"
+assert_contains "$out" "git add .github/copilot-instructions.md" "a file that is not ignored keeps the plain command"
+json="$(setup --agents copilot --repo "$IG" --json)"
+assert_contains "$json" '"ignored": true' "--json reports it"
+git -C "$IG" add -f .vscode/mcp.json
+out="$(setup --agents copilot --repo "$IG")"
+assert_not_contains "$out" "git ignores this file" "once it is tracked there is nothing to warn about"
+
+# --- the cortex command --------------------------------------------------------------------------------
+
+CL="$WORK/cli"
+mkrepo "$CL"
+printf '# Proj\n' > "$CL/AGENTS.md"
+TOOLS_PATH="$(dirname "$(command -v node)"):$(dirname "$(command -v git)")"
+out="$(PATH="$TOOLS_PATH" setup --agents gemini --repo "$CL")"
+assert_contains "$out" "is not on your PATH" "setup says when the cortex command is missing"
+assert_contains "$out" "cortex.js" "and how to run it anyway"
+mkdir -p "$WORK/fakebin"
+: > "$WORK/fakebin/cortex"
+out="$(PATH="$WORK/fakebin:$TOOLS_PATH" setup --agents gemini --repo "$CL")"
+assert_not_contains "$out" "is not on your PATH" "and says nothing when it is there"

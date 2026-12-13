@@ -80,8 +80,20 @@ function shouts(body) {
 }
 
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-/** Does a selector's subject match a user-content selector, allowing qualifiers such as .on or :hover? */
-const targets = (sel, user) => new RegExp("(^|[\\s>+~])" + esc(user) + "([.:#\\[][^\\s>+~]*)?$").test(sel.replace(/\s+/g, " ").trim());
+const subject = (sel) => sel.replace(/\s*([>+~])\s*/g, " ").trim().split(/\s+/).pop().replace(/::?[\w-]+(\([^)]*\))?/g, "");
+const classes = (compound) => [...compound.matchAll(/\.([\w-]+)/g)].map((m) => m[1]);
+/** Does a rule's selector reach a user-content selector? When the user selector's subject carries a
+ *  class, any selector whose subject has that class counts, whatever the ancestors are written as:
+ *  `.sect`, `#nlist .sect` and `.list .sect.on` all style a section name. A bare tag subject (`.md h1`,
+ *  `td`) is matched with its ancestors, or every h2 in the page would count as a markdown heading. */
+function targets(sel, user) {
+  const s = subject(sel), u = subject(user), uc = classes(u);
+  if (uc.length) {
+    const tag = (u.match(/^[a-z][\w-]*/i) || [])[0];
+    return uc.every((c) => classes(s).includes(c)) && (!tag || s.startsWith(tag));
+  }
+  return new RegExp("(^|[\\s>+~])" + esc(user) + "([.:#\\[][^\\s>+~]*)?$").test(sel.replace(/\s+/g, " ").trim());
+}
 
 function violations(css, users) {
   const bad = [];

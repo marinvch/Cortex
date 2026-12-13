@@ -289,7 +289,7 @@ button.lg[aria-pressed=false] .sw{background:transparent!important;outline:2px s
 .row .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #reader{flex:1;overflow-y:auto;padding:34px 40px 70px;scrollbar-width:thin}
 #reader .inner{max-width:760px}
-#reader h1.nt{font:600 28px/1.25 var(--f-ui);margin:0 0 4px;overflow-wrap:anywhere}
+#reader h1.nt{font:600 30px/1.25 var(--f-ui);margin:0 0 4px;overflow-wrap:anywhere}
 #reader .path{color:var(--ink-2);font-size:13.5px;margin-bottom:14px;overflow-wrap:anywhere;font-family:var(--f-mono);font-feature-settings:"locl" 0}
 #reader .acts{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 18px}
 .btn{appearance:none;border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:6px 12px;font-size:14px;cursor:pointer;color:var(--ink)}

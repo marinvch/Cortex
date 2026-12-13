@@ -303,7 +303,7 @@ button.sb{cursor:pointer}button.sb:hover{box-shadow:0 0 0 3px var(--acc-soft)}
 .row .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #reader{flex:1;overflow-y:auto;padding:34px 40px 70px;scrollbar-width:thin}
 #reader .inner{max-width:760px}
-#reader h1{font:600 26px/1.25 ${UI};margin:0 0 4px;word-break:break-all}
+#reader h1{font:600 28px/1.25 ${UI};margin:0 0 4px;word-break:break-all}
 #reader h2{font:600 14px ${DISPLAY};font-feature-settings:"locl" 0;text-transform:uppercase;letter-spacing:.14em;color:var(--label);margin:30px 0 10px}
 #reader .path{color:var(--ink-2);font-size:13.5px;margin-bottom:22px;word-break:break-all}
 #empty{display:grid;place-items:center;height:100%;color:var(--ink-2);font-size:15px;text-align:center;padding:20px}

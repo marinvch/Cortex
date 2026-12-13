@@ -302,7 +302,22 @@ test("the Claude Ship rules are sourced, and nothing Cortex stamps collides with
     for (const line of front.matchAll(/^\s*-?\s*matcher:\s*["']?([^"'\n]*)["']?\s*$/gm)) matchers.push({ from: name, m: line[1] });
   }
   assert.ok(matchers.length >= 2, "found the stamped PreToolUse matchers");
-  for (const { from, m } of matchers) {
+  // One exception, and only one: the guards row's hook (#729) is a Bash hook on purpose. It is never
+  // stamped by default — only a separate yes adds `--hook` — and every place that offers it says a
+  // watch will not start. If any of that goes, so does the exception.
+  const guards = matchers.filter((x) => x.from.startsWith("settings.guards.json "));
+  assert.deepEqual(guards.map((x) => x.m), ["Bash"], "the guards block holds one Bash hook");
+  // Read as text: core/ may not import index/ (architecture.test.js). index/test/guards.test.mjs
+  // runs the CLI and pins the behaviour — no hook is written without --hook.
+  const loopSrc = readFileSync(repo("index/lib/loop.mjs"), "utf8").replace(/"\s*\+\s*"/g, "").replace(/\s+/g, " ");
+  const guardsRow = loopSrc.slice(loopSrc.indexOf('id: "guards"'), loopSrc.indexOf('id: "intent"'));
+  assert.match(guardsRow, /\/ship or \/steward watch does not start/, "the row's effect names the cost");
+  assert.match(guardsRow, /unticked by default/, "the hook is its own yes/no, off unless picked");
+  assert.match(guardsRow, /cortex-guards\.mjs" \. --write`/, "the row's command does not add the hook");
+  const cli = readFileSync(repo("index/cortex-guards.mjs"), "utf8").replace(/"\s*\+\s*"/g, "").replace(/\s+/g, " ");
+  assert.match(cli, /\/ship or \/steward watch from starting/, "the CLI says so wherever it offers the hook");
+  assert.match(readFileSync(repo("index/lib/guards.mjs"), "utf8"), /export function mergeGuards\(text, \{ deny = BASE_DENY, hook = false \}/);
+  for (const { from, m } of matchers.filter((x) => !guards.includes(x))) {
     const all = m === "" || m === "*";
     for (const tool of ["Bash", "PowerShell"]) {
       assert.ok(!all && !new RegExp(`^(?:${m})$`).test(tool), `${from}: matcher "${m}" reaches ${tool}, so a /ship watch would not start`);

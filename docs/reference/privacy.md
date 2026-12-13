@@ -20,7 +20,7 @@ destination on your company's [approved list](#approved-destinations-on-work).
   meant to be committed: `.cortex/memory/`; `.cortex/stamps.json`, the record of which files
   Cortex stamped into the repo and from which release; `.cortex/sections.json`, which
   `CLAUDE.md` sections your team edited and kept; and `.cortex/agents.json`, what you answered
-  about the agents the repo already had. Three scripts write outside `.cortex/`, and
+  about the agents the repo already had. These scripts write outside `.cortex/`, and
   `/setup-repo` runs each only on what you confirmed:
   - `cortex-stamps.mjs stamp` writes one file you confirmed, from a template, and records it. It
     refuses to write over a file it did not record, or one edited since, unless you said to.
@@ -31,6 +31,10 @@ destination on your company's [approved list](#approved-destinations-on-work).
     file if there is none, and leaves every other key as it was. It refuses a file that does not
     parse as JSON. `--auto-update`, a separate choice, also writes `"autoUpdate": true` on a
     `cortex` entry it adds, and never changes one already there.
+  - `cortex-guards.mjs --write` adds deny rules to `permissions.deny` in `.claude/settings.json`,
+    creating the file if there is none, and leaves every other key as it was. It refuses a file that
+    does not parse as JSON, and writes nothing then. `--hook`, a separate choice, first stamps
+    `.claude/hooks/guard-irreversible.sh` and records it, then adds the PreToolUse hook that runs it.
   - `cortex-section.mjs --append CLAUDE.md --from <file>` adds a block to the end of a markdown
     file in the repo, in that file's own line endings, and changes nothing already in it.
   - `cortex-section.mjs --replace team` rewrites the `## Working as a team` section of `CLAUDE.md`,

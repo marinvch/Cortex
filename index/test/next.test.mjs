@@ -12,6 +12,7 @@ import { SHIPPED_SECTIONS } from "../lib/shipped-sections.mjs";
 import { sectionKeep } from "../lib/sections.mjs";
 import { renderTemplate } from "../lib/placeholders.mjs";
 import { bothLayouts, newLayoutOnly } from "../../core/test/memory-fixture.js";
+import { GUARD_SCRIPT_REL, mergeGuards } from "../lib/guards.mjs";
 
 // The loop reads this machine's CORTEX_PROFILE for its team-plugin row. These tests describe a repo,
 // not a machine, so a developer on a work profile must get the same answers as CI. A test that is
@@ -30,6 +31,13 @@ function repo(build) {
 }
 
 const INDEX = JSON.stringify({ version: "1", files: [], edges: [], areas: [], layers: [] });
+
+// The guards row (#729) applies to every repo, so a served fixture carries it: the hook script, and
+// the deny entries and hook merged into whatever settings.json the fixture already has.
+function putGuards(put, settings = null) {
+  put(GUARD_SCRIPT_REL, "#!/usr/bin/env bash\n");
+  put(".claude/settings.json", mergeGuards(settings).text);
+}
 
 test("a bare repo starts at step one", () => {
   const root = repo(() => {});
@@ -275,6 +283,7 @@ test("a finished repo reports complete and names the per-change rituals", () => 
     put("intent/README.md");
     put("src/auth/AGENTS.md");
     put(".claude/skills/plan-feature/SKILL.md");
+    putGuards(put);
   });
   const plan = nextSteps(root);
   assert.equal(plan.complete, true);
@@ -434,7 +443,7 @@ function servedFirstPass({ put }) {
   put(".claude/agents/verifier.md");
   // The task-tests row (ADR 0034): the repo declares a one-shot test script, so a served pass stamped it.
   put(".claude/hooks/run-tests.sh");
-  put(".claude/settings.json", TASK_TESTS_SETTINGS);
+  putGuards(put, TASK_TESTS_SETTINGS);
   put(".github/workflows/ci.yml", "name: ci\n");
   put(".github/workflows/cortex-review.yml", "name: cortex-review\njobs:\n  review:\n    steps:\n      - run: node \"$CORTEX/index/cortex-review.mjs\" --since \"$BASE\"\n");
 }
@@ -465,7 +474,7 @@ test("a repo whose hooks would have no work finishes the first pass without them
       if (leftover) {
         const settings = JSON.parse(TASK_TESTS_SETTINGS);
         settings.hooks.PreToolUse = [];
-        put(".claude/settings.json", JSON.stringify(settings));
+        putGuards(put, JSON.stringify(settings));
       }
     });
     const plan = nextSteps(root);

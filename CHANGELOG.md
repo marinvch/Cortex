@@ -7,6 +7,20 @@ this project now versions independently of any package manager (see `VERSION`).
 
 ### Added
 
+- **A `guards` loop row denies actions that cannot be undone** (#729). On a yes,
+  `index/cortex-guards.mjs . --write` merges `Read(./.env)`, `Read(./.env.*)`, the force-push,
+  `git reset --hard`, `git clean -f` and `rm -rf` rules into `permissions.deny` in
+  `.claude/settings.json`. A detected stack adds its own reset: Prisma, Terraform, Rails or Django.
+  It merges and never replaces, and it refuses a settings file that does not parse, writing nothing.
+  A Bash rule does not match `git -C . push --force`, so the row also offers a PreToolUse hook,
+  `templates/loop/guard-irreversible.sh`, as its own yes/no (`--hook`), unticked by default. The hook
+  refuses those actions however they are spelled, refuses input it cannot read, and runs without jq.
+  A `/ship` or `/steward` watch does not start while it is wired, and the offer says so. A new
+  `claude-setup/env-file-readable` finding names a `.env` file that no `Read` deny rule covers,
+  gitignored ones included. Four permissions-page rules back it, each quoting its sentence:
+  `permission.order.deny-ask-allow`, `permission.bash.not-a-boundary`,
+  `permission.bash.other-spelling-unmatched` and `permission.read-deny.blocks-file`.
+
 - **The vault navigator looks like Cortex View and draws the links notes imply.** `tools/cortex.sh`
   writes its page with Cortex View's palette, fonts and components (stat tiles, a vitals column, a
   legend, the theme toggle), pinned to `THEMES` by `index/test/navigator-tokens.test.mjs`. Dated

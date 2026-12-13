@@ -483,6 +483,8 @@ export const RULES = Object.freeze([
   // commands; the page's example is a PreToolUse or PermissionRequest hook on shell commands. The
   // page does not say an `Edit|Write` hook is clear — that is Cortex's reading — so the safe side is
   // kept by code: core/test/claude-code.test.js fails if a stamped matcher reaches Bash or PowerShell.
+  // The one exception is the guards row's Bash hook (#729), which is its own yes/no, off by default,
+  // and whose offer says a watch will not start while it is there; the same test pins all three.
   {
     id: "ship.watch.no-project-hook-on-shell",
     value: "PreToolUse",
@@ -606,6 +608,36 @@ export const RULES = Object.freeze([
     value: "deny",
     source: PERMISSIONS,
     evidence: "If a tool is denied at any level, no other level can allow it.",
+  },
+  // The guards row (#729) rests on these four: deny is checked before allow, so a stamped deny rule
+  // holds against any allow rule; a Bash rule matches the command as written, which is why the row
+  // ships a hook beside the rules; and a Read deny rule is how a .env file is kept from Claude.
+  {
+    id: "permission.order.deny-ask-allow",
+    value: ["deny", "ask", "allow"],
+    source: PERMISSIONS,
+    evidence:
+      "Rules are evaluated in order: deny, then ask, then allow. The first match in that order determines the outcome, and rule specificity doesn't change the order.",
+  },
+  {
+    id: "permission.bash.not-a-boundary",
+    value: "Bash",
+    source: PERMISSIONS,
+    evidence:
+      "It doesn't match the same program invoked in a different form, so a deny or ask rule covers the invocation Claude usually produces and isn't a security boundary around the program.",
+  },
+  {
+    id: "permission.bash.other-spelling-unmatched",
+    value: "git -C . push",
+    source: PERMISSIONS,
+    evidence: "A push written another way, such as `git -C . push`, isn't matched; see [what a Bash rule doesn't match](#bash-rule-limits).",
+  },
+  {
+    id: "permission.read-deny.blocks-file",
+    value: "Read(./.env)",
+    source: PERMISSIONS,
+    evidence:
+      "To block Claude's file tools from reading a file or directory, add a `Read` deny rule for its path, such as `Read(./.env)` or `Read(./secrets/**)`",
   },
   {
     id: "permission.hook.does-not-bypass-rules",

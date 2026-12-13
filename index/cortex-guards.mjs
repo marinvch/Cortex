@@ -1,0 +1,155 @@
+#!/usr/bin/env node
+// cortex-guards.mjs — deny rules, and on request a hook, for actions a session cannot take back (#729).
+//
+//   node index/cortex-guards.mjs <repo> [--json]       # what a merge would add; writes nothing
+//   node index/cortex-guards.mjs <repo> --write        # merge the deny entries into .claude/settings.json
+//   node index/cortex-guards.mjs <repo> --write --hook # ...and stamp guard-irreversible.sh and wire it
+//   node index/cortex-guards.mjs <repo> --write --hook --force
+//                                                       # ...replacing a guard script Cortex did not record
+//
+// `/setup-repo` offers this as the `guards` row (lib/loop.mjs) and runs `--write` only when the user
+// picked it. Both halves come from templates/loop/: `settings.guards.json` holds the deny entries and the
+// PreToolUse hook; lib/guards.mjs adds a detected stack's deny entries (Prisma, Terraform, Rails,
+// Django) and merges. Every other key in .claude/settings.json stays byte-for-byte, an entry already
+// there is kept, and a file that does not parse is refused.
+//
+// `--hook` is its own choice and off without the flag. The hook catches what a deny rule cannot — the
+// same action spelled another way — and it costs something the deny rules do not: a /ship or /steward
+// watch does not start where a project hook on shell commands could approve them
+// (core/claude-code.js, ship.watch.no-project-hook-on-shell). Every output that offers it says so.
+//
+// The order is what keeps a refusal from writing anything: the merge is computed first, so a settings
+// file it will not write into stops the run before anything else; with --hook the script is stamped
+// next (`stampFile` refuses a file Cortex did not write before touching it); settings.json is written
+// last, through a temp file renamed into place. A hook entry naming a script that never landed would
+// block every Bash call, so the script always lands first.
+//
+// The index is read when there is one (`index: "optional"`), because the loop reads it too: a stack the
+// index lists in a subdirectory is a stack whose reset the loop wants denied, and the two must agree.
+//
+// One of the scripts in index/ that write outside `.cortex/` (beside `cortex-shared-plugin.mjs`,
+// `cortex-stamps.mjs update` and `cortex-section.mjs --replace`). It writes `.claude/settings.json`, and
+// with --hook `.claude/hooks/guard-irreversible.sh` and its entry in the stamp record `.cortex/stamps.json`.
+//
+// Exit codes: 1 for a bad argument, 2 for a settings file it will not write into, 3 for a guard
+// script it will not write over (the code `cortex-stamps.mjs stamp` uses for the same refusal).
+
+import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { openTarget } from "./lib/open.mjs";
+import { GUARD_SCRIPT_REL, GUARD_TEMPLATE, SETTINGS_REL, guardsStatus, mergeGuards } from "./lib/guards.mjs";
+import { STAMPS_REL, TEMPLATES_DIR, runningCortex, stampFile } from "./lib/stamps.mjs";
+
+const USAGE = "usage: node index/cortex-guards.mjs <repo> [--json] [--write [--hook [--force]]] [--index PATH]";
+
+const refuse = (text, code) => {
+  process.stderr.write(text.endsWith("\n") ? text : text + "\n");
+  process.exit(code);
+};
+
+// What the deny rules do, and what the hook adds and costs. Said wherever either is offered.
+const DENY_DOES =
+  "Claude Code evaluates deny rules before allow rules, so no allow rule lets these through. A deny rule matches the " +
+  "command as written, though: git -C . push --force or sh -c 'rm -rf x' gets past it.";
+const HOOK_COSTS =
+  "The hook (--hook) refuses the same actions however they are spelled, and refuses a command that only mentions one, " +
+  "such as a commit message. It also stops a /ship or /steward watch from starting in this repo: Claude Code does not " +
+  "start a watch where a project hook could approve shell commands.";
+
+const { root, args, index } = openTarget(process.argv.slice(2), {
+  usage: USAGE,
+  flags: { "--json": "boolean", "--write": "boolean", "--hook": "boolean", "--force": "boolean", "--index": "value" },
+  root: "positional",
+  index: "optional",
+});
+
+if ((args.hook || args.force) && !args.write) refuse(`--hook and --force go with --write\n${USAGE}`, 1);
+if (args.force && !args.hook) refuse(`--force replaces the guard script, which only --hook writes\n${USAGE}`, 1);
+
+const abs = join(root, ...SETTINGS_REL.split("/"));
+
+/** The settings text, or null with no file. A path that is there but is not a file is refused. */
+function readSettings() {
+  let st;
+  try {
+    st = statSync(abs);
+  } catch {
+    return null;
+  }
+  if (!st.isFile()) refuse(`${SETTINGS_REL} is not a file, so Cortex will not write into it\nNothing was written.`, 2);
+  return readFileSync(abs, "utf8");
+}
+
+const status = guardsStatus(root, index);
+const stackLine = () =>
+  status.stacks.length
+    ? `Detected: ${status.stacks.map((s) => `${s.label} (${s.evidence})`).join(", ")}, so its reset commands are denied too.`
+    : "No Prisma, Terraform, Rails or Django detected, so only the base list is denied.";
+
+if (!args.write) {
+  if (args.json) {
+    console.log(JSON.stringify({ settings: SETTINGS_REL, script: GUARD_SCRIPT_REL, ...status }, null, 2));
+    process.exit(0);
+  }
+  if (status.settings === "unreadable") refuse(status.problem, 2);
+  console.log(stackLine());
+  if (status.missing.length) console.log(`--write would add to permissions.deny: ${status.missing.join(", ")}.`);
+  else console.log(`${SETTINGS_REL} already denies every entry.`);
+  console.log(DENY_DOES);
+  if (status.hookBroken) console.log(`${SETTINGS_REL} runs ${GUARD_SCRIPT_REL}, which is not there, so every Bash call is blocked: --write --hook stamps it.`);
+  else if (status.hookWired) console.log(`${SETTINGS_REL} already runs ${GUARD_SCRIPT_REL} before each Bash call.`);
+  else console.log(HOOK_COSTS);
+  console.log("\nNothing was changed.");
+  process.exit(0);
+}
+
+// 1. The merge, computed before anything is written: an unreadable file stops the run here.
+const before = readSettings();
+let merged;
+try {
+  merged = mergeGuards(before, { deny: status.wanted, hook: args.hook === true });
+} catch (e) {
+  if (e.code !== "settings_unreadable") throw e;
+  refuse(`${e.message}\nNothing was written.`, 2);
+}
+
+// 2. With --hook, the script, before the entry that runs it.
+let stamped = null;
+if (args.hook) {
+  const version = runningCortex();
+  if (!version) refuse(`this plugin's VERSION could not be read, so the stamp cannot be recorded\nNothing was written.`, 1);
+  try {
+    stamped = stampFile({ repoRoot: root, templatesDir: TEMPLATES_DIR, path: GUARD_SCRIPT_REL, template: GUARD_TEMPLATE, values: {}, version, force: args.force === true });
+  } catch (e) {
+    if (e.name !== "StampRefused") throw e;
+    refuse(`${e.message}\nNothing was written.`, 3);
+  }
+}
+
+// 3. settings.json last, through a temp file renamed into place.
+const changed = merged.added.length > 0 || merged.hook === "added";
+if (changed) {
+  mkdirSync(dirname(abs), { recursive: true });
+  const tmp = `${abs}.cortex-tmp`;
+  try {
+    writeFileSync(tmp, merged.text);
+    renameSync(tmp, abs);
+  } catch (e) {
+    rmSync(tmp, { force: true });
+    const after = stamped ? `\n${GUARD_SCRIPT_REL} was stamped; nothing runs it until ${SETTINGS_REL} is written.` : "\nNothing was written.";
+    refuse(`could not write ${SETTINGS_REL}: ${e.message}${after}`, 2);
+  }
+}
+
+console.log(stackLine());
+if (merged.added.length) console.log(`Added to permissions.deny in ${SETTINGS_REL}: ${merged.added.join(", ")}; every other key is as it was.`);
+if (merged.kept.length) console.log(`Already there, left as they were: ${merged.kept.join(", ")}.`);
+if (stamped) {
+  const said = { created: "Stamped", replaced: "Stamped again", unchanged: "Already current:" }[stamped.action];
+  console.log(`${said} ${GUARD_SCRIPT_REL}, recorded in ${STAMPS_REL}.`);
+}
+if (merged.hook === "added") console.log(`Added a PreToolUse hook on Bash running ${GUARD_SCRIPT_REL}. A /ship or /steward watch will not start in this repo while it is there.`);
+else if (merged.hook === "kept") console.log(`${SETTINGS_REL} already runs ${GUARD_SCRIPT_REL}; left as it was.`);
+else console.log(`No hook written. ${HOOK_COSTS}`);
+if (!changed) console.log(`Nothing to add to ${SETTINGS_REL}.`);
+console.log(`${DENY_DOES} Commit ${SETTINGS_REL}${stamped ? `, ${GUARD_SCRIPT_REL} and ${STAMPS_REL}` : ""}.`);

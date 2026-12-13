@@ -13,7 +13,7 @@ docs/adr/          decisions, created lazily (adr/ when docs/ is a published sit
 <area>/AGENTS.md   scoped leaves, only where you accepted one
 REVIEW.md          what a review of this repo checks
 intent/            where a change starts: intent → spec → plan
-.claude/           the verifier or the agent team, hooks, skills that fit the stack
+.claude/           the verifier or the agent team, hooks, deny rules, skills that fit the stack
 .github/workflows/ cortex-review.yml (advisory PR review) · agent-evals.yml
 .cortex/
   index/           generated, gitignored
@@ -27,6 +27,46 @@ intent/            where a change starts: intent → spec → plan
   agents.json      COMMITTED — what you answered about an agent already in the repo (which
                    role it plays, or none), so it is asked once
 ```
+
+## Guards
+
+The `guards` row asks one question about each command an unattended session might run: if Claude
+gets it wrong once, can you take it back? A force push, `git reset --hard`, `git clean -f` and
+`rm -rf` cannot be undone, and a read of `.env` puts a secret into the transcript. On a yes,
+`node index/cortex-guards.mjs . --write` merges these into `permissions.deny` in
+`.claude/settings.json`, and keeps every other key:
+
+```
+Read(./.env)  Read(./.env.*)
+Bash(git push --force *)  Bash(git push -f *)  Bash(git push --force-with-lease *)
+Bash(git reset --hard *)  Bash(git clean -f*)  Bash(rm -rf *)
+```
+
+A detected stack adds its own reset: `prisma migrate reset` where there is a Prisma schema or
+dependency, `terraform destroy` beside a `.tf` file, `rails db:drop` and `db:reset` in a Rails app,
+`manage.py flush` in a Django one. Claude Code evaluates deny rules before ask and allow rules, so no
+allow rule lets one of these through. A settings file that does not parse is refused, and nothing
+is written. `Read(./.env.*)` also covers `.env.example`. If Claude should read the template, add
+`Read(!.env.example)` after it in the same list.
+
+A deny rule matches the command as written, so `git -C . push --force` or `sh -c 'rm -rf build'`
+gets past it. The permissions page says so: a Bash rule "isn't a security boundary around the
+program". The row offers a second layer as its own yes/no, unticked by default. With `--hook`, the
+command also stamps `.claude/hooks/guard-irreversible.sh` and runs it before every Bash call. It
+reads every word of the command and refuses the same actions however they are spelled, including
+the stack resets on any repo. It refuses input it cannot read. The hook has three costs:
+
+- A command that only mentions one of these actions is refused too, for example an `echo`, or a
+  commit message that names `rm -rf`. The message says to run it yourself.
+- **A `/ship` or `/steward` watch does not start in the repo while the hook is there.** Claude Code
+  starts no watch where a project hook could approve shell commands. The deny rules do not have this
+  cost, because a watch already refuses to force-push.
+- It does not cover the PowerShell tool on Windows, or a script Claude writes first and then runs.
+  The sandbox is the boundary for those.
+
+To undo it, remove the entries, and the hook entry if you took it, from `.claude/settings.json`.
+`claude-setup/env-file-readable` in the findings report names any `.env` file that no `Read` deny
+rule covers. It skips `.env.example`, `.env.sample` and `.env.template`.
 
 ## The agent team
 

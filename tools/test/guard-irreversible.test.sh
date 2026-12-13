@@ -1,0 +1,128 @@
+# guard-irreversible.sh — the guards row's hook (#729): every spelling of an action that cannot be
+# undone exits 2, and an ordinary command passes.
+#
+# A Bash deny rule matches the command as written, so `Bash(git push --force *)` does not stop
+# `git -C . push --force` (core/claude-code.js, permission.bash.other-spelling-unmatched). This hook is
+# what does, and only if it reads the command the way it will run. So each bypass form is run through
+# the real script, with jq and without it, and the hook fails CLOSED like the Tester's fence: input it
+# cannot read exits 2. Claude Code treats any other exit as a non-blocking error and lets the call
+# through, so exit 2 is the only answer that refuses anything.
+
+. "$(dirname "${BASH_SOURCE[0]}")/_helpers.sh"   # $WORK or refuse — see the gate there
+
+SRC="$REPO_ROOT/templates/loop/guard-irreversible.sh"
+G="$WORK/guard"
+mkdir -p "$G"
+cp "$SRC" "$G/hook-default.sh"
+sed 's/if command -v jq >\/dev\/null 2>&1; then/if false; then/' "$SRC" > "$G/hook-nojq.sh"
+assert_eq "" "$(diff "$G/hook-default.sh" "$G/hook-nojq.sh" >/dev/null && echo same)" "the no-jq copy really skips jq"
+
+# The JSON Claude Code sends for a Bash call, with the command escaped as JSON escapes it.
+bash_json() {
+  local esc
+  esc=$(printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g' | awk 'NR > 1 { printf "\\n" } { printf "%s", $0 }')
+  printf '{"tool_name":"Bash","tool_input":{"command":"%s","description":"run it"}}' "$esc"
+}
+# guard_exit <mode> <raw-input>
+guard_exit() { printf '%s' "$2" | bash "$G/hook-$1.sh" >/dev/null 2>&1; echo "$?"; }
+
+refused=(
+  'git push --force'
+  'git push -f origin main'
+  'git -C . push --force'
+  'git -c push.default=current push -f'
+  'git push origin +main'
+  'git push origin +HEAD:main'
+  'git push --force-with-lease=main:abc123'
+  'git push -uf origin main'
+  'git commit -m "x" && git push --force'
+  'sh -c '"'"'git push -f'"'"''
+  'git push origin ${BRANCH} --force'
+  'git push origin "$(git branch --show-current)" --force'
+  'git -C "$(git rev-parse --show-toplevel)" push --force'
+  'C:\Program Files\Git\bin\git.exe push -f'
+  'git reset --hard'
+  'git reset --hard HEAD~3'
+  'git clean -f'
+  'git clean -fdx'
+  'rm -rf /'
+  'rm -fr build'
+  'rm -r -f build'
+  'rm -Rf build'
+  'rm --recursive --force build'
+  'rm -r ${DIR} -f'
+  '/bin/rm -rf build'
+  'cd app && rm -rf node_modules'
+  'bash -c "rm -rf build"'
+  'npx prisma migrate reset --force'
+  'terraform destroy -auto-approve'
+  'terraform apply -destroy'
+  'bin/rails db:drop'
+  'python manage.py flush --no-input'
+)
+allowed=(
+  'git push'
+  'git push origin main'
+  'git push -u origin feature-f'
+  'git status'
+  'git log --oneline | head -5'
+  'git reset --soft HEAD~1'
+  'git clean -n'
+  'rm file.txt'
+  'rm -f file.txt'
+  'rm -r build'
+  'ls -la 2>&1'
+  'npx prisma migrate dev'
+  'terraform plan'
+  'python manage.py migrate'
+)
+
+for mode in default nojq; do
+  for c in "${refused[@]}"; do
+    assert_eq "2" "$(guard_exit "$mode" "$(bash_json "$c")")" "guard ($mode): refuses: $c"
+  done
+  for c in "${allowed[@]}"; do
+    assert_eq "0" "$(guard_exit "$mode" "$(bash_json "$c")")" "guard ($mode): allows: $c"
+  done
+  # A line break ends one command and starts the next.
+  assert_eq "2" "$(guard_exit "$mode" "$(bash_json "$(printf 'git status\ngit push -f')")")" "guard ($mode): a force push on the second line"
+  assert_eq "0" "$(guard_exit "$mode" "$(bash_json "$(printf 'git push origin main\necho -f')")")" "guard ($mode): a flag on the next line belongs to the next command"
+
+  # Fail closed on every input the guard cannot read.
+  assert_eq "2" "$(guard_exit "$mode" '')" "guard ($mode): empty input is refused"
+  assert_eq "2" "$(guard_exit "$mode" '{"tool_input":{"command":')" "guard ($mode): input that is not JSON is refused"
+  assert_eq "2" "$(guard_exit "$mode" '{"tool_name":"Bash","tool_input":{}}')" "guard ($mode): no command at all is refused"
+  assert_eq "2" "$(guard_exit "$mode" '{"tool_name":"Bash","tool_input":{"command":42}}')" "guard ($mode): a command that is not a string is refused"
+done
+
+msg="$(bash_json 'git -C . push --force' | bash "$G/hook-default.sh" 2>&1 >/dev/null)"
+assert_contains "$msg" "git push --force" "guard: the block names what it refused"
+assert_contains "$msg" "rewrites the remote's history" "guard: and why"
+assert_contains "$msg" "run it yourself" "guard: and the way past it"
+
+# bash 3.2 (macOS) has no mapfile, and reads "${arr[@]}" of an empty array as unset under `set -u`
+# and dies with exit 1 — which lets the call through. This bash cannot reproduce that, so the guard
+# is on the form.
+if grep -qE '^[^#]*\bmapfile\b' "$SRC"; then
+  _fail "guard: no mapfile, which bash 3.2 lacks" "read the words with a while-read loop"
+else
+  _pass "guard: no mapfile, which bash 3.2 lacks"
+fi
+if grep -qE '(^|[^+])"\$\{(ARGS|w|rest)\[@\]\}"' "$SRC"; then
+  _fail "guard: every array loop survives an empty array on bash 3.2" 'use ${arr[@]+"${arr[@]}"}'
+else
+  _pass "guard: every array loop survives an empty array on bash 3.2"
+fi
+
+# The command the settings block runs, run as Claude Code runs it (`sh -c`), with the script stamped
+# where the block says. `|| exit 2` is what makes a missing or crashing script block.
+cmd="$(sed -n 's/^ *"command": "\(.*\)"$/\1/p' "$REPO_ROOT/templates/loop/settings.guards.json" | sed 's/\\"/"/g')"
+assert_contains "$cmd" '.claude/hooks/guard-irreversible.sh' "settings.guards.json: the hook runs the stamped guard"
+P="$G/proj"
+mkdir -p "$P/.claude/hooks"
+cp "$SRC" "$P/.claude/hooks/guard-irreversible.sh"
+set_exit() { printf '%s' "$2" | CLAUDE_PROJECT_DIR="$1" sh -c "$cmd" >/dev/null 2>&1; echo "$?"; }
+assert_eq "0" "$(set_exit "$P" "$(bash_json 'git push origin main')")" "settings.guards.json: the command lets a plain push through"
+assert_eq "2" "$(set_exit "$P" "$(bash_json 'git -C . push --force')")" "settings.guards.json: the command blocks a force push in another spelling"
+rm "$P/.claude/hooks/guard-irreversible.sh"
+assert_eq "2" "$(set_exit "$P" "$(bash_json 'git status')")" "settings.guards.json: with the script missing, every Bash call is blocked"

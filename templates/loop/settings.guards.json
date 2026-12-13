@@ -1,0 +1,28 @@
+{
+  "//": "Written by /setup-repo, through index/cortex-guards.mjs, which merges this into .claude/settings.json and never replaces it. The deny rules stop the commands Claude usually writes for actions that cannot be undone, and reads of .env files. Claude Code evaluates deny rules first, so no allow rule can carve an exception out of them. Stack-specific rules (prisma migrate reset, terraform destroy, rails db:drop, manage.py flush) are added only where that stack is detected. A Bash rule matches the command as written, though, so `git -C . push --force` or `sh -c 'rm -rf build'` gets past it. The hooks block is written only when the developer says yes to it (--hook): guard-irreversible.sh reads every Bash command before it runs and refuses the same actions in any spelling, the stack ones everywhere. While it is there a /ship or /steward watch does not start in this repo, because Claude Code starts none where a project hook could approve shell commands. The command ends in `|| exit 2` because Claude Code lets the call through when a hook fails with any other code, so a crashing script would switch the guard off; a missing script then blocks every Bash call until it is restored.",
+  "permissions": {
+    "deny": [
+      "Read(./.env)",
+      "Read(./.env.*)",
+      "Bash(git push --force *)",
+      "Bash(git push -f *)",
+      "Bash(git push --force-with-lease *)",
+      "Bash(git reset --hard *)",
+      "Bash(git clean -f*)",
+      "Bash(rm -rf *)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PROJECT_DIR}/.claude/hooks/guard-irreversible.sh\" || exit 2"
+          }
+        ]
+      }
+    ]
+  }
+}

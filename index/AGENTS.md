@@ -41,6 +41,14 @@ holds the rules for that module alone — read it before editing the module.
   repo, in that file's own line endings (`appendBlock`, `lib/section.mjs`). Every byte already there
   stays where it was, a block whose heading is already a section is refused, and the path goes
   through `resolveInRoot`. Never let it take a file that is not markdown.
+  The sixth, **`cortex-guards.mjs --write`** (#729), merges deny rules into `.claude/settings.json`
+  with the same discipline as the shared plugin (`lib/guards.mjs`, with `appendItems` in
+  `core/json-text.js` for the arrays). It refuses a file, or a `permissions`, `deny`, `hooks` or
+  `PreToolUse` of the wrong shape, before it writes anything. `--hook` stamps
+  `guard-irreversible.sh` through `stampFile` before the settings entry that runs it, so no entry
+  names a missing script. The hook is a yes/no of its own and is never written without the flag: a
+  PreToolUse hook on Bash stops a `/ship` watch from starting, and `core/test/claude-code.test.js`
+  allows this one only while the row and the CLI say so.
 - **Tests that count loop rows delete `CORTEX_PROFILE` at the top of the file**, because a developer
   on a work profile must get CI's answers. Which repo is a team's is `teamServed`
   (`lib/shared-plugin.mjs`).

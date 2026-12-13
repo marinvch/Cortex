@@ -14,7 +14,7 @@
 // Each row returns evidence lines; a row with none produces no finding, and one finding per kind
 // lists every file it applies to — forty-four skills with the same unknown key are one fact.
 
-import { existsSync, statSync } from "node:fs";
+import { existsSync, readdirSync, statSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { join, posix } from "node:path";
 import { rule, limit, triggerPhrasing } from "../../core/claude-code.js";
@@ -248,7 +248,81 @@ function gather(index, root, opts) {
     agent: (p) => pluginRootOf(p, PLUGIN_AGENT),
     hooks: (p) => pluginRootOf(p, PLUGIN_HOOKS),
   };
-  return { paths, read, exists, modeOf, plugin, claudeMd, skills, agents, settings, code };
+  // `.env` files: from the index, and from the root directory on disk, because the walker asks git and
+  // a gitignored `.env` — the normal case — never reaches the index. `opts.list` stands in for the
+  // directory listing in a test.
+  const listRoot = opts.list ?? (() => {
+    if (!root) return [];
+    try {
+      return readdirSync(root);
+    } catch {
+      return [];
+    }
+  });
+  const envFiles = [...new Set([...paths, ...listRoot()].filter((p) => ENV_FILE.test(p) && !ENV_EXAMPLE.test(p)))].sort();
+  // The two settings files whose permissions apply to a session started at the root.
+  const rootSettings = [".claude/settings.json", ".claude/settings.local.json"];
+  return { paths, read, exists, modeOf, plugin, claudeMd, skills, agents, settings, code, envFiles, rootSettings };
+}
+
+// A dotenv file, and the committed templates of one that hold no secret.
+const ENV_FILE = /(^|\/)\.env(\.[^/]+)?$/;
+const ENV_EXAMPLE = /\.(example|sample|template|dist|defaults)$/i;
+
+/** The `permissions.deny` entries of one settings text, or [] for a file that is absent or does not parse. */
+function readDenyRules(text) {
+  if (typeof text !== "string" || !text.trim()) return [];
+  try {
+    const deny = JSON.parse(text.replace(/^﻿/, ""))?.permissions?.deny;
+    return Array.isArray(deny) ? deny.filter((d) => typeof d === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+/** A gitignore-style glob as a regex over a repo-relative path: `**` crosses directories, `*` and `?` do not. */
+function globRegex(glob) {
+  let re = "";
+  for (let i = 0; i < glob.length; i++) {
+    const c = glob[i];
+    if (c === "*" && glob[i + 1] === "*") {
+      if (glob[i + 2] === "/") { re += "(?:.*/)?"; i += 2; } else { re += ".*"; i += 1; }
+    } else if (c === "*") re += "[^/]*";
+    else if (c === "?") re += "[^/]";
+    else re += c.replace(/[.+^${}()|[\]\\]/g, "\\$&");
+  }
+  return new RegExp(`^${re}$`);
+}
+
+/**
+ * Whether the `Read` deny rules in `deny`, in order, cover repo path `rel` (permissions page, "Read and
+ * Edit"): a bare `Read` denies every read; `./x`, `x/y` and a single leading `/` anchor at the root; a
+ * name with no slash matches at any depth; `//**` anchors at the filesystem root and so reaches here;
+ * a `!` rule carves out what the rules before it matched. `~/` and other absolute paths cannot be
+ * placed in the repo and are not counted, so the answer errs toward "not covered".
+ */
+function readDenied(deny, rel) {
+  let covered = false;
+  for (const entry of deny) {
+    if (entry === "Read") { covered = true; continue; }
+    const m = /^Read\((.+)\)$/.exec(entry);
+    if (!m) continue;
+    let spec = m[1].trim();
+    const negate = spec.startsWith("!");
+    if (negate) spec = spec.slice(1);
+    let re;
+    if (spec.startsWith("//")) {
+      const rest = spec.slice(2);
+      if (!rest.startsWith("**/")) continue;
+      re = globRegex(rest);
+    } else if (spec.startsWith("~")) continue;
+    else if (spec.startsWith("./")) re = globRegex(spec.slice(2));
+    else if (spec.startsWith("/")) re = globRegex(spec.slice(1));
+    else if (!spec.includes("/")) re = globRegex(`**/${spec}`);
+    else re = globRegex(spec);
+    if (re.test(rel)) covered = !negate;
+  }
+  return covered;
 }
 
 /** `${CLAUDE_PLUGIN_ROOT}/rest` inside plugin root `pr`, as a repo path. */
@@ -727,6 +801,17 @@ const CHECKS = [
     what: "Nothing listed in it is kept from Claude. Move each entry into a Read deny rule under permissions.deny in .claude/settings.json.",
     run: (r) => r.paths.filter((p) => posix.basename(p) === limit("permission.claudeignore.no-effect")),
   },
+  {
+    kind: "env-file-readable",
+    rule: "permission.read-deny.blocks-file",
+    severity: "medium",
+    title: (n) => `${n} .env file${n === 1 ? "" : "s"} that no Read deny rule covers`,
+    what: "Claude's file tools can read it, and whatever it reads lands in the transcript. Add Read(./.env) and Read(./.env.*) to permissions.deny in .claude/settings.json — the guards row of /setup-repo writes them. Example, sample and template files are not counted.",
+    run: (r) => {
+      const deny = r.rootSettings.flatMap((p) => readDenyRules(r.read(p)));
+      return r.envFiles.filter((f) => !readDenied(deny, f)).map((f) => `${f} — no Read deny rule in .claude/settings.json covers it`);
+    },
+  },
 
   // --- mods -----------------------------------------------------------------------------------
   {
@@ -1004,7 +1089,7 @@ export function subagentGrades(index, root, opts = {}) {
   const none = { files: [], missing: [] };
   const empty = noHooks();
   return r.agents.map((p) => {
-    const one = { ...r, agents: [p], skills: [], claudeMd: [], code: [], settings: [] };
+    const one = { ...r, agents: [p], skills: [], claudeMd: [], code: [], settings: [], envFiles: [] };
     const findings = CHECKS.flatMap((check) => {
       const evidence = [...new Set(check.run(one, none, empty))].sort();
       return evidence.length ? [{ kind: PREFIX + check.kind, rule: check.rule, severity: check.severity, evidence }] : [];

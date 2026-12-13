@@ -38,9 +38,11 @@ test("the navigator sets nothing under 13px, the canvas included", () => {
   // <small>, <sub> and <sup> shrink by default (font-size: smaller), so a rule styling one without
   // its own size slips under the floor while declaring nothing a size check can see: the legend's
   // "click to hide" rendered at 10.8px that way.
-  const shrinking = [...SRC.matchAll(/([^{}]*\b(?:small|sub|sup)\b[^{}]*)\{([^}]*)\}/g)]
+  const CSS = [...SRC.matchAll(/<style>([\s\S]*?)<\/style>/g)].map((m) => m[1]).join("\n");
+  assert.ok(CSS.length > 1000, "the stylesheet was found, or this proves nothing");
+  const shrinking = [...CSS.matchAll(/([^{}]*\b(?:small|sub|sup)\b[^{}]*)\{([^}]*)\}/g)]
     .filter(([, sel]) => !/^\s*@/.test(sel))
-    .filter(([, , body]) => !/font-size\s*:/.test(body))
+    .filter(([, , body]) => !/font-size\s*:|font\s*:[^;]*\d+(?:\.\d+)?px/.test(body))
     .map(([, sel]) => sel.trim());
   assert.deepEqual(shrinking, [], "every rule for small, sub or sup sets its own font-size");
 });

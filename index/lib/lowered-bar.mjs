@@ -111,8 +111,13 @@ function skipNote(text) {
 const isDoc = (path) => categoryOf(detectLanguage(path)) === "docs";
 const cut = (s) => (s.length > MAX_TEXT ? s.slice(0, MAX_TEXT) + "…" : s);
 
-/** `[{ path, deleted, hunks: [{ removed: [{line, text}], added: [{line, text}] }] }]` from a unified diff. */
-function parseDiff(text) {
+/**
+ * `[{ path, deleted, hunks: [{ removed, added, context }] }]` from a unified diff, each line as
+ * `{ line, text }`. `context` holds the unchanged lines, numbered in the new file: empty for the
+ * `-U0` diff this module reads, and the rest of the file for the wider diff `new-dependency.mjs`
+ * reads to know which section of a manifest a line sits in.
+ */
+export function parseDiff(text) {
   const files = [];
   let file = null;
   let hunk = null;
@@ -139,7 +144,7 @@ function parseDiff(text) {
     }
     const h = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line);
     if (h) {
-      hunk = { removed: [], added: [] };
+      hunk = { removed: [], added: [], context: [] };
       file.hunks.push(hunk);
       oldLine = Number(h[1]);
       newLine = Number(h[2]);
@@ -149,6 +154,7 @@ function parseDiff(text) {
     if (line.startsWith("-")) hunk.removed.push({ line: oldLine++, text: line.slice(1) });
     else if (line.startsWith("+")) hunk.added.push({ line: newLine++, text: line.slice(1) });
     else if (line.startsWith(" ")) {
+      hunk.context.push({ line: newLine, text: line.slice(1) });
       oldLine++;
       newLine++;
     }

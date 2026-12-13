@@ -180,3 +180,17 @@ test("a diff git could not read is a failure, never an empty diff", () => {
   const clean = changedDiff("/x", { staged: true, git: stub({ [`${D} --cached`]: "", [D]: "" }) });
   assert.deepEqual(clean, { diff: "", failures: [] });
 });
+
+test("a wide diff of some paths reads the same side of --staged as the whole change set", () => {
+  const W = "diff -U100000 -M --no-color --no-ext-diff";
+  const opts = { context: 100000, only: ["package.json"] };
+  // Something is staged, though not the manifest: the index is the side, so the manifest's
+  // unstaged edit is not read.
+  const staged = stub({ [`${W} --cached -- package.json`]: "", "diff --cached --name-only": "src/a.js\n", [`${W} -- package.json`]: "WORKTREE\n" });
+  assert.equal(changedDiff("/x", { staged: true, git: staged, ...opts }).diff, "");
+  // Nothing staged at all: the worktree, as for the narrow diff.
+  const none = stub({ [`${W} --cached -- package.json`]: "", "diff --cached --name-only": "", [`${W} -- package.json`]: "WORKTREE\n" });
+  assert.equal(changedDiff("/x", { staged: true, git: none, ...opts }).diff, "WORKTREE\n");
+  assert.equal(changedDiff("/x", { since: "main", git: stub({ [`${W} main...HEAD -- package.json`]: "MERGE\n" }), ...opts }).diff, "MERGE\n");
+  assert.equal(changedDiff("/x", { paths: ["package.json", "src/a.js"], git: stub({ [`${W} HEAD -- package.json`]: "NAMED\n" }), ...opts }).diff, "NAMED\n");
+});

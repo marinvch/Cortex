@@ -9,6 +9,11 @@
 #     file the PR touched — where a stale sentence would hide;
 #   - citations the PR broke: a document naming a path the PR moved, where git recorded the move.
 #
+# The review also cites lines a reader of the logic passes over: a check switched off or a test
+# skipped, a dependency added to a manifest (nothing is looked up, so the reviewer verifies it), and
+# text addressed to an AI agent rather than a person, in the diff or the PR's commit messages. They
+# land in the log and the summary and never fail the check, blocking or not.
+#
 # It cites and never judges. No model, no API key, and no network beyond fetching the repo and one
 # pinned Cortex release, which is plain Node with no dependencies to install. Deciding whether a
 # change breaks a documented rule needs a model; that is /review-change run by a person.

@@ -107,7 +107,7 @@ export function changedFiles(root, { paths = [], staged = false, since = null, g
 
 // `-U0`: only the changed lines, which is all a reader of added and removed lines needs. `-M`: a
 // renamed test file is a rename, and without it git prints a deletion.
-const DIFF = ["diff", "-U0", "-M", "--no-color", "--no-ext-diff"];
+const BASE_DIFF = ["diff", "-U0", "-M", "--no-color", "--no-ext-diff"];
 
 /**
  * The TEXT of the same change set `changedFiles` names, as one unified diff: `{ diff, failures }`.
@@ -116,15 +116,25 @@ const DIFF = ["diff", "-U0", "-M", "--no-color", "--no-ext-diff"];
  * listed. Named paths with no `--staged` or `--since` are compared with the last commit, which is
  * what "review this file" means for a file someone is editing. A source git could not read is a
  * failure and not an empty diff: "nothing lowered the bar" must not be said about a diff nobody saw.
+ *
+ * `context` widens the diff to that many unchanged lines around each change, and `only` limits it
+ * to those paths: lib/new-dependency.mjs reads a manifest whole, to know which section a line sits
+ * in, and has no use for the rest of the change at that width. Whether `--staged` reads the index
+ * or the worktree is still decided by the whole change set, so both diffs read the same side.
  */
-export function changedDiff(root, { paths = [], staged = false, since = null, git = null } = {}) {
-  const run = git ?? gitReader(root);
+export function changedDiff(root, { paths = [], staged = false, since = null, git = null, context = 0, only = null } = {}) {
+  const gitRun = git ?? gitReader(root);
+  const DIFF = context ? ["diff", `-U${context}`, ...BASE_DIFF.slice(2)] : BASE_DIFF;
+  // A pathspec goes last, after any ref. The named-paths form below brings its own.
+  const run = (a) => gitRun(only && !a.includes("--") ? [...a, "--", ...only] : a);
+  if (only && paths.length) paths = only;
   const parts = [];
   const failures = [];
 
   if (staged) {
     const cached = run([...DIFF, "--cached"]);
-    if (!cached.error && cached.out.trim()) {
+    const anyStaged = only ? gitRun(["diff", "--cached", "--name-only"]) : cached;
+    if (!anyStaged.error && anyStaged.out.trim() && !cached.error) {
       parts.push(cached.out);
     } else {
       const worktree = run(DIFF);

@@ -309,6 +309,17 @@ holds the rules for that module alone — read it before editing the module.
   over 2,990 commits of ten public repos: an import of an assertion library, a runner hook counted
   as a test, and `@ts-expect-error` in a type test were the false positives, and each is a test now.
   Change a pattern only with a run over real history; the fixtures agreed with every one of those.
+- **`cortex-review` also cites a dependency added to a manifest and text addressed to an AI agent**
+  (`lib/new-dependency.mjs`, `lib/instruction-text.mjs`; each header lists the formats or phrases
+  and what it cannot see). Cited, never judged, no network (ADR 0004, ADR 0030), and the exit code
+  does not move. A manifest is read through a second, whole-file diff of the manifests alone
+  (`changedDiff`'s `context` and `only`), because `-U0` drops the section header that says whether
+  a line is a dependency or a script. Instruction text under `docs/`, in a test or a fixture is
+  cited with a note that it is usually an example, never exempt: an agent reads those files too.
+  Run over 4,220 commits (this repo and nine public ones across npm, PyPI, Go, Cargo, Maven, Gradle
+  and RubyGems, two of them LLM clients): 84 dependency citations, the eight opened each a package
+  new to its file, and no instruction-text citation at all. Keep the phrase list short: every phrase
+  added is one that honest prose somewhere uses.
 - **`cortex-review --rules` lists what each rule in the briefs names, and never says a rule is
   enforced** (`lib/rule-ledger.mjs`; the design and its numbers are in
   [`docs/specs/2026-10-12-rule-ledger-design.md`](../docs/specs/2026-10-12-rule-ledger-design.md)).

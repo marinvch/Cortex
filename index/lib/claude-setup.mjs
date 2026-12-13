@@ -29,6 +29,8 @@ export const MIN_MAX_TOKENS = 4096;
 
 export const EDIT_TOOLS = ["Edit", "Write", "MultiEdit", "NotebookEdit"];
 const SCRIPT_EXT = /\.(?:sh|bash|mjs|cjs|js|ts|py|ps1|rb)$/;
+/** Events where a hook's refusal is meant to stop something, so `exit 1` in place of `exit 2` is a bug (#731). */
+const BLOCKING_EVENTS = ["PreToolUse", "Stop", "SubagentStop", "TaskCompleted", "UserPromptSubmit"];
 
 // ---------------------------------------------------------------------------------------------
 // Reading
@@ -694,6 +696,14 @@ const CHECKS = [
     run: (r, _m, hooks) => hooks.notExecutable,
   },
   {
+    kind: "blocking-hook-exit-1",
+    rule: "hook.exit.one-does-not-block",
+    severity: "medium",
+    title: (n) => `${n} hook${n === 1 ? "" : "s"} on a blocking event that refuse${n === 1 ? "s" : ""} with exit 1`,
+    what: "On PreToolUse, Stop, SubagentStop, TaskCompleted and UserPromptSubmit, exit 1 is a non-blocking error: the action goes ahead and the refusal only shows as a hook-failed notice. To enforce a policy, exit 2 — or set `onFailure: \"block\"` on the hook, which this check already skips.",
+    run: (r, _m, hooks) => hooks.blockingExit1,
+  },
+  {
     kind: "post-tool-use-exit-2",
     rule: "hook.post-tool-use.cannot-block",
     severity: "medium",
@@ -847,7 +857,7 @@ function linesMatching(src, re) {
 }
 
 const noHooks = () => ({
-  unreadable: [], missing: [], notExecutable: [], postExit2: [], neverMatched: [], modeIgnored: [],
+  unreadable: [], missing: [], notExecutable: [], postExit2: [], blockingExit1: [], neverMatched: [], modeIgnored: [],
   modNotOne: [], modMissing: [], modExtension: [], modPresent: [],
 });
 
@@ -946,6 +956,14 @@ function inspectHooks(r) {
               const body = r.read(rel);
               const exits2 = (l) => !/^\s*#/.test(l) && /(^|[\s;&|])exit\s+2\b/.test(l);
               if (typeof body === "string" && body.split(/\r?\n/).some(exits2)) res.postExit2.push(`${where} — ${rel} exits 2`);
+            }
+            // A refusal written as `exit 1` lets the action through on an event that can block,
+            // unless the hook opts into blocking on failure. Name the first such line.
+            if (BLOCKING_EVENTS.includes(event) && h.onFailure !== "block") {
+              const body = r.read(rel);
+              const lines = typeof body === "string" ? body.split(/\r?\n/) : [];
+              const at = lines.findIndex((l) => !/^\s*#/.test(l) && /(^|[\s;&|])exit\s+1\b/.test(l));
+              if (at !== -1) res.blockingExit1.push(`${where} — ${rel}:${at + 1} exits 1`);
             }
           });
         }

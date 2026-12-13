@@ -493,6 +493,32 @@ test("a PostToolUse hook that exits 2", () => {
   );
 });
 
+test("a hook on a blocking event that refuses with exit 1 (#731)", () => {
+  const cmd = 'bash "${CLAUDE_PROJECT_DIR}/.claude/hooks/gate.sh"';
+  const script = (code) => `#!/usr/bin/env bash\nnpm test >/dev/null || {\n  echo "tests fail" >&2\n  exit ${code}\n}\n`;
+  const f = assertFinding(
+    check({ ".claude/settings.json": settings("Stop", cmd), ".claude/hooks/gate.sh": script(1) }),
+    "blocking-hook-exit-1",
+  );
+  assert.equal(f.evidence.length, 1);
+  assert.match(f.evidence[0], /Stop: .*\.claude\/hooks\/gate\.sh:4 exits 1$/);
+  assert.match(f.detail, /`hook\.exit\.one-does-not-block`/);
+  // Every event that can block is covered.
+  for (const event of ["PreToolUse", "SubagentStop", "TaskCompleted", "UserPromptSubmit"]) {
+    assertFinding(check({ ".claude/settings.json": settings(event, cmd), ".claude/hooks/gate.sh": script(1) }), "blocking-hook-exit-1");
+  }
+  // exit 2 blocks as intended; PostToolUse cannot block either way; a comment is not an exit.
+  assert.deepEqual(check({ ".claude/settings.json": settings("Stop", cmd), ".claude/hooks/gate.sh": script(2) }), []);
+  assert.deepEqual(check({ ".claude/settings.json": settings("PostToolUse", cmd), ".claude/hooks/gate.sh": script(1) }), []);
+  assert.deepEqual(
+    check({ ".claude/settings.json": settings("Stop", cmd), ".claude/hooks/gate.sh": "# do not exit 1 here\nexit 0\n" }),
+    [],
+  );
+  // A hook with onFailure: "block" blocks on exit 1, so it is not reported.
+  const blocking = JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: "command", command: cmd, onFailure: "block" }] }] } });
+  assert.deepEqual(check({ ".claude/settings.json": blocking, ".claude/hooks/gate.sh": script(1) }), []);
+});
+
 // --- permission rules and settings a project file cannot set -------------------------------------
 
 const perms = (permissions) => JSON.stringify({ permissions });

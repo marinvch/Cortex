@@ -695,6 +695,22 @@ export const RULES = Object.freeze([
     evidence:
       "If Claude keeps ignoring a line that *is* in `CLAUDE.md`, adding IMPORTANT probably won't fix it. Either the file has grown long enough that the line gets lost, or the line is a rule that can't have exceptions, in which case it belongs in a hook.",
   },
+  // Claude Code's own audit of instruction files. Cortex points at it rather than re-implementing
+  // it: /trim-agent-docs and the /setup-repo report name it, and keep only the mechanical checks
+  // (line budget, prune test, dead references) that run without a session.
+  {
+    id: "claude-md.prompt-audit",
+    value: "/doctor prompt-audit",
+    source: MEMORY,
+    evidence:
+      "To have Claude check your instruction files for outdated or conflicting content, run `/doctor prompt-audit` in a session.",
+  },
+  {
+    id: "claude-md.prompt-audit.min-version",
+    value: "2.1.283",
+    source: MEMORY,
+    evidence: "`/doctor prompt-audit` requires Claude Code v2.1.283 or later.",
+  },
 
   // --- AGENTS.md: when Claude Code reads it without a CLAUDE.md, and what the shim costs -----------
   //

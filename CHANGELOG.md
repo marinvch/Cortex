@@ -7,6 +7,18 @@ this project now versions independently of any package manager (see `VERSION`).
 
 ### Added
 
+- **A hook that refuses with `exit 1` on an event that can block is reported** (#731). The new
+  `claude-setup/blocking-hook-exit-1` finding covers `PreToolUse`, `Stop`, `SubagentStop`,
+  `TaskCompleted` and `UserPromptSubmit` command hooks whose script has an uncommented `exit 1`,
+  names the script and line, and cites `hook.exit.one-does-not-block`: exit 1 is a non-blocking
+  error, so the action goes ahead. A hook with `onFailure: "block"` is skipped, since it does block.
+- **`/trim-agent-docs` and the `/setup-repo` report point at Claude Code's `/doctor prompt-audit`**
+  (#733). Two rules quote the memory page: `claude-md.prompt-audit` and
+  `claude-md.prompt-audit.min-version` (v2.1.283). The findings report prints the pointer in its
+  glance list whenever the repo has a `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md` or `.claude/`
+  file; it is information, never a finding, so no offer or ranking moves. `/setup-repo`'s own
+  `SKILL.md` is unchanged, because its body is evaled.
+
 - **The vault navigator looks like Cortex View and draws the links notes imply.** `tools/cortex.sh`
   writes its page with Cortex View's palette, fonts and components (stat tiles, a vitals column, a
   legend, the theme toggle), pinned to `THEMES` by `index/test/navigator-tokens.test.mjs`. Dated

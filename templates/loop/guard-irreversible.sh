@@ -105,18 +105,26 @@ while [ "$i" -lt "$n" ]; do
           clean) clean=1 ;;
         esac
       done
+      # Long options by prefix, because git and GNU rm both take any unambiguous one: `--forc` is
+      # `--force`, `--har` is `--hard`, `--rec` is `--recursive`.
       for a in ${ARGS[@]+"${ARGS[@]}"}; do
         if [ "$push" = 1 ]; then
           case "$a" in
-            --force | --force-with-lease | --force-with-lease=* | --force-if-includes | --mirror)
-              refuse "\`git push $a\` rewrites the remote's history." ;;
+            --for* | --mirr*) refuse "\`git push $a\` rewrites the remote's history." ;;
             +?*) refuse "\`git push ... $a\` force-pushes that ref (a leading + overrides the remote)." ;;
           esac
           has_short "$a" f && refuse "\`git push $a\` force-pushes and rewrites the remote's history."
         fi
-        [ "$reset" = 1 ] && [ "$a" = "--hard" ] && refuse "\`git reset --hard\` throws away uncommitted work."
-        if [ "$clean" = 1 ] && { [ "$a" = "--force" ] || has_short "$a" f; }; then
-          refuse "\`git clean $a\` deletes untracked files, which git cannot bring back."
+        if [ "$reset" = 1 ]; then
+          case "$a" in
+            --ha*) refuse "\`git reset $a\` throws away uncommitted work." ;;
+          esac
+        fi
+        if [ "$clean" = 1 ]; then
+          case "$a" in
+            --f*) refuse "\`git clean $a\` deletes untracked files, which git cannot bring back." ;;
+          esac
+          has_short "$a" f && refuse "\`git clean $a\` deletes untracked files, which git cannot bring back."
         fi
       done
       ;;
@@ -125,8 +133,8 @@ while [ "$i" -lt "$n" ]; do
       r=0 f=0
       for a in ${ARGS[@]+"${ARGS[@]}"}; do
         case "$a" in
-          --recursive) r=1 ;;
-          --force) f=1 ;;
+          --r*) r=1 ;;
+          --f*) f=1 ;;
           --*) ;;
           -*)
             has_short "$a" r && r=1

@@ -9,7 +9,7 @@ holds the rules for that module alone — read it before editing the module.
 - **Nothing here may modify a target repository**, except by writing under `.cortex/`. `findings`
   returns data; `/write-context-docs` is the separate skill that applies changes. This separation is
   what makes "the user decides" structural rather than a promise a model has to keep — if you add
-  a write to a source file here, you have broken the product's central claim. **Five named
+  a write to a source file here, you have broken the product's central claim. **Six named
   exceptions.** The first is `cortex-stamps.mjs`, in two commands. `stamp` writes one file
   `/setup-repo` was told to stamp, renders and records it in the same act (`stampFile`), and refuses
   to write over a file the record does not hold or one edited since, unless `--force` carries the

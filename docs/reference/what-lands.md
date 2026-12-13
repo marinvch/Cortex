@@ -46,7 +46,9 @@ A detected stack adds its own reset: `prisma migrate reset` where there is a Pri
 dependency, `terraform destroy` beside a `.tf` file, `rails db:drop` and `db:reset` in a Rails app,
 `manage.py flush` in a Django one. Claude Code evaluates deny rules before ask and allow rules, so no
 allow rule lets one of these through. A settings file that does not parse is refused, and nothing
-is written. `Read(./.env.*)` also covers `.env.example`. If Claude should read the template, add
+is written. A `Read` rule binds Claude's file tools and, in a Bash command Claude Code can analyze,
+file commands such as `cat` and `head`. It is not a wall around the file. `Read(./.env.*)` also covers
+`.env.example`. If Claude should read the template, add
 `Read(!.env.example)` after it in the same list.
 
 A deny rule matches the command as written, so `git -C . push --force` or `sh -c 'rm -rf build'`

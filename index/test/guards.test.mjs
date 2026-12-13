@@ -103,7 +103,7 @@ test("a repo with .env and package.json: the row is missing, the stamp lands, th
   assert.equal(row(loopPlan(root, null)).bucket, "present");
   assert.equal(envFinding(root), undefined, "the finding clears once the deny rules exist");
   // Everything the row wrote passes the checker it is graded by.
-  assert.deepEqual(claudeSetupFindings({ files: [] }, root).map((f) => f.kind), []);
+  assert.deepEqual(claudeSetupFindings(buildIndex(root), root).map((f) => f.kind), []);
 
   // A second run adds nothing and changes nothing.
   const once = fingerprint(root);

@@ -1154,7 +1154,7 @@ export const LOOP_ARTIFACTS = [
     },
     command: () => `node "\${CLAUDE_PLUGIN_ROOT}/index/cortex-guards.mjs" . --write`,
     effect:
-      "Claude Code refuses these commands, and reads of .env files, in every later session in this repo. The hook is a " +
+      "Claude Code refuses these commands, and its file tools refuse to read .env files, in every later session in this repo. The hook is a " +
       "separate yes/no: it refuses the same actions however they are spelled, and a command that only mentions one, and " +
       "while it is in .claude/settings.json a /ship or /steward watch does not start in this repo. Removing the entries " +
       "from .claude/settings.json undoes it.",

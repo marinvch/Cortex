@@ -336,6 +336,21 @@ export const RULES = Object.freeze([
     source: HOOKS,
     evidence: "| `PostToolUse`         | No         | Shows stderr to Claude; the tool already ran |",
   },
+  // `onFailure: "block"` makes a failing hook block — but not on these events, where exit 2 is
+  // the only refusal. claude-setup's blocking-hook-exit-1 row reads the list.
+  {
+    id: "hook.on-failure.no-effect",
+    value: ["Stop", "SubagentStop", "TaskCompleted", "TeammateIdle"],
+    source: HOOKS,
+    evidence:
+      "**`Stop`, `SubagentStop`, `TaskCompleted`, and `TeammateIdle` hooks**: exit code 2 on these events sends Claude back to keep working, and Claude can't repair a hook that won't run",
+  },
+  {
+    id: "hook.async.cannot-block",
+    value: ["async", "asyncRewake"],
+    source: HOOKS,
+    evidence: "hook that isn't [async](#run-hooks-in-the-background), because an async hook can't block.",
+  },
   {
     id: "hook.script.executable",
     value: true,

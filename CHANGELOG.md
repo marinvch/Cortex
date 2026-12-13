@@ -9,9 +9,15 @@ this project now versions independently of any package manager (see `VERSION`).
 
 - **A hook that refuses with `exit 1` on an event that can block is reported** (#731). The new
   `claude-setup/blocking-hook-exit-1` finding covers `PreToolUse`, `Stop`, `SubagentStop`,
-  `TaskCompleted` and `UserPromptSubmit` command hooks whose script has an uncommented `exit 1`,
-  names the script and line, and cites `hook.exit.one-does-not-block`: exit 1 is a non-blocking
-  error, so the action goes ahead. A hook with `onFailure: "block"` is skipped, since it does block.
+  `TaskCompleted` and `UserPromptSubmit` command hooks whose script refuses with `exit 1`, names
+  the script and line, and cites `hook.exit.one-does-not-block`: exit 1 is a non-blocking error, so
+  the action goes ahead. The fix it names depends on the event. On `PreToolUse` and
+  `UserPromptSubmit`, `onFailure: "block"` also works, so a hook that sets it is skipped. On `Stop`,
+  `SubagentStop` and `TaskCompleted` that field has no effect (new rule
+  `hook.on-failure.no-effect`), so only exit 2 is offered and such a hook is still reported.
+  Background (`async`) hooks cannot block and are skipped (new rule `hook.async.cannot-block`). An
+  `exit 1` in a string, comment, heredoc, `usage()` function or `command -v … || exit 1` check is
+  not a refusal, and a script that also refuses with a real `exit 2` is not reported.
 - **`/trim-agent-docs` and the `/setup-repo` report point at Claude Code's `/doctor prompt-audit`**
   (#733). Two rules quote the memory page: `claude-md.prompt-audit` and
   `claude-md.prompt-audit.min-version` (v2.1.283). The findings report prints the pointer in its

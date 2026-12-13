@@ -29,8 +29,62 @@ export const MIN_MAX_TOKENS = 4096;
 
 export const EDIT_TOOLS = ["Edit", "Write", "MultiEdit", "NotebookEdit"];
 const SCRIPT_EXT = /\.(?:sh|bash|mjs|cjs|js|ts|py|ps1|rb)$/;
-/** Events where a hook's refusal is meant to stop something, so `exit 1` in place of `exit 2` is a bug (#731). */
+/**
+ * The events checked for a refusal written as `exit 1` (#731). A chosen subset — the ones where a
+ * hook is most often a gate — not every event that can block (PermissionRequest, TeammateIdle and
+ * others can too).
+ */
 const BLOCKING_EVENTS = ["PreToolUse", "Stop", "SubagentStop", "TaskCompleted", "UserPromptSubmit"];
+
+/** Blank out quoted strings and a trailing comment, so only shell words are left to match. */
+function shellCode(line) {
+  return line
+    .replace(/'[^']*'/g, "''")
+    .replace(/"(?:[^"\\]|\\.)*"/g, '""')
+    .replace(/(^|\s)#.*$/, "$1");
+}
+
+/**
+ * The 1-based line of a shell script's first `exit 1` that reads as a refusal, or null. Not a
+ * refusal: a heredoc body, a quoted string or comment, a missing-dependency check
+ * (`command -v jq || exit 1`), a usage() function — and any `exit 1` at all in a script that also
+ * refuses with a real `exit 2`, whose author already knows which code blocks.
+ */
+function refusesWithExit1(body) {
+  if (typeof body !== "string") return null;
+  const code = [];
+  let heredoc = null;
+  let inUsage = false; // inside a usage() function body
+  let opened = false; // its `{` has been seen
+  let depth = 0;
+  for (const raw of body.split(/\r?\n/)) {
+    if (heredoc) {
+      if (raw.replace(/^\t+/, "") === heredoc) heredoc = null;
+      code.push("");
+      continue;
+    }
+    const hd = raw.match(/<<-?\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\1/);
+    if (hd) heredoc = hd[2];
+    let l = shellCode(raw);
+    if (!inUsage && /^\s*(function\s+usage\b|usage\s*\(\s*\))/.test(l)) {
+      inUsage = true;
+      opened = false;
+      depth = 0;
+    }
+    if (inUsage) {
+      const opens = (l.match(/\{/g) ?? []).length;
+      depth += opens - (l.match(/\}/g) ?? []).length;
+      if (opens) opened = true;
+      if (opened && depth <= 0) inUsage = false;
+      l = "";
+    }
+    if (/\b(command\s+-v|which|hash|type)\s/.test(l)) l = "";
+    code.push(l);
+  }
+  if (code.some((l) => /(^|[\s;&|{(])exit\s+2\b/.test(l))) return null;
+  const at = code.findIndex((l) => /(^|[\s;&|{(])exit\s+1\b/.test(l));
+  return at === -1 ? null : at + 1;
+}
 
 // ---------------------------------------------------------------------------------------------
 // Reading
@@ -700,7 +754,7 @@ const CHECKS = [
     rule: "hook.exit.one-does-not-block",
     severity: "medium",
     title: (n) => `${n} hook${n === 1 ? "" : "s"} on a blocking event that refuse${n === 1 ? "s" : ""} with exit 1`,
-    what: "On PreToolUse, Stop, SubagentStop, TaskCompleted and UserPromptSubmit, exit 1 is a non-blocking error: the action goes ahead and the refusal only shows as a hook-failed notice. To enforce a policy, exit 2 — or set `onFailure: \"block\"` on the hook, which this check already skips.",
+    what: "On PreToolUse, Stop, SubagentStop, TaskCompleted and UserPromptSubmit, exit 1 is a non-blocking error: the action goes ahead and the refusal only shows as a hook-failed notice. To refuse, exit 2. On PreToolUse and UserPromptSubmit, `onFailure: \"block\"` also makes exit 1 block; on Stop, SubagentStop and TaskCompleted that field has no effect (`hook.on-failure.no-effect`), so exit 2 is the only fix. Each line below names the fix for its event.",
     run: (r, _m, hooks) => hooks.blockingExit1,
   },
   {
@@ -957,13 +1011,19 @@ function inspectHooks(r) {
               const exits2 = (l) => !/^\s*#/.test(l) && /(^|[\s;&|])exit\s+2\b/.test(l);
               if (typeof body === "string" && body.split(/\r?\n/).some(exits2)) res.postExit2.push(`${where} — ${rel} exits 2`);
             }
-            // A refusal written as `exit 1` lets the action through on an event that can block,
-            // unless the hook opts into blocking on failure. Name the first such line.
-            if (BLOCKING_EVENTS.includes(event) && h.onFailure !== "block") {
-              const body = r.read(rel);
-              const lines = typeof body === "string" ? body.split(/\r?\n/) : [];
-              const at = lines.findIndex((l) => !/^\s*#/.test(l) && /(^|[\s;&|])exit\s+1\b/.test(l));
-              if (at !== -1) res.blockingExit1.push(`${where} — ${rel}:${at + 1} exits 1`);
+            // A refusal written as `exit 1` lets the action through on an event that can block.
+            // A background hook cannot block at all, so it is not judged. `onFailure: "block"`
+            // makes exit 1 block — except on the events where the field has no effect.
+            const background = limit("hook.async.cannot-block").some((k) => h[k] === true);
+            const onFailureBlocks = h.onFailure === "block" && !limit("hook.on-failure.no-effect").includes(event);
+            if (BLOCKING_EVENTS.includes(event) && !background && !onFailureBlocks) {
+              const line = refusesWithExit1(r.read(rel));
+              if (line) {
+                const fix = limit("hook.on-failure.no-effect").includes(event)
+                  ? `use exit 2 (onFailure has no effect on ${event})`
+                  : `use exit 2, or set onFailure: "block"`;
+                res.blockingExit1.push(`${where} — ${rel}:${line} exits 1; ${fix}`);
+              }
             }
           });
         }

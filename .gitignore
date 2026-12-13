@@ -87,5 +87,9 @@ tools/test/private-names.local
 *.tmp.mjs
 *.tmp.md
 
+# 2026-09-05: таблото и роадмапът за домашния сървър съдържат вътрешни адреси,
+# портове и инвентар на машината. AGENTS.md изисква комитваните файлове да са
+# без лични данни, за да остане vault-ът споделяем.
+docs/homelab-ideas/
 # Python bytecode from running evals/skillopt/ locally.
 __pycache__/

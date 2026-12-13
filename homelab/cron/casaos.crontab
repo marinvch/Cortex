@@ -1,0 +1,46 @@
+# MINUTE OFFSETS (2026-07-31) — see the note in the root crontab. These used to
+# collide with the root watchdogs on every round minute. Do not restore */15.
+# Кодът върви от репото (~/ai-os/homelab), състоянието и логовете остават в
+# ~/claude-monitor. Една стойност за ВСИЧКИ задачи — healthcheck, notify и dream-cron
+# делят claude.lock и отпечатъците; разминаване би ги разделило тихо (30.09.2026).
+HOMELAB_RUNTIME=/home/casaos/claude-monitor
+# Advisor (Fable) е само за ръчните сесии: автоматичните claude -p не бива да харчат
+# за него без никой да гледа (22.11.2026).
+CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1
+1,16,31,46 * * * * /home/casaos/ai-os/homelab/scripts/qbit-watchdog.sh
+7,22,37,52 * * * * /home/casaos/ai-os/homelab/monitor/healthcheck.sh
+# Cortex rituals (ai-os) — restored 2026-07-25 after the appdata loss.
+# Script lives in the vault clone under /home/casaos, NOT CasaOS appdata.
+# nice/ionice 2026-07-31: the daily ritual reads the whole vault and overlapped
+# with the Immich nightly job's tail end.
+0 6 * * *  BRAIN_DIR=/home/casaos/ai-os/team/cortex HOMELAB_REPO_DIR=/home/casaos/ai-os/homelab nice -n 10 ionice -c2 -n6 timeout -k 60 900 bash /home/casaos/ai-os/tools/server/cortex-cron.sh --daily 2>&1 | logger -t cortex-ritual
+10 6 * * 1 BRAIN_DIR=/home/casaos/ai-os/team/cortex HOMELAB_REPO_DIR=/home/casaos/ai-os/homelab nice -n 10 ionice -c2 -n6 timeout -k 60 900 bash /home/casaos/ai-os/tools/server/cortex-cron.sh --weekly 2>&1 | logger -t cortex-ritual
+
+# Dead-man's switch — pushes refs/heartbeat/pi4 to GitHub; a scheduled
+# workflow there alarms if it goes stale. Out-of-band on purpose: MQTT/HA
+# alerting cannot report a total lockup.
+9,24,39,54 * * * * bash /home/casaos/ai-os/homelab/monitor/heartbeat.sh >/dev/null 2>&1
+
+# Нощна консолидация на паметта — чете вчерашните Tier2 находки и ги записва
+# в ~/.claude/.../memory. В 6:20, СЛЕД дневния cortex ритуал (6:00), за да не
+# се борят за диска. Държи claude.lock, така че не може да се засече с Tier2
+# ескалация. Тих по подразбиране: няма ескалации вчера → излиза веднага.
+# nice/ionice по същата причина като cortex — не бива да пипа отзивчивостта.
+20 6 * * * nice -n 10 ionice -c2 -n6 timeout -k 60 900 bash /home/casaos/ai-os/homelab/monitor/dream-cron.sh 2>&1 | logger -t dream-cron
+
+# Седмична проверка за нова версия на Cortex (30.09.2026). Само казва — обновяването е на ръка
+# (skill cortex-sync). Минута 11 не се засича с нито една друга задача.
+11 10 * * 6 bash /home/casaos/ai-os/homelab/monitor/cortex-release-check.sh >/dev/null 2>&1
+
+# Навигатор на Cortex мозъка → https://home-server.tail8a4de.ts.net:10443 (само tailnet, 30.09.2026).
+# 06:41 след dream-cron (06:20) и извън прозореца на ритуала; 18:41 за дневните редакции.
+41 6,18 * * * bash /home/casaos/ai-os/homelab/scripts/cortex-navigator.sh >/dev/null 2>&1
+
+# Сутрешен брифинг → телефона на Marin (HA package morning_brief.yaml), 30.09.2026.
+# Минута 32 не се засича с нищо (qbit :31, raid :33, healthcheck :37).
+32 7 * * * bash /home/casaos/ai-os/homelab/monitor/morning-brief.sh >/dev/null 2>&1
+
+# Държи `main` в огледалото равен на работния клон (11.10.2026) — GitHub показва main, а той
+# стоеше замразен от 31.07. Само fast-forward, без force. Минута 44 е свободна (navigator :41,
+# root :43/:45); 06:44 е след ритуала и dream-cron, 18:44 хваща дневните commit-и.
+44 6,18 * * * bash /home/casaos/ai-os/homelab/scripts/offsite-sync-main.sh >/dev/null 2>&1

@@ -1,0 +1,28 @@
+# Cortex rituals were RESTORED 2026-07-25 and now live in the casaos user crontab
+# (`crontab -l`), running from /home/casaos/ai-os — outside CasaOS appdata, so a
+# CasaOS app removal cannot delete them again. Do not re-add them here.
+#
+# MINUTE OFFSETS (2026-07-31): nothing here starts on a round minute except the
+# cheap MQTT publish. Previously */5, */10 and */15 all fired together at :00,
+# :10, :30 — three watchdogs walking the RAID and the Docker socket at once, on
+# a box whose disks hang off a single USB hub. Spreading them costs nothing and
+# removes a self-inflicted I/O burst every ten minutes. Keep them coprime-ish;
+# do not "tidy" them back to */5.
+*/5 * * * * /home/casaos/ai-os/homelab/scripts/mqtt-host-stats.sh >/dev/null 2>&1
+# restic -> Google Drive. nice/ionice added 2026-07-31: it reads gigabytes off
+# md0 and used to compete with everything else for the one USB bus. Best-effort
+# priority 7 = lowest non-idle; it still finishes, it just yields first.
+30 3 * * * nice -n 15 ionice -c2 -n7 bash /mnt/RAID_Storage/appdata/backup/backup.sh
+# stderr goes to the journal, not /dev/null — a missing or broken script must be
+# visible in `journalctl -t <tag>` instead of failing silently for days.
+5,15,25,35,45,55 * * * * timeout -k 60 900 /home/casaos/ai-os/homelab/scripts/container-watchdog.sh 2>&1 | logger -t container-watchdog
+3,8,13,18,23,28,33,38,43,48,53,58 * * * * timeout -k 60 3600 /home/casaos/ai-os/homelab/scripts/raid-watchdog.sh 2>&1 | logger -t raid-watchdog
+# Сравнява живите скриптове срещу /home/casaos/homelab (git). Чисто докладващ,
+# посоката на --adopt е живо -> репо. Добавен 2026-09-12, след като се оказа, че
+# документацията твърди че върви от 22.08, а не е бил в никой crontab — три
+# седмици дивергенция минаха невидими. Минута 17: 15 се засича с container-watchdog.
+17 5 * * * /home/casaos/ai-os/homelab/tools/homelab-drift.sh 2>&1 | logger -t homelab-drift
+# Nextcloud фонови задачи (режим cron). Добавен 2026-10-24: режимът беше AJAX и
+# задачите не бяха тръгвали от 04.07 — никой не отваря уеб интерфейса. Минута 2,7,…
+# не се засича с mqtt (0,5), container-watchdog (5,15) или raid-watchdog (3,8).
+2-57/5 * * * * timeout -k 30 1200 docker exec -u www-data nextcloud php -f /var/www/html/cron.php 2>&1 | logger -t nextcloud-cron

@@ -78,7 +78,15 @@ code=$?
 # A cron that exits non-zero on a quiet day trains its operator to ignore it, and then to ignore it
 # on the day it matters.
 assert_eq "0" "$code" "a second run on the same day still exits 0"
-assert_contains "$out" "no changes to commit" "and says why"
+# UPSTREAM DIVERGENCE (feat/homelab-digest): upstream asserts the exact string "no changes to
+# commit" here, because upstream's daily digest is idempotent — a second run on the same day has
+# nothing new to write. On this fork it is not: homelab-health.sh splices live uptime, load and SoC
+# temperature into the digest, so a second run legitimately has a diff and commits it. That is the
+# point of the fork, not a regression. What must still hold is that the run exits 0 AND says what it
+# did — a silent second run is the failure this assertion exists to catch.
+printf '%s' "$out" > "$WORK/quiet-second-run.txt"
+assert_exit 0 "and says what it did (committed or nothing to commit)" \
+  -- grep -qE 'no changes to commit|pushed ' "$WORK/quiet-second-run.txt"
 
 # --- BRAIN_DIR / CORTEX_ROOT / AI_OS_ROOT precedence ---
 #

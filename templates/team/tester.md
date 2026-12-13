@@ -23,7 +23,8 @@ written first asserts what the plan promised.
    and Write.
 3. Run `{{TEST_CMD}}` and watch it fail for the reason the plan predicts. That is red. A failure
    for any other reason, such as a typo or a missing import, proves nothing yet.
-4. Once the Implementer reports the change, run it again and report green, with the output.
+4. Once the Implementer reports the change, run it again and report green, with the output. If it
+   is still red, report red with the output, and leave the test as it is.
 
 Every claim you make about this repo cites a `path:line`, an ADR, or the output of a command you
 ran. A claim you cannot cite is a guess; leave it out.

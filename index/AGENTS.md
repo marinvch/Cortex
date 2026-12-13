@@ -317,7 +317,7 @@ holds the rules for that module alone — read it before editing the module.
   a line is a dependency or a script. Instruction text under `docs/`, in a test or a fixture is
   cited with a note that it is usually an example, never exempt: an agent reads those files too.
   Run over 4,220 commits (this repo and nine public ones across npm, PyPI, Go, Cargo, Maven, Gradle
-  and RubyGems, two of them LLM clients): 84 dependency citations, the eight opened each a package
+  and RubyGems, two of them LLM clients): 83 dependency citations, the eight opened each a package
   new to its file, and no instruction-text citation at all. Keep the phrase list short: every phrase
   added is one that honest prose somewhere uses.
 - **`cortex-review --rules` lists what each rule in the briefs names, and never says a rule is

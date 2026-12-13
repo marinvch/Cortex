@@ -44,17 +44,50 @@ export const GUARD_TEMPLATE = `loop/${GUARD_SCRIPT}`;
 // `templates/loop/settings.guards.json` holds, and `guards.test.mjs` fails when the two part. Written
 // here rather than read from the template at load, so loop.mjs imports cleanly from a copy of index/
 // that carries no templates/ beside it.
+//
+// The three `!` rules carve the committed templates back out of `Read(./.env.*)`: a `!` deny pattern
+// "carves the paths it matches out of the `path` or `./path` rules listed before it", so they must
+// come after it. Claude has to read `.env.example` before it can edit it, and it holds no secret.
+//
+// `rm -rf` is denied only for targets nobody deletes on purpose. `Bash(rm -rf *)` would refuse
+// `rm -rf node_modules` and `rm -rf dist` every day; judging any other target is the hook's job.
 /** The deny entries every repo gets, in the template's order. */
 export const BASE_DENY = Object.freeze([
   "Read(./.env)",
   "Read(./.env.*)",
+  "Read(!./.env.example)",
+  "Read(!./.env.sample)",
+  "Read(!./.env.template)",
   "Bash(git push --force *)",
   "Bash(git push -f *)",
   "Bash(git push --force-with-lease *)",
   "Bash(git reset --hard *)",
   "Bash(git clean -f*)",
-  "Bash(rm -rf *)",
+  "Bash(rm -rf /)",
+  "Bash(rm -rf /*)",
+  "Bash(rm -rf ~)",
+  "Bash(rm -rf ~/*)",
+  "Bash(rm -rf .)",
+  "Bash(rm -rf ..)",
+  "Bash(rm -rf .git)",
 ]);
+
+// A dotenv file that holds secrets, and the committed templates of one that do not. Shared with the
+// claude-setup finding's idea of the same thing.
+const ENV_FILE = /(^|\/)\.env(\.[^/]+)?$/;
+const ENV_EXAMPLE = /\.(example|sample|template|dist|defaults)$/i;
+
+/**
+ * A `Read` deny rule for each committed `.env` file below the root. `Read(./.env)` anchors at the
+ * root, so a tracked `apps/web/.env` needs a rule of its own. Only what the index lists: a gitignored
+ * nested file is invisible to it, which the finding says.
+ */
+export function nestedEnvRules(index = null) {
+  return indexPaths(index)
+    .filter((p) => p.includes("/") && ENV_FILE.test(p) && !ENV_EXAMPLE.test(p))
+    .sort()
+    .map((p) => `Read(./${p})`);
+}
 
 /** The PreToolUse group that runs the hook, as the template writes it. */
 export const GUARD_HOOK = Object.freeze({
@@ -151,7 +184,7 @@ export function detectedStacks(root, index = null) {
 
 /** Every deny entry this repo should carry: the base list, then each detected stack's. */
 export function wantedDeny(root, index = null) {
-  return [...new Set([...BASE_DENY, ...detectedStacks(root, index).flatMap((s) => s.deny)])];
+  return [...new Set([...BASE_DENY, ...nestedEnvRules(index), ...detectedStacks(root, index).flatMap((s) => s.deny)])];
 }
 
 // --- what is on disk --------------------------------------------------------------------------------

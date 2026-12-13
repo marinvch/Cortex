@@ -548,7 +548,7 @@ test("a .env file no Read deny rule covers", () => {
   const f = assertFinding(check({ ".env": "A=1\n", "packages/api/.env.production": "B=2\n" }), "env-file-readable");
   assert.deepEqual(f.evidence, [
     ".env — no Read deny rule in .claude/settings.json covers it",
-    "packages/api/.env.production — no Read deny rule in .claude/settings.json covers it",
+    "packages/api/.env.production — no Read deny rule in .claude/settings.json covers it; Read(./.env) is anchored at the root, so it needs Read(./packages/api/.env.production)",
   ]);
   // A committed template holds no secret, and a file that merely starts with .env is not one.
   assert.deepEqual(check({ ".env.example": "A=\n", "app/.env.sample": "A=\n", ".envrc": "use nix\n", "docs/env.md": "# env\n" }), []);

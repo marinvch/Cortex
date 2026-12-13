@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Refuses Bash commands that cannot be undone: a force push, `git reset --hard`, `git clean -f`, a
-# recursive forced `rm`, and the database and infrastructure resets of common stacks (`prisma migrate
-# reset`, `terraform destroy`, `rails db:drop`, `manage.py flush`). It runs before every Bash call,
+# recursive forced `rm` of /, ~, ., .., .git, a variable or a path outside the repo (a named build
+# directory such as node_modules passes), and the database and infrastructure resets of common
+# stacks (`prisma migrate reset`, `terraform destroy`, `rails db:drop`, `manage.py flush`). `git rm`
+# is git's subcommand and is not judged as `rm`. It runs before every Bash call,
 # from the PreToolUse hook /setup-repo merged into .claude/settings.json when the developer said yes
 # to it. While that hook is there, a /ship or /steward watch does not start in this repo: Claude Code
 # starts none where a project hook could approve shell commands. Removing the hook entry undoes that.
@@ -87,13 +89,54 @@ args_from() {
   done
 }
 
+# The project directory in the words' own form — lowercase, forward slashes, `c:/x` as `/c/x` — so an
+# absolute rm target can be placed inside or outside the repo. One fork, here, not one per target.
+drive() { # c:/x -> /c/x
+  case "$1" in
+    [a-z]:/*) printf '/%s%s' "${1%%:*}" "${1#?:}" ;;
+    *) printf '%s' "$1" ;;
+  esac
+}
+project=$(printf '%s' "${CLAUDE_PROJECT_DIR:-}" | tr '\\' '/' | tr '[:upper:]' '[:lower:]')
+project=$(drive "${project%/}")
+
+# Why a recursive forced delete of this target cannot be allowed, or nothing. A named directory in
+# the repo — node_modules, dist, build — is the everyday case and passes. What is refused is a target
+# nobody deletes on purpose, one this script cannot place, and anything outside the repo.
+rm_target_risk() {
+  local t=$1
+  case "$t" in
+    *'$'*) echo "a variable could expand to anything, including / or the home directory." ; return ;;
+    / | /'*' | '*' | ./'*' | . | ./ | .. | ../ | '~' | '~/' | '~/'*) echo "that is the whole filesystem, the home directory or the repo." ; return ;;
+    .git | .git/ | ./.git | ./.git/ | */.git | */.git/) echo "that is the repository's history." ; return ;;
+    '~'*) echo "that is outside the repo, in the home directory." ; return ;;
+    .. | ../* | */.. | */../*) echo "that steps out of the repo." ; return ;;
+  esac
+  local abs
+  abs=$(drive "$t")
+  case "$abs" in
+    /*)
+      if [ -z "$project" ]; then echo "an absolute path, and CLAUDE_PROJECT_DIR is not set to place it." ; return; fi
+      case "$abs" in
+        "$project" | "$project"/) echo "that is the repo itself." ;;
+        "$project"/*) ;;
+        *) echo "that is outside the repo." ;;
+      esac
+      ;;
+  esac
+}
+
 i=0
+seg_git=0
 while [ "$i" -lt "$n" ]; do
+  # A separator ends the command, and with it whether `git` came first in it.
+  [ "${w[$i]}" = ";" ] && seg_git=0
   # The program a word names: its last path part, without .exe.
   p=${w[$i]##*/}
   p=${p%.exe}
   case "$p" in
     git)
+      seg_git=1
       args_from $((i + 1))
       # The verb anywhere in the invocation, not at a computed position: `git -C "$(git rev-parse
       # --show-toplevel)" push --force` hides its subcommand from any parse of git's own options.
@@ -109,8 +152,9 @@ while [ "$i" -lt "$n" ]; do
       # `--force`, `--har` is `--hard`, `--rec` is `--recursive`.
       for a in ${ARGS[@]+"${ARGS[@]}"}; do
         if [ "$push" = 1 ]; then
+          # `--forc` and longer: `--for` alone is ambiguous to git, and `--format` is not a force.
           case "$a" in
-            --for* | --mirr*) refuse "\`git push $a\` rewrites the remote's history." ;;
+            --forc* | --mirr*) refuse "\`git push $a\` rewrites the remote's history." ;;
             +?*) refuse "\`git push ... $a\` force-pushes that ref (a leading + overrides the remote)." ;;
           esac
           has_short "$a" f && refuse "\`git push $a\` force-pushes and rewrites the remote's history."
@@ -129,20 +173,33 @@ while [ "$i" -lt "$n" ]; do
       done
       ;;
     rm)
+      # `git rm` is git's subcommand: it removes files from the index, and git keeps the history.
+      [ "$seg_git" = 1 ] && { i=$((i + 1)); continue; }
       args_from $((i + 1))
-      r=0 f=0
+      r=0 f=0 opts=1
+      targets=()
       for a in ${ARGS[@]+"${ARGS[@]}"}; do
-        case "$a" in
-          --r*) r=1 ;;
-          --f*) f=1 ;;
-          --*) ;;
-          -*)
-            has_short "$a" r && r=1
-            has_short "$a" f && f=1
-            ;;
-        esac
+        if [ "$opts" = 1 ]; then
+          case "$a" in
+            --) opts=0; continue ;;
+            --r*) r=1; continue ;;
+            --f*) f=1; continue ;;
+            --*) continue ;;
+            -?*)
+              has_short "$a" r && r=1
+              has_short "$a" f && f=1
+              continue
+              ;;
+          esac
+        fi
+        targets+=("$a")
       done
-      [ "$r" = 1 ] && [ "$f" = 1 ] && refuse "\`rm\` with recursive and force flags deletes a tree without asking."
+      if [ "$r" = 1 ] && [ "$f" = 1 ]; then
+        for t in ${targets[@]+"${targets[@]}"}; do
+          why=$(rm_target_risk "$t")
+          [ -n "$why" ] && refuse "\`rm\` with recursive and force flags on $t: $why"
+        done
+      fi
       ;;
     prisma)
       args_from $((i + 1))

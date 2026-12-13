@@ -38,7 +38,7 @@ refused=(
   'git push --forc origin main'
   'git reset --har'
   'git clean --f'
-  'rm --rec --forc build'
+  'rm --rec --forc .git'
   'git commit -m "x" && git push --force'
   'sh -c '"'"'git push -f'"'"''
   'git push origin ${BRANCH} --force'
@@ -50,14 +50,18 @@ refused=(
   'git clean -f'
   'git clean -fdx'
   'rm -rf /'
-  'rm -fr build'
-  'rm -r -f build'
-  'rm -Rf build'
-  'rm --recursive --force build'
+  'rm -fr ~'
+  'rm -r -f .'
+  'rm -Rf ..'
+  'rm --recursive --force /*'
   'rm -r ${DIR} -f'
-  '/bin/rm -rf build'
-  'cd app && rm -rf node_modules'
-  'bash -c "rm -rf build"'
+  '/bin/rm -rf /'
+  'cd app && rm -rf $HOME'
+  'bash -c "rm -rf ~/projects"'
+  'rm -rf ../sibling'
+  'rm -rf /tmp/elsewhere'
+  'rm -rf -- *'
+  'git status && rm -rf /'
   'npx prisma migrate reset --force'
   'terraform destroy -auto-approve'
   'terraform apply -destroy'
@@ -76,6 +80,13 @@ allowed=(
   'rm file.txt'
   'rm -f file.txt'
   'rm -r build'
+  'rm -rf node_modules'
+  'rm -rf ./dist build coverage'
+  'cd app && rm -rf node_modules'
+  'git rm -rf build'
+  'git rm -r --cached -f secrets.txt'
+  'git log --format=%h -5'
+  'git push --follow-tags origin main'
   'ls -la 2>&1'
   'npx prisma migrate dev'
   'terraform plan'
@@ -105,6 +116,17 @@ assert_contains "$msg" "git push --force" "guard: the block names what it refuse
 assert_contains "$msg" "rewrites the remote's history" "guard: and why"
 assert_contains "$msg" "run it yourself" "guard: and the way past it"
 
+# An absolute rm target is placed against the project directory: inside it passes, outside or the
+# repo itself is refused, and Windows spellings of both sides compare equal.
+in_proj() { printf '%s' "$(bash_json "$2")" | CLAUDE_PROJECT_DIR="$1" bash "$G/hook-default.sh" >/dev/null 2>&1; echo "$?"; }
+assert_eq "0" "$(in_proj /work/app 'rm -rf /work/app/dist')" "guard: an absolute path inside the repo may be deleted"
+assert_eq "2" "$(in_proj /work/app 'rm -rf /work/app')" "guard: the repo itself may not"
+assert_eq "2" "$(in_proj /work/app 'rm -rf /work/other/dist')" "guard: nor a path beside it"
+assert_eq "0" "$(in_proj 'C:\Work\App' 'rm -rf /c/work/app/build')" "guard: a drive-letter project and a /c/ path compare equal"
+assert_eq "2" "$(in_proj '' 'rm -rf /work/app/dist')" "guard: with no project directory, an absolute path cannot be placed"
+rmsg="$(bash_json 'rm -rf ~' | bash "$G/hook-default.sh" 2>&1 >/dev/null)"
+assert_contains "$rmsg" "home directory" "guard: an rm block names why the target is refused"
+
 # bash 3.2 (macOS) has no mapfile, and reads "${arr[@]}" of an empty array as unset under `set -u`
 # and dies with exit 1 — which lets the call through. This bash cannot reproduce that, so the guard
 # is on the form.
@@ -113,7 +135,7 @@ if grep -qE '^[^#]*\bmapfile\b' "$SRC"; then
 else
   _pass "guard: no mapfile, which bash 3.2 lacks"
 fi
-if grep -qE '(^|[^+])"\$\{(ARGS|w|rest)\[@\]\}"' "$SRC"; then
+if grep -qE '(^|[^+])"\$\{(ARGS|w|rest|targets)\[@\]\}"' "$SRC"; then
   _fail "guard: every array loop survives an empty array on bash 3.2" 'use ${arr[@]+"${arr[@]}"}'
 else
   _pass "guard: every array loop survives an empty array on bash 3.2"

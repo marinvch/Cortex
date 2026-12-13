@@ -38,28 +38,41 @@ gets it wrong once, can you take it back? A force push, `git reset --hard`, `git
 
 ```
 Read(./.env)  Read(./.env.*)
+Read(!./.env.example)  Read(!./.env.sample)  Read(!./.env.template)
 Bash(git push --force *)  Bash(git push -f *)  Bash(git push --force-with-lease *)
-Bash(git reset --hard *)  Bash(git clean -f*)  Bash(rm -rf *)
+Bash(git reset --hard *)  Bash(git clean -f*)
+Bash(rm -rf /)  Bash(rm -rf /*)  Bash(rm -rf ~)  Bash(rm -rf ~/*)
+Bash(rm -rf .)  Bash(rm -rf ..)  Bash(rm -rf .git)
 ```
+
+The three `!` rules carve the committed templates back out of `Read(./.env.*)`, so Claude can read
+`.env.example` before it edits it. A `!` rule carves only from the rules listed before it, so keep
+them after it. A committed `.env` below the root, such as `apps/web/.env`, gets its own
+`Read(./apps/web/.env)`, because `Read(./.env)` is anchored at the root.
+
+`rm -rf` is denied only for targets nobody deletes on purpose. `rm -rf node_modules`, `dist` or
+`build` still runs, and so does `rm -rf` of any other path, in any spelling. Only the hook, below,
+judges the target.
 
 A detected stack adds its own reset: `prisma migrate reset` where there is a Prisma schema or
 dependency, `terraform destroy` beside a `.tf` file, `rails db:drop` and `db:reset` in a Rails app,
 `manage.py flush` in a Django one. Claude Code evaluates deny rules before ask and allow rules, so no
 allow rule lets one of these through. A settings file that does not parse is refused, and nothing
 is written. A `Read` rule binds Claude's file tools and, in a Bash command Claude Code can analyze,
-file commands such as `cat` and `head`. It is not a wall around the file. `Read(./.env.*)` also covers
-`.env.example`. If Claude should read the template, add
-`Read(!.env.example)` after it in the same list.
+file commands such as `cat` and `head`. It is not a wall around the file.
 
 A deny rule matches the command as written, so `git -C . push --force` or `sh -c 'rm -rf build'`
 gets past it. The permissions page says so: a Bash rule "isn't a security boundary around the
 program". The row offers a second layer as its own yes/no, unticked by default. With `--hook`, the
 command also stamps `.claude/hooks/guard-irreversible.sh` and runs it before every Bash call. It
 reads every word of the command and refuses the same actions however they are spelled, including
-the stack resets on any repo. It refuses input it cannot read. The hook has three costs:
+the stack resets on any repo. For `rm` with both recursive and force flags it judges each target.
+It refuses `/`, `~`, `$HOME` or any variable, `.`, `..`, `*`, `.git`, and a path outside the repo.
+It lets a named directory inside the repo through, such as `node_modules`. `git rm` is git's own
+subcommand and is not judged as `rm`. The hook refuses input it cannot read. It has three costs:
 
 - A command that only mentions one of these actions is refused too, for example an `echo`, or a
-  commit message that names `rm -rf`. The message says to run it yourself.
+  commit message that names `git push --force`. The message says to run it yourself.
 - **A `/ship` or `/steward` watch does not start in the repo while the hook is there.** Claude Code
   starts no watch where a project hook could approve shell commands. The deny rules do not have this
   cost, because a watch already refuses to force-push.
@@ -68,7 +81,8 @@ the stack resets on any repo. It refuses input it cannot read. The hook has thre
 
 To undo it, remove the entries, and the hook entry if you took it, from `.claude/settings.json`.
 `claude-setup/env-file-readable` in the findings report names any `.env` file that no `Read` deny
-rule covers. It skips `.env.example`, `.env.sample` and `.env.template`.
+rule covers. It skips `.env.example`, `.env.sample` and `.env.template`. A gitignored `.env` below the
+root is in neither the index nor the root listing, so it is not seen.
 
 ## The agent team
 

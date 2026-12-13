@@ -61,11 +61,55 @@ test("the template and the code hold the same deny list and the same hook", () =
   assert.deepEqual(t.permissions.deny, [...BASE_DENY]);
   assert.deepEqual(t.hooks.PreToolUse, [GUARD_HOOK]);
   assert.deepEqual(Object.keys(t).sort(), ["//", "hooks", "permissions"]);
-  // The entries the issue names, every one.
+  // The entries the issue names. `Bash(rm -rf /)` is not one of them any more: it refused
+  // `rm -rf node_modules` every day, so only catastrophic targets are denied (below).
   for (const d of ["Read(./.env)", "Read(./.env.*)", "Bash(git push --force *)", "Bash(git push -f *)", "Bash(git push --force-with-lease *)",
-    "Bash(git reset --hard *)", "Bash(git clean -f*)", "Bash(rm -rf *)"]) {
+    "Bash(git reset --hard *)", "Bash(git clean -f*)"]) {
     assert.ok(BASE_DENY.includes(d), d);
   }
+  assert.ok(!BASE_DENY.includes("Bash(rm -rf *)"));
+});
+
+// The Bash rule matching the permissions page describes: text before the first `*` as written, `*`
+// any text, and a trailing ` *` that is the rule's only wildcard also matching the bare command.
+function bashRuleMatches(rule, command) {
+  const m = /^Bash\((.*)\)$/.exec(rule);
+  if (!m) return false;
+  const spec = m[1];
+  const re = new RegExp(`^${spec.split("*").map((s) => s.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*")}$`);
+  if (re.test(command)) return true;
+  return spec.endsWith(" *") && spec.indexOf("*") === spec.length - 1 && command === spec.slice(0, -2);
+}
+const deniedByRules = (command) => BASE_DENY.some((r) => bashRuleMatches(r, command));
+
+test("the .env templates are carved back out, after the rule they carve from", () => {
+  const at = (d) => BASE_DENY.indexOf(d);
+  for (const d of ["Read(!./.env.example)", "Read(!./.env.sample)", "Read(!./.env.template)"]) {
+    assert.ok(at(d) > at("Read(./.env.*)"), `${d} comes after Read(./.env.*): a ! rule carves only from the rules before it`);
+  }
+});
+
+test("the deny rules leave a build directory alone and refuse the catastrophic targets", () => {
+  for (const c of ["rm -rf node_modules", "rm -rf dist", "rm -rf build", "rm -rf ./coverage"]) assert.ok(!deniedByRules(c), `${c} runs`);
+  for (const c of ["rm -rf /", "rm -rf ~", "rm -rf .", "rm -rf ..", "rm -rf .git", "rm -rf /*", "rm -rf ~/*"]) assert.ok(deniedByRules(c), `${c} is denied`);
+  // The matcher agrees with the page's own examples.
+  assert.ok(bashRuleMatches("Bash(git push --force *)", "git push --force"));
+  assert.ok(!bashRuleMatches("Bash(git push --force *)", "git -C . push --force"));
+});
+
+test("a committed .env below the root gets a rule of its own, and the finding clears", () => {
+  const root = repo({ "apps/web/.env": "A=1\n", "apps/web/.env.example": "A=\n", "src/a.js": "export const a = 1;\n" });
+  // The CLI reads the index from disk, as it does once /setup-repo has indexed the repo.
+  const built = spawnSync(process.execPath, [fileURLToPath(new URL("../cortex-index.mjs", import.meta.url)), root], { encoding: "utf8" });
+  assert.equal(built.status, 0, built.stderr);
+  const index = buildIndex(root);
+  assert.ok(guardsStatus(root, index).wanted.includes("Read(./apps/web/.env)"));
+  assert.ok(!guardsStatus(root, index).wanted.some((d) => d.includes(".env.example") && !d.startsWith("Read(!")), "a template gets no rule");
+  assert.match(envFinding(root, index).evidence[0], /needs Read\(\.\/apps\/web\/\.env\)/);
+  assert.equal(run(root, "--write").status, 0);
+  assert.ok(settingsOf(root).permissions.deny.includes("Read(./apps/web/.env)"));
+  assert.equal(envFinding(root, index), undefined);
+  assert.equal(row(loopPlan(root, index)).bucket, "present");
   // Run through bash, quoted, and blocking when the script crashes — as every other loop hook is.
   assert.match(GUARD_HOOK.hooks[0].command, /^bash "\$\{CLAUDE_PROJECT_DIR\}\/\.claude\/hooks\/guard-irreversible\.sh" \|\| exit 2$/);
   assert.equal(GUARD_HOOK.matcher, "Bash");
@@ -145,14 +189,14 @@ test("existing settings are merged into: every other byte stays, deny and PreToo
 });
 
 test("an entry already there is kept and not added twice; a CRLF file stays CRLF", () => {
-  const original = '{\r\n  "permissions": { "deny": ["Bash(rm -rf *)"] }\r\n}\r\n';
+  const original = '{\r\n  "permissions": { "deny": ["Bash(rm -rf /)"] }\r\n}\r\n';
   assert.equal(mergeGuards(original).hook, "not asked");
   const merged = mergeGuards(original, { hook: true });
-  assert.deepEqual(merged.kept, ["Bash(rm -rf *)"]);
+  assert.deepEqual(merged.kept, ["Bash(rm -rf /)"]);
   assert.equal(merged.added.length, BASE_DENY.length - 1);
   assert.equal(merged.hook, "added");
   const deny = JSON.parse(merged.text).permissions.deny;
-  assert.equal(deny.filter((d) => d === "Bash(rm -rf *)").length, 1);
+  assert.equal(deny.filter((d) => d === "Bash(rm -rf /)").length, 1);
   assert.ok(!/[^\r]\n/.test(merged.text), "no bare LF in a CRLF file");
   // A hook already wired, written with Windows separators, counts.
   const wired = JSON.stringify({ hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: 'bash "%CLAUDE_PROJECT_DIR%\\.claude\\hooks\\guard-irreversible.sh"' }] }] } });
@@ -166,7 +210,7 @@ test("an entry already there is kept and not added twice; a CRLF file stays CRLF
 // --- refuse, and write nothing ---------------------------------------------------------------------
 
 test("settings that do not parse, or hold the wrong shape, are refused with nothing written", () => {
-  for (const bad of ["{ not json", "[]", '{"permissions": []}', '{"permissions": {"deny": "Bash(rm -rf *)"}}', '{"hooks": {"PreToolUse": {}}}']) {
+  for (const bad of ["{ not json", "[]", '{"permissions": []}', '{"permissions": {"deny": "Bash(rm -rf /)"}}', '{"hooks": {"PreToolUse": {}}}']) {
     const root = repo({ ".env": "A=1\n", ".claude/settings.json": bad });
     const before = fingerprint(root);
     const r = run(root, "--write");

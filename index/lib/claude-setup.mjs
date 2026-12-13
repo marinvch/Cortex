@@ -806,10 +806,16 @@ const CHECKS = [
     rule: "permission.read-deny.blocks-file",
     severity: "medium",
     title: (n) => `${n} .env file${n === 1 ? "" : "s"} that no Read deny rule covers`,
-    what: "Claude's file tools can read it, and whatever it reads lands in the transcript. Add Read(./.env) and Read(./.env.*) to permissions.deny in .claude/settings.json — the guards row of /setup-repo writes them. Example, sample and template files are not counted.",
+    what: "Claude's file tools can read it, and whatever it reads lands in the transcript. Add Read(./.env) and Read(./.env.*) to permissions.deny in .claude/settings.json for the root; they are anchored there, so a committed .env below the root needs a Read(./<its path>) rule of its own. The guards row of /setup-repo writes both, for the files the index lists. A gitignored .env below the root is not seen here. Example, sample and template files are not counted.",
     run: (r) => {
       const deny = r.rootSettings.flatMap((p) => readDenyRules(r.read(p)));
-      return r.envFiles.filter((f) => !readDenied(deny, f)).map((f) => `${f} — no Read deny rule in .claude/settings.json covers it`);
+      return r.envFiles
+        .filter((f) => !readDenied(deny, f))
+        .map((f) =>
+          f.includes("/")
+            ? `${f} — no Read deny rule in .claude/settings.json covers it; Read(./.env) is anchored at the root, so it needs Read(./${f})`
+            : `${f} — no Read deny rule in .claude/settings.json covers it`,
+        );
     },
   },
 

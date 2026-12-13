@@ -60,6 +60,11 @@ printf -- '---\ntitle: Harbor Lights\n---\nA project.\n' > "$V/projects/harbor-l
 printf -- '# Monday\nWorked on Harbor Lights all morning.\n' > "$V/daily/2026-03-02.md"
 printf -- '---\nproject: harbor-lights\n---\nRead about harborlightsmith and harbor-lightsaber.\n```\nharbor lights\n```\n' > "$V/daily/2026-03-03.md"
 printf -- 'Linked for real: [[harbor-lights]]. Also harbor lights.\n' > "$V/daily/2026-03-04.md"
+# Boilerplate is not prose: a health-table row and a quoted line name the project and are no mention.
+printf -- '| note | status |\n|---|---|\n| harbor lights | ok |\n> harbor lights said hi\n' > "$V/daily/2026-03-05.md"
+# A bare [[2026-03-02]] names both the daily and the audit; it must open the daily. The links after it
+# exercise the reader's scheme filter.
+printf -- 'See [[2026-03-02]] and [[audits/2026-03-02]].\n[bad](javascript:alert(1)) [data](data:text/html,x) [ok](https://example.org) [rel](./x.md) [mail](mailto:a@b.c)\n' > "$V/notes/linker.md"
 printf -- 'Weekly audit.\n' > "$V/audits/2026-03-02.md"
 printf -- 'Weekly audit.\n' > "$V/audits/2026-03-09.md"
 
@@ -74,9 +79,20 @@ const has = (s, t, k) => d.edges.some((e) => e.source === s && e.target === t &&
 const out = [];
 const daily = d.nodes.find((n) => n.file === "daily/2026-03-02.md") || {};
 const auditId = (d.nodes.find((n) => n.file === "audits/2026-03-02.md") || {}).id;
-// Whichever is walked first keeps the plain id; the other is keyed by its path.
-const pair = [daily.id, auditId].sort().join(" ");
-if (pair === "2026-03-02 audits-2026-03-02" || pair === "2026-03-02 daily-2026-03-02") out.push("both-dated-notes-kept");
+// The daily owns the plain id whatever the walk order; the audit is keyed by its path.
+if (daily.id === "2026-03-02" && auditId === "audits-2026-03-02") out.push("both-dated-notes-kept");
+if (has("linker", "2026-03-02", "link") && has("linker", "audits-2026-03-02", "link")) out.push("bare-date-opens-daily");
+if ((d.stats.collisions || []).some((c) => c.id === "2026-03-02" && c.owner === "daily/2026-03-02.md"
+  && c.file === "audits/2026-03-02.md" && c.as === "audits-2026-03-02")) out.push("collision-listed");
+if (!d.edges.some((e) => e.source === "2026-03-05" && e.kind === "mention")) out.push("no-table-or-quote-mention");
+// The markdown of the reader: only http(s), mailto and relative links become anchors.
+const fns = h.slice(h.indexOf("function esc("), h.indexOf("const fmt="));
+const mdSrc = h.slice(h.indexOf("function md(t)"), h.indexOf("const chip="));
+const md = new Function(fns + mdSrc + "return md;")();
+const html = md(d.nodes.find((n) => n.id === "linker").body);
+const hrefs = (html.match(/href="[^"]*"/g) || []).join(" ");
+if (!/javascript:|data:/i.test(hrefs) && hrefs.includes("href=\"https://example.org\"") && hrefs.includes("href=\"./x.md\"")
+  && hrefs.includes("href=\"mailto:a@b.c\"")) out.push("safe-hrefs");
 if (daily.date === "2026-03-02" && daily.folder === "daily") out.push("date-and-folder");
 if (has(daily.id, "2026-03-03", "chain") && has("2026-03-03", "2026-03-04", "chain")) out.push("daily-chain");
 if (has(auditId, "2026-03-09", "chain")) out.push("audit-chain");
@@ -95,7 +111,11 @@ try { for (const b of blocks) new vm.Script(b); out.push("script"); } catch (e) 
 process.stdout.write(out.join(" "));
 ' "$V/cortex.html" 2>&1)"
 
-assert_contains "$imp" "both-dated-notes-kept" "a daily and an audit of the same date are two notes, not one"
+assert_contains "$imp" "both-dated-notes-kept" "a daily and an audit of the same date are two notes; the daily keeps the plain id"
+assert_contains "$imp" "bare-date-opens-daily" "a bare [[2026-03-02]] opens the daily, and [[audits/2026-03-02]] reaches the audit"
+assert_contains "$imp" "collision-listed" "the shared name is listed for the Gaps tab"
+assert_contains "$imp" "no-table-or-quote-mention" "a project named only in a table row or a blockquote gets no mention"
+assert_contains "$imp" "safe-hrefs" "a javascript: or data: link renders as text; http, mailto and relative links stay links"
 assert_contains "$imp" "date-and-folder" "a dated note carries its date and folder"
 assert_contains "$imp" "daily-chain" "dailies chain in date order"
 assert_contains "$imp" "audit-chain" "audits chain in date order, in their own folder"
@@ -109,3 +129,16 @@ assert_contains "$imp" "stats-links-real-only" "the link count is real links onl
 assert_contains "$imp" "isolated-drops" "implicit links leave fewer isolated notes than there are orphans"
 assert_contains "$imp" "generated" "the page records when it was generated"
 assert_contains "$imp" "script" "the page's scripts parse with implicit links in the data"
+
+# A keyed id can itself be taken: a real note called audits-2026-03-02.md. The audit then gets the
+# next free suffix, and neither the walk order nor the locale changes who owns what.
+V3="$WORK/vault3"; mkdir -p "$V3/daily" "$V3/audits"
+printf -- 'daily\n' > "$V3/daily/2026-03-02.md"; printf -- 'audit\n' > "$V3/audits/2026-03-02.md"
+printf -- 'a real note with that name\n' > "$V3/audits-2026-03-02.md"
+( cd "$V3" && LC_ALL=en_US.UTF-8 bash "$REPO_ROOT/tools/cortex.sh" "$V3" ) >/dev/null 2>&1 </dev/null
+ids="$(node -e '
+const h = require("fs").readFileSync(process.argv[1], "utf8"), s = h.indexOf("const DATA=") + 11;
+const d = JSON.parse(h.slice(s, h.indexOf("\n", s)).replace(/;\s*$/, ""));
+process.stdout.write(d.nodes.map((n) => n.file + "=" + n.id).sort().join(" "));
+' "$V3/cortex.html" 2>&1)"
+assert_eq "audits-2026-03-02.md=audits-2026-03-02 audits/2026-03-02.md=audits-2026-03-02-2 daily/2026-03-02.md=2026-03-02" "$ids" "a keyed id that is already a note's id gets the next free suffix"

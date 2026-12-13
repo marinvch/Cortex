@@ -37,16 +37,39 @@ FILES="$(knowledge_files "$ROOT")"
 # Nodes: id, label, path, layer, date, folder — tab-separated, and never an empty field: `read`
 # collapses a run of tabs, so an empty date would shift the folder into its place. "-" is no date.
 # A note's id is the slug of its file name, so a daily and a weekly audit both called 2026-03-02.md
-# would share one id and one of them would vanish from the map. The first one walked keeps the plain
-# id (what a bare [[2026-03-02]] resolves to); a later one is keyed by its path, `audits-2026-03-02`.
+# share one id. Exactly one of them owns the plain id — what a bare [[2026-03-02]] opens — chosen by a
+# rule that does not depend on the walk order or the locale:
+#   1. a note whose own folder is a daily-notes folder (daily, dailies, journal, days);
+#   2. otherwise the note with the fewest path segments;
+#   3. ties broken by C-locale path order.
+# Every other note with that name is keyed by its whole path, `audits-2026-03-02`. If that keyed id
+# is itself taken (a real note called audits-2026-03-02.md), it gets `-2`, `-3`… in path order.
+# Gaps lists every collision, so a link that opens the "wrong" one can be made explicit.
+RAW="$TMP/raw"; : >"$RAW"; COLL="$TMP/coll"; : >"$COLL"
 while IFS= read -r f; do [ -z "$f" ] && continue
   rel="${f#./}"; base="$(basename "$f")"; id="$(note_id "$base")"; [ -z "$id" ] && continue
-  grep -q "^$id	" "$NODES" && id="$(note_id "$rel")"
   lab="$(label_of "$f")"; top="${rel%%/*}"; [ "$top" = "$rel" ] && top="."
   dir="${rel%/*}"; [ "$dir" = "$rel" ] && dir="."
   dt="-"; case "$base" in [0-9][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9]*) dt="${base%"${base#??????????}"}";; esac
-  printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$id" "$lab" "$rel" "$(layer_of "$top")" "$dt" "$dir" >> "$NODES"
+  printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$id" "$lab" "$rel" "$(layer_of "$top")" "$dt" "$dir" >> "$RAW"
 done <<< "$FILES"
+# Mark each row that owns its plain id with "1" in a seventh column, the rest with "0".
+LC_ALL=C awk -F'\t' -v OFS='\t' '
+  function rank(rel, dir,   n, seg) { seg=dir; sub(/.*\//, "", seg)
+    n=split(rel, x, "/"); return ((seg=="daily"||seg=="dailies"||seg=="journal"||seg=="days") ? 0 : 1) * 1000 + n }
+  { row[NR]=$0; id[NR]=$1; r=rank($3, $6)
+    if (!($1 in best) || r < br[$1] || (r == br[$1] && $3 < bp[$1])) { best[$1]=NR; br[$1]=r; bp[$1]=$3 } }
+  END { for (i=1; i<=NR; i++) print row[i], (best[id[i]]==i ? 1 : 0) }' "$RAW" > "$RAW.o"
+cut -f1 "$RAW" | LC_ALL=C sort -u > "$TMP/taken"
+while IFS=$'\t' read -r id lab rel lay dt dir own; do
+  if [ "$own" = 0 ]; then plain="$id"; id="$(note_id "$rel")"; k="$id"; n=2
+    while grep -qx "$k" "$TMP/taken"; do k="$id-$n"; n=$((n+1)); done
+    id="$k"; printf '%s\n' "$id" >> "$TMP/taken"
+    owner="$(awk -F'\t' -v p="$plain" '$1==p && $7==1 {print $3; exit}' "$RAW.o")"
+    printf '%s\t%s\t%s\t%s\n' "$plain" "$owner" "$rel" "$id" >> "$COLL"
+  fi
+  printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$id" "$lab" "$rel" "$lay" "$dt" "$dir" >> "$NODES"
+done < "$RAW.o"
 KNOWN="$TMP/k"; cut -f1 "$NODES" | sort -u > "$KNOWN"
 
 while IFS=$'\t' read -r sid _ rel _; do [ -z "$sid" ] && continue
@@ -65,8 +88,9 @@ ind(){ grep -c "	$1\$" "$EDGES"; }
 #
 #  chain   — a dated note (its file name starts YYYY-MM-DD) links to the next dated note in the
 #            same folder, in date order: daily → next daily, audit → next audit. Never across folders.
-#  mention — a dated note links to a note under projects/ or areas/ when its body (frontmatter and
-#            fenced code excluded) names that note as a whole word, case-insensitively: the file
+#  mention — a dated note links to a note under projects/ or areas/ when its prose (frontmatter,
+#            fenced code, table rows and blockquotes excluded: boilerplate such as a weekly audit's
+#            health table would otherwise name the same note every week) names that note as a whole word, case-insensitively: the file
 #            name, the file name with - and _ read as spaces, or its title. A name shorter than four
 #            characters, or one of the generic names in GEN below, never matches. "Atlas" matches
 #            "worked on atlas today" and not "atlases".
@@ -95,6 +119,7 @@ if [ -s "$NAMES" ] && [ -s "$DMAP" ]; then
     fm { if ($0 ~ /^---[ \t\r]*$/) fm=0; next }
     /^[ \t]*```/ { fc=!fc; next }
     fc { next }
+    /^[ \t]*[|>]/ { next }
     { l=tolower($0)
       for (i=1; i<=nn; i++) { t=nt[i]; if (t==s || ((s SUBSEP t) in hit)) continue
         n=nm[i]; off=0; rest=l
@@ -139,9 +164,11 @@ REPO_JSON=""; for rf in $(grep -lER '^path:' projects 2>/dev/null|sort -u); do
   nm="$(label_of "$rf"|jesc)"; pth="$(fmval "$rf" path|jesc)"; stk="$(fmval "$rf" stack|jesc)"; st="$(fmval "$rf" status|jesc)"
   REPO_JSON="$REPO_JSON{\"name\":\"$nm\",\"path\":\"$pth\",\"stack\":\"$stk\",\"status\":\"$st\"},"; done
 
+COLL_JSON=""; while IFS=$'\t' read -r pl ow fl as; do [ -z "$pl" ]&&continue
+  COLL_JSON="$COLL_JSON{\"id\":\"$pl\",\"owner\":\"$(printf '%s' "$ow"|jesc)\",\"file\":\"$(printf '%s' "$fl"|jesc)\",\"as\":\"$as\"},"; done < "$COLL"
 NC=$(wc -l <"$NODES"|tr -d ' '); EC=$(wc -l <"$EDGES"|tr -d ' '); IC=$(wc -l <"$IMPL"|tr -d ' ')
 CC=$(grep -c '	chain$' "$IMPL"); MC=$(grep -c '	mention$' "$IMPL")
-DATA="{\"nodes\":[${NODE_JSON%,}],\"edges\":[${EDGE_JSON%,}],\"repos\":[${REPO_JSON%,}],\"stats\":{\"notes\":$NC,\"links\":$EC,\"implicit\":$IC,\"chain\":$CC,\"mention\":$MC,\"dead\":$DCOUNT,\"deadList\":[${DEAD_JSON%,}],\"orphans\":[${ORPH%,}],\"isolated\":$ISO,\"generated\":\"$GENERATED\"}}"
+DATA="{\"nodes\":[${NODE_JSON%,}],\"edges\":[${EDGE_JSON%,}],\"repos\":[${REPO_JSON%,}],\"stats\":{\"notes\":$NC,\"links\":$EC,\"implicit\":$IC,\"chain\":$CC,\"mention\":$MC,\"dead\":$DCOUNT,\"deadList\":[${DEAD_JSON%,}],\"orphans\":[${ORPH%,}],\"isolated\":$ISO,\"collisions\":[${COLL_JSON%,}],\"generated\":\"$GENERATED\"}}"
 
 # The palette and the font stacks below are Cortex View's, character for character — the three
 # :root blocks are what view-html.mjs builds from THEMES, and navigator-tokens.test.mjs holds them
@@ -354,7 +381,9 @@ function md(t){let h=esc(t);
   h=h.replace(/^###### (.*)$/gm,'<h6>$1</h6>').replace(/^##### (.*)$/gm,'<h5>$1</h5>').replace(/^#### (.*)$/gm,'<h4>$1</h4>').replace(/^### (.*)$/gm,'<h3>$1</h3>').replace(/^## (.*)$/gm,'<h2>$1</h2>').replace(/^# (.*)$/gm,'<h1>$1</h1>');
   h=h.replace(/^&gt; (.*)$/gm,'<blockquote>$1</blockquote>');
   h=h.replace(/\[\[([^\]|]+)(\|([^\]]+))?\]\]/g,(m,t,_,a)=>'<a class="wl" data-id="'+slug(t)+'">'+(a||t)+'</a>');
-  h=h.replace(/\[([^\]]+)\]\(([^)]+)\)/g,'<a href="$2" target="_blank" rel="noopener">$1</a>');
+  // Only http, https, mailto and relative targets become links: a note is text from anywhere, and a
+  // javascript: or data: href would run in the page. Anything else is left as its text.
+  h=h.replace(/\[([^\]]+)\]\(([^)]+)\)/g,(m,t,u)=>/^(https?:|mailto:)/i.test(u)||!/^[a-z][a-z0-9+.-]*:/i.test(u)?'<a href="'+u+'" target="_blank" rel="noopener">'+t+'</a>':t);
   h=h.replace(/\*\*([^*]+)\*\*/g,'<b>$1</b>').replace(/`([^`]+)`/g,'<code>$1</code>');
   h=h.replace(/^\s*[-*] (.*)$/gm,'<li>$1</li>');h=h.replace(/(<li>[\s\S]*?<\/li>)(?!\s*<li>)/g,'<ul>$1</ul>');
   h=h.replace(/^(?!<[hupbl])(.+)$/gm,'<p>$1</p>');return h;}
@@ -407,6 +436,9 @@ function buildGaps(){const p=ce('gpane'),orph=D.nodes.filter(n=>n.real&&n.deg===
   h+=iso.length?iso.map(n=>chip(n.id)).join(''):'<span class="hint">None — every note has at least an implicit link.</span>';
   h+='<h2 class="vh">Orphan notes — no [[link]] in or out</h2><div class="hint">Implicit links help you read the map but fix nothing: only a real [[link]] makes a note reachable from another. Link each into a map of content or a related note (run <code>/audit-notes graph</code>).</div>';
   h+=orph.length?orph.map(n=>chip(n.id,n.ideg?plural(n.ideg,'implicit link'):'')).join(''):'<span class="hint">None — every note is connected.</span>';
+  const co=S.collisions||[];
+  h+='<h2 class="vh">Notes sharing a name</h2><div class="hint">A bare [[name]] opens the first note of each pair; the other is keyed by its path. Link it as [[folder/name]], or rename one.</div>';
+  h+=co.length?co.map(c=>'<div style="margin:0 0 6px">'+chip(c.id,c.owner+' — opens')+chip(c.as,c.file)+'</div>').join(''):'<span class="hint">None.</span>';
   h+='<h2 class="vh">Dead links to fix</h2><div class="hint">Links pointing at notes that don\'t exist. Create the note, fix the typo, or remove the link.</div>';
   h+=S.dead?S.deadList.map(t=>'<span class="chip bad">'+esc(t)+'</span>').join(''):'<span class="hint">None.</span>';
   p.innerHTML=h;p.querySelectorAll('.chip[data-id]').forEach(el=>el.onclick=()=>openNote(el.dataset.id));}

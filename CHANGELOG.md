@@ -7,6 +7,16 @@ this project now versions independently of any package manager (see `VERSION`).
 
 ### Added
 
+- **The vault navigator looks like Cortex View and draws the links notes imply.** `tools/cortex.sh`
+  writes its page with Cortex View's palette, fonts and components (stat tiles, a vitals column, a
+  legend, the theme toggle), pinned to `THEMES` by `index/test/navigator-tokens.test.mjs`. Dated
+  notes are chained to the next one in their folder, and linked to a project or area note their prose
+  names as a whole word (table rows, quotes, frontmatter and code are not prose); both are drawn
+  dashed or dotted and never counted as real links, so Gaps still lists orphans by real links. Dated
+  notes sit on a timeline strip by date, isolated notes can be hidden, and labels never overlap. A
+  daily and an audit with the same file name are two notes again: the daily keeps the plain id a bare
+  `[[2026-03-02]]` opens, the other is keyed by its path, and Gaps lists every shared name. The
+  reader links only http, https, mailto and relative targets.
 - **`/setup-repo` offers Copilot and Gemini CLI when the repo shows them** (#708). The `other-agents`
   row names each agent with the file that gave it away, and carries the one `cortex-setup.mjs` command
   that writes their configs, the `CORTEX_HOME` line, the github.com step for Copilot's cloud agent and

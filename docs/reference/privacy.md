@@ -37,7 +37,8 @@ destination on your company's [approved list](#approved-destinations-on-work).
     `.claude/hooks/guard-irreversible.sh` and records it, then adds the PreToolUse hook that runs it.
   - `cortex-safe-to-run.mjs --write` adds a `### Safe to run` list to the end of the
     `## Verifying your work` section of `CLAUDE.md`, and the same commands to `permissions.allow`
-    in `.claude/settings.json`, leaving every other line and key as they were. It refuses a settings
+    in `.claude/settings.json`, leaving every other line and key as they were. A command taken off
+    the list later loses its own `Bash(<command>)` entry, and no other entry is removed. It refuses a settings
     file that does not parse, or a `CLAUDE.md` without that section, and writes nothing then.
     `--log`, a separate choice, also stamps `.claude/hooks/log-refusal.sh`, wires it as a
     PermissionDenied hook, and adds `.cortex/refusals.log` to `.gitignore`. That log stays on your

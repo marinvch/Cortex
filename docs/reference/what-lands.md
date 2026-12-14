@@ -99,7 +99,7 @@ commands the repo itself defines:
 - `go build ./...`, `go test ./...` and `go vet ./...` beside a `go.mod`.
 - The Maven or Gradle lifecycle, through the wrapper when it is committed.
 
-`node index/cortex-safe-to-run.mjs .` prints that list and writes nothing. You strike what you do not
+`node index/cortex-safe-to-run.mjs .` prints that list, with what each command runs, and writes nothing. You strike what you do not
 want, and `--write --drop "<command>,..."` writes the rest twice, from the same list:
 
 - a `### Safe to run` subsection at the end of the `## Verifying your work` block in `CLAUDE.md`,
@@ -117,22 +117,54 @@ rule, so a rule starting with one would approve whatever follows.
 Deny still wins. Claude Code evaluates "deny, then ask, then allow", so an allow entry never
 carves an exception out of a deny rule, the guards row's included. A command that a deny or ask rule
 already matches, in the file or in the guards row's list, is left off the list and named. The merge
-only appends to `allow` and never touches `deny` or `ask`. One limit: `npm run lint` runs whatever
-the `lint` script says, and no deny rule sees inside it. A change to a listed script is a change to
-what Claude may run unprompted.
+never touches `deny` or `ask`.
 
-Once the subsection exists, it is the list. A later run reads the commands back from it, so a
-command you struck stays struck. A bullet the repo does not define, such as a hand-added
-`git push`, is named in the output and gets no allow entry: `CLAUDE.md` is not a protected file,
-and editing it must not widen what Claude may run. The CLI refuses a
-`CLAUDE.md` with no verification block, or with two, and a settings file that does not parse. It
-writes nothing then. To undo it, remove the subsection and its entries in `permissions.allow`.
+### What a command runs
+
+An allow entry approves a name, and `npm run lint` runs whatever the `lint` script says. No deny
+rule sees inside the script, so you approve the body, not the name. The dry run and `--json` print
+each command with the script or Makefile recipe it runs. They also print what else it sets off: a
+`pre`/`post` script npm runs around it, a script it calls by name, or a prerequisite target. A
+toolchain's own command, such as `cargo test`, runs no script of the repo's, and the output says so.
+
+A body is **flagged** when a deny rule would match any part of it, split at `&&`, `||`, `;`, `|`
+and line breaks. That covers the file's deny rules and the guards row's, so `git push --force …`
+inside `npm run build` is caught. A body is also flagged when it pipes into a shell, runs `curl` or
+`wget`, `rm -rf`, `push`, `--force` or `sudo`. A flagged command is printed with its body and why,
+and is not written unless you keep it with `--write --keep "<command>,..."`. Its bullet then ends
+`(kept, although its body was flagged: …)`, which is how a later run knows. The check is
+deliberately broad: a false flag costs one `--keep`.
+
+A later edit to a listed script is still a change to what Claude may run unprompted. In
+`acceptEdits` mode, or any mode that lets an agent edit files without asking, an agent could rewrite
+a script body behind a name that is already allowed, and the allow entry would approve the new body
+on its next call. Cortex re-reads the bodies on every run. A newly flagged command that is still
+allowed holds the row open, and `--write` removes its entry. Between runs nothing checks, so review
+changes to `package.json` scripts and Makefile targets as you would changes to `.claude/settings.json`.
+
+### Changing the list
+
+Once the subsection exists, it is the list. A later run reads the commands back from it. Take a
+command off by deleting its bullet, or with `--write --drop "<command>"`. That turns its bullet into
+a struck line, `` - ~~`npm run build`~~ struck: … ``, a one-line edit that leaves every other byte in
+place. Either way the next `--write` removes that command's `Bash(<command>)` entry from
+`permissions.allow`, and the row is not served while the entry is there. Only that exact entry is
+removed, for a command the repo defines. Any other allow entry you wrote stays, and so do `deny` and
+`ask`. An entry identical to one Cortex writes, for a command the repo defines, counts as the list's.
+
+A struck line keeps the command refused even if someone adds its bullet back. It stays refused until
+the struck line itself is deleted. A bullet the repo does not define, such as a hand-added
+`git push`, is named in the output and gets no allow entry. `CLAUDE.md` is not a protected file, and
+editing it must not widen what Claude may run. The CLI refuses a `CLAUDE.md` with no verification
+block, or with two, and a settings file that does not parse. It writes nothing then. To undo it all,
+remove the subsection and its entries in `permissions.allow`.
 
 ### The refusal log
 
 The row offers a log of refusals as its own yes/no, unticked by default. With `--log`, the command
 also stamps `.claude/hooks/log-refusal.sh`, wires it as a `PermissionDenied` hook on Bash and
-PowerShell, and adds `.cortex/refusals.log` to `.gitignore`. Each refusal appends one
+PowerShell, and adds `.cortex/refusals.log` to `.gitignore`. It does so even when no command is
+left to list. Each refusal appends one
 tab-separated line: the UTC time, the tool, the command, and the reason auto mode gave. A pilot
 counts refusals with `wc -l .cortex/refusals.log`.
 

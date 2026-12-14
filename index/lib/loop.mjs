@@ -512,21 +512,85 @@ function scriptOf(command, pm) {
   return m ? m[1] : null;
 }
 
+// What a listed command runs, so the dry run shows the user the body behind each name and
+// safe-to-run.mjs can inspect it (#715 review): an allow rule approves `npm run build` by name, and
+// the user approves what the name runs only if they can see it. `via` is what else the name sets off
+// — a pre/post script npm runs around it, a script it calls by name, a Makefile prerequisite — each
+// once, followed transitively.
+function scriptsReached(name, scripts) {
+  const out = [];
+  const seen = new Set([name]);
+  const push = (n) => {
+    if (seen.has(n) || typeof scripts[n] !== "string") return;
+    seen.add(n);
+    out.push({ name: n, body: scripts[n].trim() });
+    visit(n);
+  };
+  const visit = (n) => {
+    push(`pre${n}`);
+    for (const segment of scripts[n].split(/&&|\|\||;|\|/)) {
+      let tokens = tokensOf(segment.trim());
+      while (tokens.length && (/^[A-Za-z_][A-Za-z0-9_]*=/.test(tokens[0]) || /^(cross-env|env)$/.test(tokens[0]))) tokens = tokens.slice(1);
+      for (const m of scriptsNamed(tokens, scripts) ?? []) push(m);
+    }
+    push(`post${n}`);
+  };
+  visit(name);
+  return out;
+}
+
+/** A Makefile's rules: target -> { prereqs, recipe }, each recipe line's `@`, `-` and `+` prefixes dropped. */
+function makeRules(text) {
+  const rules = new Map();
+  let current = null;
+  for (const line of text.split(/\r?\n/)) {
+    if (current && line.startsWith("\t")) {
+      const cmd = line.slice(1).replace(/^[@+-]+/, "").trim();
+      if (cmd) current.recipe.push(cmd);
+      continue;
+    }
+    if (current && !line.trim()) continue;
+    current = null;
+    const m = /^([A-Za-z0-9_.-]+)\s*:(?!=)([^;]*)(?:;(.*))?$/.exec(line);
+    if (!m || m[1] === ".PHONY") continue;
+    current = rules.get(m[1]) ?? { prereqs: [], recipe: [] };
+    current.prereqs.push(...m[2].trim().split(/\s+/).filter(Boolean));
+    if (m[3]?.trim()) current.recipe.push(m[3].trim());
+    rules.set(m[1], current);
+  }
+  return rules;
+}
+
+function targetsReached(name, rules) {
+  const out = [];
+  const seen = new Set([name]);
+  const visit = (n) => {
+    for (const p of rules.get(n)?.prereqs ?? []) {
+      if (seen.has(p) || !rules.has(p)) continue;
+      seen.add(p);
+      out.push({ name: p, body: rules.get(p).recipe.join("; ") });
+      visit(p);
+    }
+  };
+  visit(name);
+  return out;
+}
+
 /**
  * The commands this repo defines that Claude may run without asking, as
- * `[{ command, kind, source }]` in a stable order, no command twice. Empty when it defines none.
+ * `[{ command, kind, source, body, via }]` in a stable order, no command twice. Empty when it
+ * defines none. `body` is the script or the target's recipe the command runs, and `via` what else it
+ * sets off (`[{ name, body }]`); both are null for a toolchain's own command (tox, pytest, cargo, go,
+ * the Maven or Gradle lifecycle), which runs no script of the repo's.
  */
 export function safeToRunCommands(root) {
   const out = [];
   const add = (command, kind, source) => {
-    if (command && !out.some((c) => c.command === command)) out.push({ command, kind, source });
+    if (command && !out.some((c) => c.command === command)) out.push({ command, kind, source, ...bodyOf(command, source) });
   };
   const makefileName = read(root, "Makefile") !== null ? "Makefile" : read(root, "makefile") !== null ? "makefile" : null;
-  const targets = new Set();
-  for (const line of (makefileName ? read(root, makefileName) : "").split("\n")) {
-    const m = /^([A-Za-z0-9_.-]+)\s*:(?!=)/.exec(line);
-    if (m && m[1] !== ".PHONY") targets.add(m[1]);
-  }
+  const rules = makeRules(makefileName ? read(root, makefileName) : "");
+  const targets = new Set(rules.keys());
   let pkg = null;
   try {
     pkg = JSON.parse(read(root, "package.json") ?? "null");
@@ -541,6 +605,16 @@ export function safeToRunCommands(root) {
     : ["build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts"].find((f) => has(root, f));
   const sourceOf = (command) =>
     command.startsWith("make ") ? makefileName : /^(\.\/)?(mvnw|mvn|gradlew|gradle) /.test(command) ? jvm : "package.json";
+  function bodyOf(command, source) {
+    if (source === "package.json") {
+      const name = scriptOf(command, pm);
+      if (name && typeof scripts[name] === "string") return { body: scripts[name].trim(), via: scriptsReached(name, scripts) };
+    } else if (source === makefileName && command.startsWith("make ")) {
+      const t = command.slice(5).trim();
+      if (rules.has(t)) return { body: rules.get(t).recipe.join("; "), via: targetsReached(t, rules) };
+    }
+    return { body: null, via: null };
+  }
 
   // The verification table's commands first, then the fast check when it is a typecheck.
   const { commands } = commandsWithNotes(root);
@@ -1307,8 +1381,9 @@ export const LOOP_ARTIFACTS = [
     // No `stamps`, as in the guards row: the CLI stamps the log script through `stampFile`.
     // A repo that defines no command has nothing to allow, which is not a gap.
     applies: (s) => s.safeToRun.detected.length > 0 || s.safeToRun.section === "present",
-    // Served is the CLAUDE.md list there and every command on it allowed (`safeToRunStatus`), so a
-    // command the team struck from the list does not hold the row open.
+    // Served is the CLAUDE.md list there, every command on it allowed and no allow entry left for one
+    // taken off it (`safeToRunStatus`): a struck or flagged command holds the row open only while it
+    // is still allowed.
     present: (s) => s.safeToRun.served,
     // The list goes under the verification block, so it waits on one that exists or is being offered.
     // A settings file that does not parse is waited on, never overwritten.
@@ -1329,6 +1404,10 @@ export const LOOP_ARTIFACTS = [
       const over = [
         t.denied.length ? `${t.denied.map((c) => c.command).join(", ")} left out: a deny rule matches, and deny is checked before allow` : "",
         t.asked.length ? `${t.asked.map((c) => c.command).join(", ")} left out: an ask rule matches, and ask is checked before allow` : "",
+        t.flagged.length
+          ? `${t.flagged.map((c) => c.command).join(", ")} left out: what it runs was flagged (${t.flagged[0].hazards[0]}), and only --keep allows it`
+          : "",
+        t.stale.length ? `.claude/settings.json still allows ${t.stale.join(", ")}, no longer on the list: --write removes it` : "",
       ].filter(Boolean).join("; ");
       const tail = over ? `; ${over}` : "";
       if (t.served) return `CLAUDE.md lists ${t.commands.length} command(s) as safe to run and .claude/settings.json allows each${tail}`;
@@ -1341,12 +1420,16 @@ export const LOOP_ARTIFACTS = [
     command: () => `node "\${CLAUDE_PLUGIN_ROOT}/index/cortex-safe-to-run.mjs" . --write`,
     effect:
       "Claude Code runs each listed command without asking, exactly as written, in every later session in this repo; anything else still " +
-      "asks, and a deny rule still wins over an allow rule. A listed command runs whatever its script or target says. The refusal log is a " +
+      "asks, and a deny rule still wins over an allow rule. A listed command runs whatever its script or target says, shown beside it, and " +
+      "one whose body pipes into a shell, downloads, deletes recursively, pushes, forces, runs sudo or matches a deny rule is left out " +
+      "unless you keep it. A command taken off the list loses its allow entry. The refusal log is a " +
       `separate yes/no: it appends each command auto mode refuses to ${LOG_REL}, gitignored, and logs nothing for a deny rule, a ` +
       "hook, or a permission dialog you answer no. Removing the allow entries and the CLAUDE.md list undoes it.",
     brief:
-      "First run the row's command without --write and show the user the list it prints, one command per line: these are the only " +
-      "commands the repo defines, and the user strikes any they do not want, passed as --drop \"<command>,<command>\". " +
+      "First run the row's command without --write and show the user the list it prints, each command with the body it runs: these " +
+      "are the only commands the repo defines, and the user approves what each body does, not its name. The user strikes any they do " +
+      "not want, passed as --drop \"<command>,<command>\". A command printed under Flagged is left out unless the user, having read " +
+      "its body and why it was flagged, says to keep it, passed as --keep \"<command>\"; never keep one on your own judgment. " +
       "Then run the row's `command` as it is, never write these entries by hand: it writes the ### Safe to run list at the end of " +
       "the CLAUDE.md verification block and the same commands as permissions.allow entries, keeps every other key, and writes " +
       "nothing if it refuses. Exit 4 means the verification block is missing: write that row first. The log is its own yes/no, " +

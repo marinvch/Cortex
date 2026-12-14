@@ -52,12 +52,17 @@ holds the rules for that module alone — read it before editing the module.
   The seventh, **`cortex-safe-to-run.mjs --write`** (#715), writes the `### Safe to run` list at the
   end of the CLAUDE.md verification block and one exact `Bash(<command>)` entry per command into
   `permissions.allow`, both from `safeToRunCommands` (`lib/loop.mjs`), which names only commands the
-  repo defines. Settings follow the guards discipline (`lib/safe-to-run.mjs`); the CLAUDE.md
-  insertion is read back as exactly one new section with every other byte in place, and is refused
-  with no verification block. Once the list exists it is the source, so never regenerate it over the
-  team's edits, and never allow a bullet the repo does not define. `assertNarrow` refuses any wildcard, shell, runner or bare tool, and a command a deny
-  or ask rule matches is left out. `--log` stamps `log-refusal.sh` through `stampFile` and wires a
-  PermissionDenied hook, never a PreToolUse or PermissionRequest one.
+  repo defines, each with the script or recipe it runs. Settings follow the guards discipline
+  (`lib/safe-to-run.mjs`); the CLAUDE.md insertion is read back as exactly one new section with
+  every other byte in place, and is refused with no verification block. Once the list exists it is
+  the source, so never regenerate it over the team's edits: `--drop` and `--keep` there are one-line
+  edits (`markSection`), read back the same way. Never allow a bullet the repo does not define, nor
+  one a struck line (`~~`) names, nor a body `commandHazards` flags unless the bullet says `(kept`.
+  The only removal is `staleRules`: the exact entry of a command the repo defines that is off the
+  list; never widen it to another allow entry, `deny` or `ask`. `assertNarrow` refuses any wildcard,
+  shell, runner or bare tool, and a command a deny or ask rule matches is left out. `--log` stamps
+  `log-refusal.sh` through `stampFile` and wires a PermissionDenied hook, never a PreToolUse or
+  PermissionRequest one.
 - **Tests that count loop rows delete `CORTEX_PROFILE` at the top of the file**, because a developer
   on a work profile must get CI's answers. Which repo is a team's is `teamServed`
   (`lib/shared-plugin.mjs`).

@@ -46,6 +46,13 @@ c"')" >/dev/null
   assert_eq "3" "$(lines)" "$mode: a command with a tab and a line break is still one line"
   assert_eq "4" "$(tail -n 1 "$log" | awk -F '\t' '{ print NF }')" "$mode: with four fields"
 
+  # A later object carrying the same keys does not win over tool_input's: the first value is the call's.
+  feed '{"hook_event_name":"PermissionDenied","tool_name":"Bash","tool_input":{"command":"npm run deploy","description":"d"},"reason":"[Outside the list]","extra":{"command":"not this","reason":"nor this"}}' >/dev/null
+  assert_eq "npm run deploy" "$(tail -n 1 "$log" | cut -f3)" "$mode: the first command field is the one logged"
+  assert_eq "[Outside the list]" "$(tail -n 1 "$log" | cut -f4)" "$mode: and the first reason"
+  feed "$(denied_json PermissionDenied Bash 'echo "quoted \" inside"')" >/dev/null
+  assert_eq 'echo "quoted \" inside"' "$(tail -n 1 "$log" | cut -f3)" "$mode: an escaped quote stays part of the command"
+
   # Nothing else writes a line: other events, other tools, unreadable input.
   for other in \
     "$(denied_json PreToolUse Bash 'npm test')" \
@@ -58,7 +65,7 @@ c"')" >/dev/null
     out=$(feed "$other"); code=$?
     assert_eq "0:" "$code:$out" "$mode: no line, exit 0, no output for: ${other:0:60}"
   done
-  assert_eq "3" "$(lines)" "$mode: still three lines after every input that is not a refusal"
+  assert_eq "5" "$(lines)" "$mode: still five lines after every input that is not a refusal"
 done
 
 # The command the settings block runs, as Claude Code runs it (`sh -c`), with the script stamped where

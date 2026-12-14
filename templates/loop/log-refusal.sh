@@ -27,11 +27,13 @@ if command -v jq >/dev/null 2>&1; then
   # A Windows jq ends its output with CRLF, and $(...) strips only the LF.
   event=${event%$'\r'} tool=${tool%$'\r'} cmd=${cmd%$'\r'} reason=${reason%$'\r'}
 else
-  # A string field's value, escaped quotes included, then the JSON escapes undone.
+  # The first value of a string field, escaped quotes included, then the JSON escapes undone. The
+  # first, not the last: tool_input comes before anything else that may carry the same key.
   field() {
     local v
     v=$(printf '%s' "$input" | tr '\n' ' ' \
-      | sed -nE 's/.*"'"$1"'"[[:space:]]*:[[:space:]]*"(([^"\\]|\\.)*)".*/\1/p' | head -n 1)
+      | grep -oE '"'"$1"'"[[:space:]]*:[[:space:]]*"([^"\\]|\\.)*"' | head -n 1 \
+      | sed -E 's/^"[^"]*"[[:space:]]*:[[:space:]]*"//; s/"$//')
     v=${v//\\\\/$'\001'}
     v=${v//\\n/ }
     v=${v//\\t/ }

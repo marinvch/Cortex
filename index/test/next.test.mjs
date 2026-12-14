@@ -13,6 +13,7 @@ import { sectionKeep } from "../lib/sections.mjs";
 import { renderTemplate } from "../lib/placeholders.mjs";
 import { bothLayouts, newLayoutOnly } from "../../core/test/memory-fixture.js";
 import { GUARD_SCRIPT_REL, mergeGuards } from "../lib/guards.mjs";
+import { insertSection, mergeSafeToRun, renderSection, ruleFor } from "../lib/safe-to-run.mjs";
 
 // The loop reads this machine's CORTEX_PROFILE for its team-plugin row. These tests describe a repo,
 // not a machine, so a developer on a work profile must get the same answers as CI. A test that is
@@ -37,6 +38,15 @@ const INDEX = JSON.stringify({ version: "1", files: [], edges: [], areas: [], la
 function putGuards(put, settings = null) {
   put(GUARD_SCRIPT_REL, "#!/usr/bin/env bash\n");
   put(".claude/settings.json", mergeGuards(settings).text);
+}
+
+// The safe-to-run row (#715) applies to a repo that defines a command, so a served fixture that does
+// carries the list under its verification block and the allow entry for each command on it.
+function withSafeToRun(claude, commands, settings = null) {
+  return {
+    claude: insertSection(claude, renderSection(commands.map((command) => ({ command })))),
+    settings: mergeSafeToRun(settings, { allow: commands.map(ruleFor) }).text,
+  };
 }
 
 test("a bare repo starts at step one", () => {
@@ -434,7 +444,8 @@ function servedFirstPass({ put }) {
   put(".cortex/findings/2026-01-01.md");
   put("package.json", JSON.stringify({ scripts: { test: "vitest run" } }));
   put("AGENTS.md");
-  put("CLAUDE.md", "@AGENTS.md\n\n## Verifying your work\n\n| Test | `npm test` |\n");
+  const safe = withSafeToRun("@AGENTS.md\n\n## Verifying your work\n\n| Test | `npm test` |\n", ["npm test"], TASK_TESTS_SETTINGS);
+  put("CLAUDE.md", safe.claude);
   put("CONTEXT.md");
   put("REVIEW.md");
   put("intent/README.md");
@@ -443,7 +454,7 @@ function servedFirstPass({ put }) {
   put(".claude/agents/verifier.md");
   // The task-tests row (ADR 0034): the repo declares a one-shot test script, so a served pass stamped it.
   put(".claude/hooks/run-tests.sh");
-  putGuards(put, TASK_TESTS_SETTINGS);
+  putGuards(put, safe.settings);
   put(".github/workflows/ci.yml", "name: ci\n");
   put(".github/workflows/cortex-review.yml", "name: cortex-review\njobs:\n  review:\n    steps:\n      - run: node \"$CORTEX/index/cortex-review.mjs\" --since \"$BASE\"\n");
 }
@@ -472,7 +483,7 @@ test("a repo whose hooks would have no work finishes the first pass without them
     const root = repo(({ put }) => {
       servedFirstPass({ put });
       if (leftover) {
-        const settings = JSON.parse(TASK_TESTS_SETTINGS);
+        const settings = JSON.parse(withSafeToRun("## Verifying your work\n", ["npm test"], TASK_TESTS_SETTINGS).settings);
         settings.hooks.PreToolUse = [];
         putGuards(put, JSON.stringify(settings));
       }
@@ -503,7 +514,7 @@ test("on a repo with code, the agent team is a loop row like the others — open
   const closed = repo(({ put }) => {
     servedFirstPass({ put });
     put(".cortex/index/index.json", withCode);
-    put("CLAUDE.md", "@AGENTS.md\n\n## Verifying your work\n\n| Test | `npm test` |\n\n## Working as a team\n\nAgents: `tester`.\n");
+    put("CLAUDE.md", withSafeToRun("@AGENTS.md\n\n## Verifying your work\n\n| Test | `npm test` |\n\n## Working as a team\n\nAgents: `tester`.\n", ["npm test"]).claude);
   });
   assert.equal(nextSteps(closed, JSON.parse(withCode)).steps.find((s) => s.id === "loop").done, true, "the playbook in CLAUDE.md closes it");
   rmSync(closed, { recursive: true, force: true });

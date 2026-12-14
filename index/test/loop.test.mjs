@@ -841,8 +841,8 @@ test("rows that write under .claude/ say so, and only those", () => {
   }
   assert.deepEqual(
     plan.missing.filter((e) => e.protectedWrites.length).map((e) => e.id).sort(),
-    ["guards", "hooks", "task-tests", "team", "verifier"],
-    "the five .claude/ rows are what is left (no linter or typecheck, so no stop-check)",
+    ["guards", "hooks", "safe-to-run", "task-tests", "team", "verifier"],
+    "the six .claude/ rows are what is left (no linter or typecheck, so no stop-check)",
   );
   assert.ok(plan.missing.every((e) => e.protectedWrites.length), "and nothing else is missing");
   rmSync(root, { recursive: true, force: true });

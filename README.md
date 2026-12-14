@@ -50,7 +50,8 @@ Code, typing `/ship` runs Claude Code's own command, which does a different job
 `/setup-repo` indexes the codebase, writes **one findings report** — issues, gaps, recommendations,
 ranked — works out which parts of the development loop the repo is missing (a verification block in
 `CLAUDE.md`, a verifier subagent, `REVIEW.md`, a PR review workflow, hooks,
-[deny rules for actions that cannot be undone](docs/reference/what-lands.md#guards), an `intent/` home,
+[deny rules for actions that cannot be undone](docs/reference/what-lands.md#guards),
+[an approved list of commands](docs/reference/what-lands.md#safe-to-run), an `intent/` home,
 evals, control bands, [an agent team](docs/reference/what-lands.md#the-agent-team)), and then **stops and
 asks once**. Nothing in your repo is modified until you pick what to act on.
 Indexing and reporting write only under `.cortex/` — plus three `.gitignore` lines on the first

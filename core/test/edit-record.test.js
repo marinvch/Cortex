@@ -51,6 +51,7 @@ test("undoEdits walks the chain back, and refuses a file changed since", () => {
   assert.equal(undoEdits(entries, "one\r\ntwo\r\nthree\r\n").text, "one\r\n", "a CRLF checkout is written back in CRLF");
   assert.equal(undoEdits(entries, "one\ntwo\nthree\nmine\n").action, "keep");
   assert.equal(undoEdits(entries, null).action, "gone");
+  assert.equal(undoEdits(entries, "one\n").action, "gone", "a file already reverted by an interrupted removal is done");
 
   const broken = addEdit(addEdit(null, "g", "a\n", "a\nb\n", { by: "gitignore" }), "g", "a\nb\nteam\n", "a\nb\nteam\nc\n", { by: "guards" });
   assert.equal(undoEdits(broken.files.g, "a\nb\nteam\nc\n").action, "keep", "an edit between two Cortex writes stops the undo");

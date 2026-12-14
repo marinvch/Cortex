@@ -101,7 +101,7 @@ subcommand and is not judged as `rm`. The hook refuses input it cannot read. It 
 - It does not cover the PowerShell tool on Windows, or a script Claude writes first and then runs.
   The sandbox is the boundary for those.
 
-To undo it, run `cortex remove` ([below](#checking-and-removing-a-delivery)), or remove the entries, and the
+To undo it, run `cortex remove` ([above](#checking-and-removing-a-delivery)), or remove the entries, and the
 hook entry if you took it, from `.claude/settings.json` yourself.
 `claude-setup/env-file-readable` in the findings report names any `.env` file that no `Read` deny
 rule covers. It skips `.env.example`, `.env.sample` and `.env.template`. A gitignored `.env` below the

@@ -261,7 +261,8 @@ export function writeTracked(repoRoot, rel, text, { before = null, by, version =
 
 /** The text Cortex added across a path's edits, for a sentence that tells a person what to take out by hand. */
 export function addedText(entries) {
-  return entries.flatMap((e) => e.hunks.map((h) => h.cut)).filter((c) => c.trim() !== "");
+  // A hunk of bare punctuation (the comma before an inserted entry) is exact for undoing and noise for a reader.
+  return entries.flatMap((e) => e.hunks.map((h) => h.cut)).filter((c) => !/^[\s,{}[\]]*$/.test(c));
 }
 
 /**
@@ -275,6 +276,8 @@ export function addedText(entries) {
 export function undoEdits(entries, current) {
   if (current === null) return { action: "gone", why: "it is not there" };
   const last = entries[entries.length - 1];
+  // A removal interrupted after this file was reverted finds it as it was before Cortex: done.
+  if (!entries[0].created && editHash(current) === entries[0].before) return { action: "gone", why: "it is already as it was before Cortex" };
   if (editHash(current) !== last.after) {
     return { action: "keep", why: "it changed after Cortex last wrote to it, so undoing Cortex's lines would mean guessing around someone's edit" };
   }

@@ -15,8 +15,19 @@ slugify(){ printf '%s' "$1" | tr 'A-Z' 'a-z' | sed -E 's/[^a-z0-9]+/-/g; s/^-+|-
 
 # A note id is a slug of a filename with a trailing `.md` dropped first, so `Note.MD`, `note.md`
 # and a bare `[[note]]` wikilink all resolve to the same graph node. The viewer emits an identical
-# slug() into the generated HTML — that copy is pinned by the same parity test.
-note_id(){ printf '%s' "$1" | tr 'A-Z' 'a-z' | sed -E 's/\.md$//; s/[^a-z0-9]+/-/g; s/^-+|-+$//g'; }
+# slug() into the generated HTML, and mcp/lib/slug.js holds the reference noteId(); the parity test
+# pins all three.
+#
+# It differs from slugify() in one way: every byte of a non-ASCII character is kept (#745). The old
+# rule kept only [a-z0-9], so `първа.md` got an empty id and the navigator dropped the note without
+# a word. The rule is bytewise and runs in the C locale, so it gives the same id under any locale and
+# any tr or sed: ASCII is lowercased and every run of ASCII that is not [a-z0-9] becomes one `-`;
+# bytes 0x80-0xff pass through untouched. The browser's twin keeps every code point from U+0080 up,
+# which is the same set of characters. Only ASCII is case-folded, on both sides, so `Първа` and
+# `първа` are two ids: a shell in the C locale cannot fold Cyrillic, and an id that folds in the page
+# but not here would draw a link the graph calls dead. For an ASCII name it equals slugify().
+note_id(){ printf '%s' "$1" | LC_ALL=C tr 'A-Z' 'a-z' | LC_ALL=C sed -e 's/\.md$//' \
+  | LC_ALL=C tr -cs 'a-z0-9\200-\377' '-' | LC_ALL=C sed -e 's/^-*//' -e 's/-*$//'; }
 
 # The wall clock, taken in one place — the shell counterpart of core/date.js.
 #

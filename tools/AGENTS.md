@@ -61,7 +61,7 @@ script; `story-map`, which is in it, covers the catch-up through the `catch_me_u
 
 ## The copies that are deliberate, and the tests that pin them
 
-Seven rules exist in more than one place **on purpose**, because the files needing them cannot share
+Eight rules exist in more than one place **on purpose**, because the files needing them cannot share
 code. `cortex-init.sh` is a zero-dependency installer copied into other repos and parses no JSON.
 `tools/server/cortex-cron.sh` lands on a server beside only `server-setup.sh` (it reaches
 `tools/cortex-scrub.mjs` by path, or `CORTEX_SCRUB`, and skips the API call when neither is there —
@@ -70,7 +70,8 @@ in a browser. Each hook template is stamped alone into a repo that has no librar
 
 | Rule | Copies | Pinned by |
 |---|---|---|
-| the slug | `mcp/lib/slug.js` (canonical), `_cortex-lib.sh`, `cortex-init.sh`, the browser-side `slug()` in `cortex.sh` | `mcp/test/slug-parity.test.js` |
+| the slug | `mcp/lib/slug.js` (canonical), `_cortex-lib.sh`, `cortex-init.sh` | `mcp/test/slug-parity.test.js` |
+| the note id (the slug, keeping non-ASCII and folding only ASCII, #745) | `noteId` in `mcp/lib/slug.js` (canonical), `note_id` in `_cortex-lib.sh`, the browser-side `slug()` in `cortex.sh` | `mcp/test/slug-parity.test.js` |
 | the clock | `_cortex-lib.sh`, `cortex-init.sh`, `cortex-cron.sh` | `tools/test/date-parity.test.sh` |
 | the root's two names (`CORTEX_ROOT`, then `AI_OS_ROOT`) | `rootFromEnv` in `core/paths.js` (canonical), `cortex_root` in `_cortex-lib.sh`, its copy in `cortex-cron.sh` | `tools/test/cortex-root.test.sh` — the two shell copies by text, shell against JS by running both over every pairing |
 | the Core plugin tier | `CORE_PLUGINS` in `cortex-init.sh`, `plugins/cortex-core-plugins.json` | `mcp/test/manifest-parity.test.js` |

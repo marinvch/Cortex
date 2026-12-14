@@ -115,6 +115,27 @@ this project now versions independently of any package manager (see `VERSION`).
 
 ### Fixed
 
+- **The vault navigator keeps notes whose file names have no ASCII letters** (#745). A note id kept
+  only `[a-z0-9]`, so `първа.md` got an empty id and the note was dropped from the map, Notes and
+  Gaps without a word ("0 notes"). `note_id()` in `tools/_cortex-lib.sh` and the page's `slug()` now
+  keep every non-ASCII character and fold only ASCII case, bytewise and in the C locale, so the id
+  is the same under any locale and under mawk or gawk, and `[[първа]]` opens `първа.md`. The
+  reference rule is `noteId()` in `mcp/lib/slug.js`; `slugify()`, which names files and team
+  directories, is unchanged. Non-ASCII names are case-sensitive: `[[Първа]]` and `първа.md` are two
+  ids. A file name with no letter or digit at all (`---.md`) is counted in the summary line and
+  listed in Gaps instead of vanishing, ids are sorted and looked up bytewise, and a registered
+  repo whose file name holds a space is read as one file. Ids of all-ASCII names are unchanged
+  byte for byte. A name that mixes ASCII with other characters gets a new id (`Café.md` was `caf`
+  and is now `café`; `Note — draft.md` was `note-draft`), so a `[[link]]` written to the old id
+  shows as dead and should be updated. The NFC and NFD spellings of the same name (macOS can store
+  NFD) are different ids, so a link typed in one form does not reach a file named in the other.
+- **Cyrillic is kept out of the display font in the navigator and Cortex View** (#743). With a page
+  in Bulgarian, Bahnschrift's Bulgarian `locl` forms drew т as m and и as u, and spaced capitals made
+  it worse. Note titles, reader headings, markdown headings, folder and area section names and
+  badges now use the UI font in normal case and spacing; the display font stays for figures and
+  fixed Latin labels, and every display- and mono-font rule turns `locl` off (Cascadia Mono drew a
+  Cyrillic path the same way). `index/test/navigator-display-font.test.mjs` fails any rule that
+  puts the display font, capitals or wide spacing on a user-content selector, `@media` included.
 - **Cortex View no longer carries commit author names** (#741). The timeline shows a commit as its
   short id and subject, yet `index/lib/overview.mjs` asked git for `%an` and the page inlined it, so
   a published or shared page shipped the name of everyone who committed; the site sync had to blank

@@ -208,3 +208,44 @@ assert_contains "$rv" "hide-archived" "Hide archived removes the archive lane"
 assert_contains "$rv" "tap-highlights" "a tap at the note's point lights its links and rings it"
 assert_contains "$rv" "tap-stops-turn" "the cloud stops turning while a note is selected"
 assert_contains "$rv" "label-clear-of-ring" "the selected note is labelled, clear of its ring"
+
+# ── notes named in another script (#745) ───────────────────────────────────────────────────────────
+# A note id kept only [a-z0-9], so `първа.md` got an empty id and the note was dropped from the map,
+# Notes and Gaps without a word: "0 notes". The issue's reproduction, plus mixed-script names, a
+# Greek folder and a name with no letter at all, run in the C locale and in a UTF-8 one. The ids must
+# be the same bytes either way, and a [[първа]] in the reader must open the note, not a dead link.
+V5="$WORK/vault5"; mkdir -p "$V5/notes" "$V5/проекти" "$V5/projects"
+printf '# Първа\n\nвиж [[втора]], [[Mixed Име]] и [[липсва]]\n' > "$V5/notes/първа.md"
+printf '# Втора\n' > "$V5/notes/втора.md"
+printf 'back to [[първа]]\n' > "$V5/notes/Mixed Име.md"
+printf 'alpha\n' > "$V5/проекти/αβγ.md"
+printf -- '---\npath: /src/atlas\nstatus: активен\n---\nA registered repo whose file name has a space.\n' > "$V5/projects/Проект Атлас.md"
+printf 'no letters in my name\n' > "$V5/notes/---.md"
+utf8="$(locale -a 2>/dev/null | grep -ixE "en_US.utf-?8|C.utf-?8" | sort -r | head -1)"
+for loc in C "${utf8:-C}"; do
+  rm -f "$V5/cortex.html"
+  sum="$( cd "$V5" && LC_ALL="$loc" bash "$REPO_ROOT/tools/cortex.sh" "$V5" 2>&1 </dev/null )"; sum="${sum%%$'\n'*}"
+  cy="$(node -e '
+const h = require("fs").readFileSync(process.argv[1], "utf8"), s = h.indexOf("const DATA=") + 11;
+const d = JSON.parse(h.slice(s, h.indexOf("\n", s)).replace(/;\s*$/, ""));
+const out = [], real = d.nodes.filter((n) => n.real), has = (a, b) => d.edges.some((e) => e.source === a && e.target === b && e.kind === "link");
+out.push("ids=" + real.map((n) => n.id).sort().join(","));
+if (has("първа", "втора") && has("първа", "mixed-Име") && has("mixed-Име", "първа")) out.push("links");
+if (d.stats.dead === 1 && d.stats.deadList[0] === "липсва") out.push("one-dead");
+if ((d.stats.skipped || []).join() === "notes/---.md") out.push("skipped-listed");
+// The page resolves a [[link]] with its own slug(); it has to land on the id the shell wrote.
+const slug = new Function("return " + h.match(/function slug\(s\)\{[^\n]*?\}(?=\n)/)[0])();
+if (["втора", "Mixed Име", "първа.md"].every((t) => real.some((n) => n.id === slug(t)))) out.push("reader-resolves");
+if (d.repos.length === 1 && d.repos[0].status === "активен") out.push("repo-with-space");
+process.stdout.write(out.join(" "));
+' "$V5/cortex.html" 2>&1)"
+  assert_contains "$sum" "5 notes · 4 links" "LC_ALL=$loc: the summary counts the Cyrillic and Greek notes and their links, the dead one included"
+  assert_contains "$sum" "1 skipped" "LC_ALL=$loc: a file name with no letter is counted, not dropped silently"
+  assert_contains "$cy" "ids=mixed-Име,αβγ,Проект-Атлас,втора,първа" "LC_ALL=$loc: non-ASCII names keep their letters as their ids"
+  assert_contains "$cy" "links" "LC_ALL=$loc: wikilinks between Cyrillic notes are real links"
+  assert_contains "$cy" "one-dead" "LC_ALL=$loc: only the missing note is a dead link"
+  assert_contains "$cy" "skipped-listed" "LC_ALL=$loc: the skipped file is listed for the Gaps tab"
+  assert_contains "$cy" "reader-resolves" "LC_ALL=$loc: the reader's slug() opens the same notes"
+  assert_contains "$cy" "repo-with-space" "LC_ALL=$loc: a registered repo whose file name has a space is read as one file"
+done
+[ -n "$utf8" ] || echo "  (no UTF-8 locale installed: the Cyrillic case ran in the C locale only)"

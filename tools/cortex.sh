@@ -47,9 +47,13 @@ FILES="$(knowledge_files "$ROOT")"
 # Every other note with that name is keyed by its whole path, `audits-2026-03-02`. If that keyed id
 # is itself taken (a real note called audits-2026-03-02.md), it gets `-2`, `-3`… in path order.
 # Gaps lists every collision, so a link that opens the "wrong" one can be made explicit.
-RAW="$TMP/raw"; : >"$RAW"; COLL="$TMP/coll"; : >"$COLL"
+# A file name with no letter or digit at all, ASCII or not (`---.md`, `!.md`), has an empty id and
+# cannot be a node: no [[link]] could name it. It is not dropped silently: the summary line counts it
+# and Gaps lists it.
+RAW="$TMP/raw"; : >"$RAW"; COLL="$TMP/coll"; : >"$COLL"; SKIP="$TMP/skip"; : >"$SKIP"
 while IFS= read -r f; do [ -z "$f" ] && continue
-  rel="${f#./}"; base="$(basename "$f")"; id="$(note_id "$base")"; [ -z "$id" ] && continue
+  rel="${f#./}"; base="$(basename "$f")"; id="$(note_id "$base")"
+  [ -z "$id" ] && { printf '%s\n' "$rel" >> "$SKIP"; continue; }
   lab="$(label_of "$f")"; top="${rel%%/*}"; [ "$top" = "$rel" ] && top="."
   dir="${rel%/*}"; [ "$dir" = "$rel" ] && dir="."
   dt="-"; case "$base" in [0-9][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9]*) dt="${base%"${base#??????????}"}";; esac
@@ -65,22 +69,24 @@ LC_ALL=C awk -F'\t' -v OFS='\t' '
 cut -f1 "$RAW" | LC_ALL=C sort -u > "$TMP/taken"
 while IFS=$'\t' read -r id lab rel lay dt dir own; do
   if [ "$own" = 0 ]; then plain="$id"; id="$(note_id "$rel")"; k="$id"; n=2
-    while grep -qx "$k" "$TMP/taken"; do k="$id-$n"; n=$((n+1)); done
+    while grep -qxF -- "$k" "$TMP/taken"; do k="$id-$n"; n=$((n+1)); done
     id="$k"; printf '%s\n' "$id" >> "$TMP/taken"
     owner="$(awk -F'\t' -v p="$plain" '$1==p && $7==1 {print $3; exit}' "$RAW.o")"
     printf '%s\t%s\t%s\t%s\n' "$plain" "$owner" "$rel" "$id" >> "$COLL"
   fi
   printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$id" "$lab" "$rel" "$lay" "$dt" "$dir" >> "$NODES"
 done < "$RAW.o"
-KNOWN="$TMP/k"; cut -f1 "$NODES" | sort -u > "$KNOWN"
+# Every sort and lookup of ids is bytewise: an id can hold UTF-8 (#745), and `sort -u` in a UTF-8 locale
+# drops a line that merely collates equal to its neighbour. -F because an id is a name, not a pattern.
+KNOWN="$TMP/k"; cut -f1 "$NODES" | LC_ALL=C sort -u > "$KNOWN"
 
 while IFS=$'\t' read -r sid _ rel _; do [ -z "$sid" ] && continue
   awk '/^[[:space:]]*```/{fc=!fc;next} fc{next} /<!--/{next}
     { gsub(/`[^`]*`/,""); while(match($0,/\[\[[^]]+\]\]/)){ln=substr($0,RSTART+2,RLENGTH-4);sub(/\|.*/,"",ln);sub(/#.*/,"",ln);print ln;$0=substr($0,RSTART+RLENGTH)} }' "$rel" \
   | while IFS= read -r tgt; do tid="$(note_id "$tgt")"; [ -z "$tid" ]&&continue; [ "$tid" = "$sid" ]&&continue; printf '%s\t%s\n' "$sid" "$tid" >>"$EDGES"; done
 done < "$NODES"
-sort -u "$EDGES" -o "$EDGES"
-ind(){ grep -c "	$1\$" "$EDGES"; }
+LC_ALL=C sort -u "$EDGES" -o "$EDGES"
+ind(){ cut -f2 "$EDGES" | grep -cxF -- "$1"; }
 
 # ── implicit links ─────────────────────────────────────────────────────────────────────────────
 # Most of a vault is dated notes nobody wikilinks, and a map of them is a scatter of unconnected
@@ -155,22 +161,25 @@ while IFS=$'\t' read -r id lab file lay dt dir o i m; do [ -z "$id" ]&&continue
   [ "$d" -eq 0 ] && [ "$m" -eq 0 ] && ISO=$((ISO+1))
 done < "$TMP/nd"
 DEAD_JSON=""; DCOUNT=0
-for tid in $(cut -f2 "$EDGES"|sort -u); do grep -qx "$tid" "$KNOWN" && continue
+for tid in $(cut -f2 "$EDGES"|LC_ALL=C sort -u); do grep -qxF -- "$tid" "$KNOWN" && continue
   i="$(ind "$tid")"; NODE_JSON="$NODE_JSON{\"id\":\"$tid\",\"label\":\"$tid\",\"file\":\"(missing)\",\"layer\":\"Missing\",\"color\":\"#ef4444\",\"real\":false,\"r\":4,\"deg\":$i,\"out\":0,\"in\":$i,\"ideg\":0,\"date\":\"\",\"folder\":\"\",\"body\":\"\"},"
   DEAD_JSON="$DEAD_JSON\"$tid\","; DCOUNT=$((DCOUNT+1)); done
 EDGE_JSON=""; while IFS=$'\t' read -r s t; do [ -z "$s" ]&&continue; EDGE_JSON="$EDGE_JSON{\"source\":\"$s\",\"target\":\"$t\",\"kind\":\"link\"},"; done < "$EDGES"
 while IFS=$'\t' read -r s t k; do [ -z "$s" ]&&continue; EDGE_JSON="$EDGE_JSON{\"source\":\"$s\",\"target\":\"$t\",\"kind\":\"$k\"},"; done < "$IMPL"
 
 # repos (registered codebase brains)
-REPO_JSON=""; for rf in $(grep -lER '^path:' projects 2>/dev/null|sort -u); do
+# One file per line, not word-split: `projects/Проект Атлас.md` was read as two files that do not exist.
+REPO_JSON=""; while IFS= read -r rf; do [ -z "$rf" ] && continue
   nm="$(label_of "$rf"|jesc)"; pth="$(fmval "$rf" path|jesc)"; stk="$(fmval "$rf" stack|jesc)"; st="$(fmval "$rf" status|jesc)"
-  REPO_JSON="$REPO_JSON{\"name\":\"$nm\",\"path\":\"$pth\",\"stack\":\"$stk\",\"status\":\"$st\"},"; done
+  REPO_JSON="$REPO_JSON{\"name\":\"$nm\",\"path\":\"$pth\",\"stack\":\"$stk\",\"status\":\"$st\"},"; done <<< "$(grep -lER '^path:' projects 2>/dev/null | LC_ALL=C sort -u)"
 
 COLL_JSON=""; while IFS=$'\t' read -r pl ow fl as; do [ -z "$pl" ]&&continue
   COLL_JSON="$COLL_JSON{\"id\":\"$pl\",\"owner\":\"$(printf '%s' "$ow"|jesc)\",\"file\":\"$(printf '%s' "$fl"|jesc)\",\"as\":\"$as\"},"; done < "$COLL"
+SKIP_JSON=""; while IFS= read -r sk; do [ -z "$sk" ]&&continue; SKIP_JSON="$SKIP_JSON\"$(printf '%s' "$sk"|jesc)\","; done < "$SKIP"
+SC=$(wc -l <"$SKIP"|tr -d ' ')
 NC=$(wc -l <"$NODES"|tr -d ' '); EC=$(wc -l <"$EDGES"|tr -d ' '); IC=$(wc -l <"$IMPL"|tr -d ' ')
 CC=$(grep -c '	chain$' "$IMPL"); MC=$(grep -c '	mention$' "$IMPL")
-DATA="{\"nodes\":[${NODE_JSON%,}],\"edges\":[${EDGE_JSON%,}],\"repos\":[${REPO_JSON%,}],\"stats\":{\"notes\":$NC,\"links\":$EC,\"implicit\":$IC,\"chain\":$CC,\"mention\":$MC,\"dead\":$DCOUNT,\"deadList\":[${DEAD_JSON%,}],\"orphans\":[${ORPH%,}],\"isolated\":$ISO,\"collisions\":[${COLL_JSON%,}],\"generated\":\"$GENERATED\"}}"
+DATA="{\"nodes\":[${NODE_JSON%,}],\"edges\":[${EDGE_JSON%,}],\"repos\":[${REPO_JSON%,}],\"stats\":{\"notes\":$NC,\"links\":$EC,\"implicit\":$IC,\"chain\":$CC,\"mention\":$MC,\"dead\":$DCOUNT,\"deadList\":[${DEAD_JSON%,}],\"orphans\":[${ORPH%,}],\"isolated\":$ISO,\"collisions\":[${COLL_JSON%,}],\"skipped\":[${SKIP_JSON%,}],\"generated\":\"$GENERATED\"}}"
 
 # The palette and the font stacks below are Cortex View's, character for character — the three
 # :root blocks are what view-html.mjs builds from THEMES, and navigator-tokens.test.mjs holds them
@@ -190,13 +199,13 @@ cat > "$OUT" <<'HTMLA'
 @media (prefers-reduced-motion:reduce){*{transition-duration:0s!important;animation-duration:0s!important}}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:15px/1.55 var(--f-ui);-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
 body{overflow:hidden;display:flex;flex-direction:column}
-code,.mono{font-family:var(--f-mono);font-size:13.5px}
+code,.mono{font-family:var(--f-mono);font-feature-settings:"locl" 0;font-size:13.5px}
 button{font:inherit;color:inherit}
 :focus-visible{outline:3px solid var(--focus);outline-offset:2px}
 /* top bar */
 #top{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;padding:8px 20px;min-height:60px;flex:0 0 auto;border-bottom:1px solid var(--line);background:var(--bg);position:relative;z-index:20}
 #brand{display:flex;align-items:baseline;gap:10px;white-space:nowrap}
-#brand b{font:600 22px/1 var(--f-display);letter-spacing:.24em;color:var(--ink)}
+#brand b{font:600 22px/1 var(--f-display);font-feature-settings:"locl" 0;letter-spacing:.24em;color:var(--ink)}
 #brand span{font-size:15px;color:var(--ink-2)}
 #tabs{display:flex;gap:2px;flex-wrap:wrap;min-width:0}
 .tab{appearance:none;border:0;background:transparent;padding:8px 12px;border-radius:8px;cursor:pointer;color:var(--ink-2);font-size:14px;font-weight:550;white-space:nowrap;transition:color .12s,background .12s}
@@ -218,14 +227,14 @@ button{font:inherit;color:inherit}
 #v-map.on{display:grid;grid-template-columns:minmax(0,clamp(240px,19vw,320px)) minmax(0,1fr) minmax(0,clamp(260px,21vw,360px));grid-template-rows:minmax(0,1fr)}
 .col{min-width:0;overflow-x:hidden;overflow-wrap:break-word;overflow-y:auto;padding:22px 24px 40px;scrollbar-width:thin;scrollbar-color:var(--line) transparent;min-height:0}
 #ovl{border-right:1px solid var(--line-2)}#ovr{border-left:1px solid var(--line-2)}
-.sh{display:flex;align-items:center;gap:10px;margin:0 0 14px;font:600 14px/1.2 var(--f-display);letter-spacing:.16em;text-transform:uppercase;color:var(--label)}
+.sh{display:flex;align-items:center;gap:10px;margin:0 0 14px;font:600 14px/1.2 var(--f-display);font-feature-settings:"locl" 0;letter-spacing:.16em;text-transform:uppercase;color:var(--label)}
 .sh small{font:500 13px var(--f-ui);letter-spacing:.02em;text-transform:none;color:var(--ink-2)}
 .sh::after{content:"";flex:1;height:1px;background:var(--line)}
 .sh.gap{margin-top:30px}
 .vt{padding:0 0 15px;margin:0 0 15px;border-bottom:1px solid var(--line-2)}
 .vk{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;font-size:13px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-2);font-weight:600}
 .vk .aside{margin-left:auto;letter-spacing:.02em;text-transform:none;font-weight:500;text-align:right}
-.vv{font:600 40px/1.1 var(--f-display);letter-spacing:.01em;color:var(--ink);font-variant-numeric:tabular-nums;margin-top:4px}
+.vv{font:600 40px/1.1 var(--f-display);font-feature-settings:"locl" 0;letter-spacing:.01em;color:var(--ink);font-variant-numeric:tabular-nums;margin-top:4px}
 .vv small{font-size:18px;color:var(--ink-2);margin-left:8px;letter-spacing:.04em}
 .vv.bad{color:var(--bad)}.vv.sm{font-size:24px;margin-top:6px}
 .bar{height:8px;border-radius:99px;background:var(--surface-2);margin-top:9px;overflow:hidden;border:1px solid var(--line-2)}
@@ -261,8 +270,8 @@ button.lg[aria-pressed=false] .sw{background:transparent!important;outline:2px s
 .tl{list-style:none;margin:0;padding:0}
 .tl li{display:grid;grid-template-columns:minmax(0,100px) minmax(0,1fr);gap:12px;padding:8px 6px;margin:0 -6px;border-bottom:1px solid var(--line-2);font-size:14px;line-height:1.45;cursor:pointer;border-radius:6px}
 .tl li:hover{background:var(--surface-2)}
-.tl .when{font:500 13px/1.45 var(--f-mono);color:var(--label);font-variant-numeric:tabular-nums}
-.tl .tag{display:block;overflow-wrap:anywhere;font:500 13px/1.45 var(--f-mono);color:var(--ink-2)}
+.tl .when{font:500 13px/1.45 var(--f-mono);font-feature-settings:"locl" 0;color:var(--label);font-variant-numeric:tabular-nums}
+.tl .tag{display:block;overflow-wrap:anywhere;font:500 13px/1.45 var(--f-mono);font-feature-settings:"locl" 0;color:var(--ink-2)}
 .tl .tt{color:var(--ink);overflow-wrap:anywhere}
 .hint2{font-size:14px;color:var(--ink-2);margin:12px 0 0;line-height:1.5}
 #tip{position:fixed;pointer-events:none;background:var(--raised);border:1px solid var(--line);border-radius:11px;box-shadow:var(--shadow);padding:10px 12px;font-size:13.5px;max-width:min(340px,calc(100vw - 24px));display:none;z-index:40}
@@ -271,7 +280,7 @@ button.lg[aria-pressed=false] .sw{background:transparent!important;outline:2px s
 #tip .m b{color:var(--ink);font-weight:600}
 /* notes list + reader */
 .list{width:320px;flex:0 0 320px;border-right:1px solid var(--line-2);overflow-y:auto;padding:12px 10px 40px;background:var(--surface);scrollbar-width:thin}
-.list .sect{font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:var(--label);margin:16px 8px 5px;font-weight:600;display:flex}
+.list .sect{font-size:13px;color:var(--label);margin:16px 8px 5px;font-weight:600;display:flex}
 .list .sect .n{margin-left:auto;font-weight:500;color:var(--ink-2)}
 .row{padding:6px 9px;border-radius:8px;cursor:pointer;display:flex;gap:9px;align-items:center;font-size:14px;color:var(--ink);transition:background .1s}
 .row:hover{background:var(--surface-2)}
@@ -280,8 +289,8 @@ button.lg[aria-pressed=false] .sw{background:transparent!important;outline:2px s
 .row .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #reader{flex:1;overflow-y:auto;padding:34px 40px 70px;scrollbar-width:thin}
 #reader .inner{max-width:760px}
-#reader h1.nt{font:600 30px/1.2 var(--f-display);margin:0 0 4px;letter-spacing:.01em;overflow-wrap:anywhere}
-#reader .path{color:var(--ink-2);font-size:13.5px;margin-bottom:14px;overflow-wrap:anywhere;font-family:var(--f-mono)}
+#reader h1.nt{font:600 30px/1.25 var(--f-ui);margin:0 0 4px;overflow-wrap:anywhere}
+#reader .path{color:var(--ink-2);font-size:13.5px;margin-bottom:14px;overflow-wrap:anywhere;font-family:var(--f-mono);font-feature-settings:"locl" 0}
 #reader .acts{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 18px}
 .btn{appearance:none;border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:6px 12px;font-size:14px;cursor:pointer;color:var(--ink)}
 .btn:hover{border-color:var(--acc)}.btn.bad{color:var(--bad);border-color:currentColor}
@@ -289,7 +298,7 @@ button.lg[aria-pressed=false] .sw{background:transparent!important;outline:2px s
 .conn .k{font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--label);font-weight:600;margin:8px 0 6px}
 .conn .k:first-child{margin-top:0}
 .md{font-size:15.5px;line-height:1.65}
-.md h1,.md h2,.md h3,.md h4,.md h5,.md h6{font-family:var(--f-display);line-height:1.25;margin:26px 0 10px}
+.md h1,.md h2,.md h3,.md h4,.md h5,.md h6{line-height:1.3;margin:26px 0 10px}
 .md h1{font-size:24px}.md h2{font-size:20px;border-bottom:1px solid var(--line-2);padding-bottom:5px}.md h3{font-size:17px}.md h4,.md h5,.md h6{font-size:15.5px}
 .md a{color:var(--acc);text-decoration:none;cursor:pointer}.md a:hover{text-decoration:underline}
 .md a.wl{border-bottom:1px dotted var(--acc)}.md a.wl.dead{color:var(--bad);border-color:var(--bad)}
@@ -301,7 +310,7 @@ button.lg[aria-pressed=false] .sw{background:transparent!important;outline:2px s
 /* primitives */
 .kpi{display:flex;flex-wrap:wrap;gap:9px;margin:0 0 6px}
 .kpi .k{background:var(--surface);border:1px solid var(--line-2);border-radius:12px;padding:11px 15px;min-width:110px}
-.kpi .k b{display:block;font:600 28px/1.15 var(--f-display);font-variant-numeric:tabular-nums}
+.kpi .k b{display:block;font:600 28px/1.15 var(--f-display);font-feature-settings:"locl" 0;font-variant-numeric:tabular-nums}
 .kpi .k span{font-size:13px;color:var(--ink-2);text-transform:uppercase;letter-spacing:.06em;font-weight:600}
 .kpi .k.bad b{color:var(--bad)}
 .chip{display:inline-flex;align-items:center;gap:6px;background:var(--surface-2);border:1px solid var(--line-2);border-radius:99px;padding:4px 11px;margin:0 6px 6px 0;font-size:13.5px;color:var(--ink);cursor:pointer;transition:border-color .1s;max-width:100%;overflow-wrap:anywhere}
@@ -311,10 +320,10 @@ button.lg[aria-pressed=false] .sw{background:transparent!important;outline:2px s
 .chip small{color:var(--ink-2);font-size:13px}
 .card{background:var(--surface);border:1px solid var(--line-2);border-radius:14px;padding:16px 18px;margin-bottom:10px;max-width:640px}
 .card h3{margin:0 0 5px;font-size:16px;font-weight:600}
-.card .s{color:var(--ink-2);font-size:14px}.card .p{color:var(--ink-2);font-size:14px;margin-top:2px;overflow-wrap:anywhere;font-family:var(--f-mono)}
+.card .s{color:var(--ink-2);font-size:14px}.card .p{color:var(--ink-2);font-size:14px;margin-top:2px;overflow-wrap:anywhere;font-family:var(--f-mono);font-feature-settings:"locl" 0}
 .card .foot{margin-top:10px}
-.badge{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--ink-2);border:1px solid var(--line);border-radius:99px;padding:2px 9px;font-weight:600}
-h2.vh{margin:34px 0 6px;font:600 15px var(--f-display);letter-spacing:.14em;text-transform:uppercase;color:var(--label)}
+.badge{font-size:13px;color:var(--ink-2);border:1px solid var(--line);border-radius:99px;padding:2px 9px;font-weight:600}
+h2.vh{margin:34px 0 6px;font:600 15px var(--f-display);font-feature-settings:"locl" 0;letter-spacing:.14em;text-transform:uppercase;color:var(--label)}
 h2.vh:first-child{margin-top:0}
 .hint{color:var(--ink-2);font-size:14px;margin:0 0 14px;max-width:680px;line-height:1.6}
 code{background:var(--surface-2);border:1px solid var(--line-2);border-radius:6px;padding:2px 7px;color:var(--ink);overflow-wrap:anywhere}
@@ -364,7 +373,7 @@ printf 'const DATA=%s;\n' "$DATA" | sed 's#</#<\\/#g' >> "$OUT"
 cat >> "$OUT" <<'HTMLB'
 const D=DATA,S=D.stats,root=document.documentElement,ce=s=>document.getElementById(s);
 function esc(s){return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
-function slug(s){return s.toLowerCase().replace(/\.md$/,'').replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'');}
+function slug(s){return s.replace(/[A-Z]+/g,c=>c.toLowerCase()).replace(/\.md$/,'').replace(/[^a-z0-9\u0080-\uffff]+/g,'-').replace(/^-+|-+$/g,'');}
 const fmt=n=>Number(n).toLocaleString('en-US'),plural=(n,w)=>fmt(n)+' '+w+(n===1?'':'s');
 const css=v=>getComputedStyle(root).getPropertyValue(v).trim();
 const REDUCED=typeof matchMedia==='function'&&matchMedia('(prefers-reduced-motion:reduce)').matches;
@@ -448,6 +457,8 @@ function buildGaps(){const p=ce('gpane'),orph=D.nodes.filter(n=>n.real&&n.deg===
   h+=co.length?co.map(c=>'<div style="margin:0 0 6px">'+chip(c.id,c.owner+' — opens')+chip(c.as,c.file)+'</div>').join(''):'<span class="hint">None.</span>';
   h+='<h2 class="vh">Dead links to fix</h2><div class="hint">Links pointing at notes that don\'t exist. Create the note, fix the typo, or remove the link.</div>';
   h+=S.dead?S.deadList.map(t=>'<span class="chip bad">'+esc(t)+'</span>').join(''):'<span class="hint">None.</span>';
+  const sk=S.skipped||[];
+  if(sk.length)h+='<h2 class="vh">Not on the map</h2><div class="hint">A file name with no letter or digit in it gives no id, so no [[link]] can reach the note. Rename it.</div>'+sk.map(f=>'<span class="chip bad">'+esc(f)+'</span>').join('');
   p.innerHTML=h;p.querySelectorAll('.chip[data-id]').forEach(el=>el.onclick=()=>openNote(el.dataset.id));}
 
 // ---- vitals (left) and legend, recent, hubs (right) ----
@@ -750,7 +761,7 @@ window.NAV={shown:()=>VIS.reduce((a,v)=>a+v,0),labels:()=>LABELS,opt,DRAW,refilt
 </script></body></html>
 HTMLB
 rm -rf "$TMP"
-echo "✓ wrote $OUT  ($NC notes · $EC links + $IC implicit · $DCOUNT dead)"
+echo "✓ wrote $OUT  ($NC notes · $EC links + $IC implicit · $DCOUNT dead$([ "$SC" -gt 0 ] && printf ' · %s skipped, no letter or digit in the file name: see Gaps' "$SC"))"
 # try to open in the default browser
 ( command -v cygstart >/dev/null && cygstart "$OUT" ) 2>/dev/null \
  || ( command -v xdg-open >/dev/null && xdg-open "$OUT" ) 2>/dev/null \

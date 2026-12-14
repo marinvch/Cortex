@@ -26,6 +26,19 @@ this project now versions independently of any package manager (see `VERSION`).
   gitignored ones included. Four permissions-page rules back it, each quoting its sentence:
   `permission.order.deny-ask-allow`, `permission.bash.not-a-boundary`,
   `permission.bash.other-spelling-unmatched` and `permission.read-deny.blocks-file`.
+
+- **`cortex-review` cites new dependencies and text addressed to an AI agent** (#736). Two citation
+  kinds join the lowered-bar lines, read from the same change set. `new-dependency` is an added
+  entry in a manifest's dependency section: package.json, pyproject.toml, requirements*.txt, go.mod,
+  Cargo.toml, pom.xml, build.gradle(.kts), Gemfile and *.csproj. It names the package and the line
+  and says what to verify: that it exists, is the package meant and is a current major. Nothing is
+  looked up, and a version bump (the same name removed and added) gives none. `instruction-text`
+  is an added line, or a commit message under `--since`, matching a short anchored list of phrases
+  that speak to a model rather than a person. Under `docs/`, in a test or in a fixture it is still
+  cited, with a note that it is usually an example. Both print in the CLI output and so in the
+  `cortex-review.yml` job summary, appear in `--json` as `newDependencies` and `instructionText`,
+  and never move the exit code, with `CORTEX_REVIEW_BLOCKING` on or off.
+
 - **A hook that refuses with `exit 1` on an event that can block is reported** (#731). The new
   `claude-setup/blocking-hook-exit-1` finding covers `PreToolUse`, `Stop`, `SubagentStop`,
   `TaskCompleted` and `UserPromptSubmit` command hooks whose script refuses with `exit 1`, names

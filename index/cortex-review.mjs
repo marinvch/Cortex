@@ -11,7 +11,10 @@
 //
 // With a change set it also cites the lines where the change may have lowered the bar it is judged
 // against: a suppression added, a test skipped or removed, an assertion stripped, a threshold edited
-// down (lib/lowered-bar.mjs). Cited, never judged, and the exit code does not move.
+// down (lib/lowered-bar.mjs). It cites two more kinds of line a review of the logic reads past: a
+// dependency added to a manifest (lib/new-dependency.mjs, no network), and text addressed to an AI
+// agent rather than a person (lib/instruction-text.mjs). Cited, never judged, and the exit code
+// does not move.
 //
 // Read-only in the strongest sense: it writes nothing, not even under .cortex/.
 //
@@ -23,6 +26,8 @@ import { join } from "node:path";
 import { reviewContext, citationDrift } from "./lib/review.mjs";
 import { changedDiff, changedFiles, failureLines, gitReader } from "./lib/changed.mjs";
 import { loweredBar } from "./lib/lowered-bar.mjs";
+import { manifestOf, newDependencies } from "./lib/new-dependency.mjs";
+import { instructionText } from "./lib/instruction-text.mjs";
 import { ruleLedger } from "./lib/rule-ledger.mjs";
 import { openTarget } from "./lib/open.mjs";
 
@@ -266,6 +271,44 @@ const r = reviewContext(index, changed, { readText });
 const bar = changedDiff(root, { paths, staged: args.staged, since: args.since, git: run });
 r.loweredBar = { read: bar.failures.length === 0, citations: loweredBar(bar.diff) };
 
+// A manifest is read whole, so each added line knows which section it sits in (lib/new-dependency.mjs).
+// Only the manifests: the rest of the change has no use for the width. A moved manifest brings the
+// path it moved from, or -M has nothing to pair it with and every dependency in it reads as new.
+const renamedFrom = new Map();
+let renameSource = null;
+for (const raw of bar.diff.split("\n")) {
+  const line = raw.replace(/\r$/, "");
+  const from = /^rename from (.+)$/.exec(line);
+  const to = /^rename to (.+)$/.exec(line);
+  if (from) renameSource = from[1];
+  else if (to && renameSource) {
+    renamedFrom.set(to[1], renameSource);
+    renameSource = null;
+  }
+}
+const manifests = changed.filter((p) => manifestOf(p));
+const manifestSpec = [...new Set([...manifests, ...manifests.map((p) => renamedFrom.get(p)).filter(Boolean)])];
+const wide = manifests.length
+  ? changedDiff(root, { paths, staged: args.staged, since: args.since, git: run, context: 100000, only: manifestSpec })
+  : { diff: "", failures: [] };
+r.newDependencies = { read: wide.failures.length === 0 && bar.failures.length === 0, citations: newDependencies(wide.diff) };
+
+// The commit messages of the range, which the diff does not hold. Only --since names a range.
+let messages = [];
+let messagesRead = false;
+if (args.since) {
+  const log = run(["log", "--no-color", "--format=%h%x1f%B%x1e", `${args.since}..HEAD`]);
+  if (!log.error) {
+    messagesRead = true;
+    messages = log.out
+      .split("\x1e")
+      .map((s) => s.replace(/^\s+/, ""))
+      .filter(Boolean)
+      .map((s) => ({ sha: s.split("\x1f")[0], body: s.split("\x1f").slice(1).join("\x1f") }));
+  }
+}
+r.instructionText = { read: bar.failures.length === 0, messagesRead, citations: instructionText(bar.diff, { messages }) };
+
 const BAR_TITLES = {
   suppression: "a check switched off",
   "skipped-test": "a test skipped",
@@ -306,6 +349,48 @@ function printLoweredBar() {
   console.log(`It is the line a review of the logic does not look at, so it is the one to ask about.`);
 }
 
+function printCitations(citations) {
+  for (const c of citations.slice(0, BAR_SHOWN)) {
+    console.log(`      ${c.path}:${c.line}  ${c.text}`);
+    console.log(`          ${c.note}`);
+  }
+  if (citations.length > BAR_SHOWN) {
+    const rest = citations.slice(BAR_SHOWN);
+    console.log(`      ... and ${rest.length} more in ${new Set(rest.map((c) => c.path)).size} place(s) — --json lists every one`);
+  }
+}
+
+// Two more kinds of line a review of the logic reads past. The diff's failure was already reported
+// above, so an unread diff is one sentence here.
+function printAddedLines() {
+  const deps = r.newDependencies;
+  const text = r.instructionText;
+  if (!deps.read) {
+    console.log(`\nThe manifests could not be read in full, so no dependency was looked for.`);
+  } else if (!deps.citations.length) {
+    console.log(`\nNo line of this change adds a dependency to a manifest this reads (package.json, pyproject.toml,`);
+    console.log(`requirements*.txt, go.mod, Cargo.toml, pom.xml, build.gradle, Gemfile, *.csproj). Lockfiles and`);
+    console.log(`version catalogs are not read.`);
+  } else {
+    console.log(`\nDependencies this change adds (${deps.citations.length}) — nothing was looked up, so verify each:\n`);
+    printCitations(deps.citations);
+  }
+  if (!text.read) {
+    console.log(`\nThe diff could not be read, so no line was looked at for text addressed to an AI agent.`);
+    return;
+  }
+  const where = text.messagesRead ? "line or commit message" : "line";
+  if (!text.citations.length) {
+    console.log(`\nNo added ${where} matches the short list of phrases addressed to an AI agent. A reworded`);
+    console.log(`instruction is invisible here${text.messagesRead ? "" : ", and commit messages are read only with --since"}.`);
+  } else {
+    console.log(`\nText addressed to an AI agent, not a person (${text.citations.length}) — read each as the next agent will:\n`);
+    printCitations(text.citations);
+    console.log(`\nA match is not an attack. A test of an injection filter has to contain one, and a doc about`);
+    console.log(`prompt injection quotes the phrases. What it is decides whether it stays.`);
+  }
+}
+
 if (args.json) {
   console.log(JSON.stringify(r, null, 2));
   process.exit(0);
@@ -317,6 +402,7 @@ if (!r.hasContextLayer) {
   console.log(`There is nothing to review the change against. Run /setup-repo to add one.`);
   // The lines below are read from the diff and need no context layer.
   printLoweredBar();
+  printAddedLines();
   process.exit(0);
 }
 
@@ -358,3 +444,4 @@ if (r.stale.length) {
 }
 
 printLoweredBar();
+printAddedLines();

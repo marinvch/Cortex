@@ -27,13 +27,15 @@
 //
 // This is one of the scripts in index/ that write outside `.cortex/` (the others include `cortex-guards.mjs`,
 // `cortex-stamps.mjs update` and `cortex-section.mjs --replace`), and it writes one file: `.claude/settings.json`, through a temp file
-// renamed into place, so an interrupted run leaves the old file whole. Committing it does not install
+// renamed into place, so an interrupted run leaves the old file whole, and records the two entries in
+// `.cortex/edits.json`, which is how removal takes them out again (#717). Committing it does not install
 // anything for anyone — each teammate still installs once — and the output says so.
 //
 // Exit codes: 1 for a bad argument, 2 for a settings file it will not write into.
 
-import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { writeTracked } from "../core/edit-record.js";
 import { openTarget } from "./lib/open.mjs";
 import { SETTINGS_REL, mergeSharedPlugin, sharedPluginSource, sharedPluginStatus, teamServed } from "./lib/shared-plugin.mjs";
 
@@ -144,13 +146,10 @@ if (!merged.added.length) {
   process.exit(0);
 }
 
-mkdirSync(dirname(abs), { recursive: true });
-const tmp = `${abs}.cortex-tmp`;
+// Recorded in .cortex/edits.json in the same act, so removal can take exactly these entries out (#717).
 try {
-  writeFileSync(tmp, merged.text);
-  renameSync(tmp, abs);
+  writeTracked(root, SETTINGS_REL, merged.text, { before, by: "team-plugin" });
 } catch (e) {
-  rmSync(tmp, { force: true });
   refuse(`could not write ${SETTINGS_REL}: ${e.message}\nNothing was written.`, 2);
 }
 

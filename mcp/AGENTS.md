@@ -29,6 +29,8 @@ the repo by commit count, and — like every other part — **dependency-free**.
 | `cortex catch-up` | notes and history since a date | a repo or a vault |
 | `cortex graph <op>` | the `graph` tool's answer: `stats`, `node`, `neighbors`, `cluster`, `hubs`, `bridges`, `path`, and `callers`, `callees`, `defines` from `index.symbols` (`core/symbol-calls.js`); `--json`. Exit 2 on a missing or stale index, or no symbols for those three. Read-only | a repo, its index |
 | `cortex graph story\|stories-for\|risk` | the story ops, from the team-brain; exit 2 when no links are published or this repo's are behind HEAD | a root, a team |
+| `cortex check` | compare what Cortex stamped and merged into `--target` (default the cwd) with what this release delivers; prints `matches` (exit 0) or the differences (exit 1); exit 2 with no record. Read-only | a checkout |
+| `cortex remove` | print what removal would delete and revert in `--target`; `--write` does it. Exit 1 when anything is kept | a checkout |
 
 ## Invariants
 
@@ -383,6 +385,14 @@ the repo by commit count, and — like every other part — **dependency-free**.
   findings offer a tier from the index alone, because the index may not read the machine
   ([`index/AGENTS.md`](../index/AGENTS.md)); this is the machine's half, and
   `/setup-repo` and `/connect-mcp` ask it before they offer one.
+- **`check` and `remove` open no brain and decide nothing here** (#717). A delivery is a fact about one
+  checkout, so neither needs a root. Both read `.cortex/stamps.json` and `.cortex/edits.json` through
+  `core/delivery.js`, whose header holds every rule removal keeps: a stamped file is deleted only at
+  its recorded hash, a shared file is reverted only when it is exactly what Cortex last left, and
+  nothing is written without `--write`. That is why the stamp record's reader moved to
+  `core/stamp-record.js`: this package may not import `index/lib/stamps.mjs`, nor spawn it.
+  `test/delivery.test.js` installs through the real CLIs, as subprocesses, and compares the whole
+  tree before and after.
 - **`mcp/` never imports from `index/`.** When both need the same rule, the rule moves to `core/`
   and `index/` re-exports it. `core/route-path.js` was the first; the `graph` tool is the second.
 - **The `graph` tool answers from the index `index/` wrote, through `core/`, and never spawns or

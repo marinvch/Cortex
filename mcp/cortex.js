@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { readFileSync, statSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadManifest, buildPlan, formatCommands, formatStatus, tierStatus } from "./lib/setup-plugins.js";
 import { pluginsDir, readRegistry } from "../core/plugin-registry.js";
@@ -22,6 +22,7 @@ import { integrationsFromFlags, checkboxes, defaultPrimary, CREDENTIAL_VARS } fr
 import { renderSyncWorkflow, WORKFLOW_REL } from "./lib/sync-workflow.js";
 import { graphFrom } from "./lib/graph-stories.js";
 import { publishStoryLinksFrom } from "./lib/story-links.js";
+import { applyRemoval, checkDelivery, planRemoval } from "../core/delivery.js";
 
 // The tracker flags `team init --integrations` and `integrations add` share (#624).
 const INTEGRATION_FLAGS = [
@@ -692,6 +693,108 @@ function graphText(res) {
   return lines;
 }
 
+// --- check and remove (#717) ----------------------------------------------------------------------
+//
+// What Cortex delivered into a repo, compared and taken out. Both read the stamp record and the edit
+// record and open no brain: a delivery is a fact about one checkout, not about a vault or a team. The
+// decisions are core/delivery.js's; these print. `remove` prints its plan and writes nothing unless
+// --write is given (ADR 0009).
+
+const CHECK_USAGE = "usage: cortex check [--target <checkout>] [--json]";
+const REMOVE_USAGE = "usage: cortex remove [--target <checkout>] [--write] [--json]";
+
+function targetOf(args, usage) {
+  if (args.target === true) throw new Error(`--target needs a directory\n${usage}`);
+  const target = resolve(typeof args.target === "string" ? args.target : process.cwd());
+  let dir = false;
+  try { dir = statSync(target).isDirectory(); } catch { dir = false; }
+  if (!dir) {
+    console.error(`not a directory: ${target}\n${usage}`);
+    process.exit(2);
+  }
+  return target;
+}
+
+/** A damaged record is exit 2 with its sentence, and nothing is read past it. */
+function readOrExit(fn) {
+  try {
+    return fn();
+  } catch (e) {
+    if (e?.code !== "stamps_invalid" && e?.code !== "edits_invalid") throw e;
+    console.error(`${e.message}\nNothing was changed. Fix the file before asking about the delivery.`);
+    process.exit(2);
+  }
+}
+
+function cmdCheck(args) {
+  const target = targetOf(args, CHECK_USAGE);
+  const r = readOrExit(() => checkDelivery(target));
+  if (args.json) {
+    console.log(JSON.stringify(r, null, 2));
+    return r.recorded ? (r.matches ? 0 : 1) : 2;
+  }
+  if (!r.recorded) {
+    console.log("No record of what Cortex delivered here (.cortex/stamps.json, .cortex/edits.json), so there is nothing to compare.");
+    console.log("A repo stamped before the record existed is adopted by /setup-repo (cortex-stamps.mjs adopt).");
+    return 2;
+  }
+  const n = (k, word) => `${k} ${word}${k === 1 ? "" : "s"}`;
+  console.log(`${n(r.files.length, "stamped file")} and ${n(r.merged.length, "shared file")} recorded` +
+    (r.cortex ? `, delivered by Cortex ${r.cortex}` : "") + (r.running ? `; this is Cortex ${r.running}.` : "."));
+  if (r.behind) {
+    console.log(`Cortex ${r.behind.stamped} delivered this, and this plugin is the older ${r.behind.running}: its templates cannot speak for that delivery. Update the plugin and check again.`);
+  }
+  const off = [...r.files.map((f) => ({ ...f, kind: `stamped from ${f.template}` })), ...r.merged.map((m) => ({ ...m, kind: `merged by ${m.by.join(", ")}` }))]
+    .filter((x) => !x.matches);
+  if (r.matches) {
+    console.log("matches");
+    return 0;
+  }
+  if (off.length) {
+    console.log(`\nDifferences (${off.length}):`);
+    for (const x of off) console.log(`  ${x.path} — ${x.why} (${x.kind}, ${x.state})`);
+    console.log("\nA stamped file's difference is shown line by line by node index/cortex-stamps.mjs diff <checkout> <path>.");
+  }
+  console.log("Nothing was changed.");
+  return 1;
+}
+
+function cmdRemove(args) {
+  const target = targetOf(args, REMOVE_USAGE);
+  const plan = readOrExit(() => planRemoval(target));
+  if (!plan.recorded) {
+    if (args.json) console.log(JSON.stringify({ ...plan, written: false }, null, 2));
+    else console.log("No record of what Cortex delivered here (.cortex/stamps.json, .cortex/edits.json), so nothing is removed: Cortex never deletes a file it cannot show it wrote.\nNothing was changed.");
+    return 2;
+  }
+  const result = args.write ? applyRemoval(target, plan) : null;
+  if (args.json) {
+    const actions = plan.actions.map(({ text, ...a }) => a); // the reverted text is the user's file, not a report
+    console.log(JSON.stringify({ ...plan, actions, written: !!result }, null, 2));
+    return plan.complete ? 0 : 1;
+  }
+  const verb = (a) => (result ? { delete: "deleted", revert: "reverted", keep: "kept", gone: "gone" } : { delete: "delete", revert: "revert", keep: "keep", gone: "gone" })[a];
+  console.log(result ? "Removed what Cortex recorded:" : "Removal would do this (nothing is changed without --write):");
+  for (const a of plan.actions) {
+    console.log(`  ${verb(a.action).padEnd(8)} ${a.path} — ${a.why}`);
+    if (a.added?.length) {
+      console.log("           Cortex added these, to take out by hand:");
+      for (const t of a.added) for (const line of t.replace(/\r\n/g, "\n").split("\n").filter((l) => l.trim())) console.log(`             ${line}`);
+    }
+  }
+  for (const [rel, what] of Object.entries(plan.records)) {
+    if (what === "absent") continue;
+    const said = { delete: result ? "deleted" : "delete", rewrite: result ? "rewritten" : "rewrite", keep: "kept" }[what];
+    console.log(`  ${said.padEnd(8)} ${rel} — ${what === "rewrite" ? "holds only what was kept, so a later run can finish" : what === "keep" ? "kept while anything Cortex wrote stays" : "Cortex's own record"}`);
+  }
+  for (const d of plan.cortexDirs) console.log(`  ${(result ? "deleted" : "delete").padEnd(8)} ${d}/ — generated by Cortex`);
+  for (const k of plan.keptCortex) console.log(`  ${"keep".padEnd(8)} ${k} — not a record Cortex removes${k === ".cortex/memory" ? " (the team's committed memory)" : ""}`);
+  console.log(`\n${plan.notRecorded}`);
+  if (!result) console.log("Run it again with --write to do this. Nothing was changed.");
+  else if (!plan.complete) console.log("Some files were kept; they are named above.");
+  return plan.complete ? 0 : 1;
+}
+
 const CATCH_UP_USAGE ="usage: cortex catch-up --since <YYYY-MM-DD> [--project <slug>] [--team <name>]";
 
 // Which sources are read, which repo and which project is `catchUp`'s (lib/catchup.js). This parses
@@ -768,6 +871,12 @@ The code graph (writes nothing):
   graph story|stories-for|risk               the team's stories, traced to code through the team-brain
                                              graph with no op prints each op's arguments
 
+What Cortex delivered into a repo (opens no brain):
+  check [--target <checkout>]                compare the files Cortex stamped and merged with what this
+                                             release delivers; prints "matches" or the differences
+  remove [--target <checkout>] [--write]     take out what Cortex recorded: delete untouched stamped
+                                             files, revert merged lines; prints the plan without --write
+
 Other:
   digest --repo <path> --since <date> --out <file>
   setup-plugins [--tier core] [--scope user|project|local] [--status]
@@ -808,11 +917,15 @@ try {
       process.exit(await cmdSync(args, open("sync")));
     case "integrations":
       process.exit(cmdIntegrations(rest[0], args, open("integrations")));
+    case "check":
+      process.exit(cmdCheck(args));
+    case "remove":
+      process.exit(cmdRemove(args));
     case "graph":
       // Writes nothing, so like catch-up it reads the repo the cwd is in when no root is set.
       process.exit(cmdGraph(rest[0], rest.slice(1), args, open("graph", { rootOptional: true })));
     default:
-      console.error("usage: cortex <setup-plugins|team|project|digest|catch-up|ask|inbox|answer|contract|stories|sync|integrations|graph|help> [--flags]");
+      console.error("usage: cortex <setup-plugins|team|project|digest|catch-up|ask|inbox|answer|contract|stories|sync|integrations|graph|check|remove|help> [--flags]");
       process.exit(sub ? 1 : 2);
   }
 } catch (e) {

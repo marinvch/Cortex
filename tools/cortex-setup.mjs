@@ -41,8 +41,9 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { delimiter, dirname, join, resolve } from "node:path";
+import { delimiter, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { writeTracked } from "../core/edit-record.js";
 import { installedHere, readRegistry } from "../core/plugin-registry.js";
 import {
   AGENTS, COPILOT_POINTER, ConfigUnreadable, GEMINI_SHIM, INBOX_LINE,
@@ -226,14 +227,28 @@ const projectScope = rows.some((r) => r.scope === COMMIT && r.action !== "refuse
 
 // --- writing ------------------------------------------------------------------------------------------
 
+// A file inside the repo is written through writeTracked, which records the edit in
+// .cortex/edits.json in the same act, so removal can take it out again (#717). A user-scope file
+// (Codex's config) is the machine's, not the repo's, and is written as before.
+const inRepo = (abs) => {
+  const rel = relative(repo, abs);
+  return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel) ? rel.split("\\").join("/") : null;
+};
+
 let wrote = [];
 if (args.write && !refused.length) {
   for (const r of writes) {
-    mkdirSync(dirname(r.abs), { recursive: true });
+    const rel = inRepo(r.abs);
     const tmp = `${r.abs}.cortex-tmp`;
     try {
-      writeFileSync(tmp, r.text);
-      renameSync(tmp, r.abs);
+      if (rel) {
+        const before = existsSync(r.abs) ? readFileSync(r.abs, "utf8") : null;
+        writeTracked(repo, rel, r.text, { before, by: "other-agents" });
+      } else {
+        mkdirSync(dirname(r.abs), { recursive: true });
+        writeFileSync(tmp, r.text);
+        renameSync(tmp, r.abs);
+      }
       wrote.push(r.label);
     } catch (e) {
       rmSync(tmp, { force: true });

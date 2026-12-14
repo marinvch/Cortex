@@ -130,4 +130,5 @@ out="$(node "$SEC" "$A" --append CLAUDE.md --from "$WORK/playbook.block" 2>&1)";
 assert_eq "2" "$rc" "append: a second append of the same block is refused"
 out="$(node "$SEC" "$A" --append src/app.js --from "$WORK/playbook.block" 2>&1)"; rc=$?
 assert_eq "1" "$rc" "append: a file that is not markdown is refused"
-assert_eq " M CLAUDE.md" "$(git -C "$A" status --porcelain)" "append: and CLAUDE.md is the one file that changed"
+assert_eq " M CLAUDE.md
+?? .cortex/edits.json" "$(git -C "$A" status --porcelain -uall)" "append: and CLAUDE.md is the one file that changed, beside the edit record removal reads (#717)"

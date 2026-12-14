@@ -1,0 +1,288 @@
+// delivery.js — does a repo hold what Cortex delivered, and take it out again (#717).
+//
+// A pilot asks two things of an install: does what landed match what the release should produce, and
+// can it be taken out leaving the repository as it was. Both read the same two records, so both live
+// here and `cortex check` / `cortex remove` (`mcp/cortex.js`) only parse flags and print:
+//
+//   `.cortex/stamps.json`   whole files Cortex wrote (`core/stamp-record.js`, written by index/lib/stamps.mjs)
+//   `.cortex/edits.json`    what Cortex changed inside a file the team also writes (`core/edit-record.js`)
+//
+// **Check** (`checkDelivery`) reads only. A stamped file matches when it is `current`: exactly what
+// Cortex wrote, from a template this release still ships unchanged. A file in a shared file matches
+// when it is exactly what Cortex's last write left. Anything else is a difference, named with its
+// state. When a newer Cortex wrote the record, this release's templates are the older ones and cannot
+// speak for that delivery, so the check does not claim a match.
+//
+// **Removal** (`planRemoval`, then `applyRemoval`) is planned in full before anything is written, and
+// the CLI prints the plan unless `--write` is given (ADR 0009: print before acting). Its rules:
+//
+//   - a stamped file is deleted only when its hash is the one recorded: untouched since Cortex wrote
+//     it. One the team edited, or one adopted from before the record (no hash known), is kept and
+//     reported — never deleted;
+//   - a shared file is reverted only when it is exactly what Cortex last left, step by step back to
+//     the recorded hash (`undoEdits`); one Cortex created is deleted under the same condition. One
+//     changed since is kept, and the report names the lines Cortex added so a person can take them out;
+//   - a stamped script that a settings file will still run after the revert is kept: a hook entry
+//     the record does not hold (a block merged by hand) would otherwise fail on every call;
+//   - every recorded path goes through `resolveInRoot` and must be a regular file — the records are
+//     committed, so anyone can edit them;
+//   - `.cortex/` goes last: the generated directories and Cortex's own records are deleted, and
+//     `.cortex/memory/` (the team's), the connector and anything else are kept and reported. While
+//     anything is kept, the two records are rewritten to hold just what was kept, so a later run can
+//     finish the job once the team has decided;
+//   - a directory a deletion leaves empty is removed, up to the repo root.
+//
+// What no record holds is not Cortex's to remove: files a ritual's model wrote (the context docs, the
+// skills `/suggest-skills` writes) and blocks merged into `settings.json` by hand. The plan says so in
+// one sentence rather than guessing at them.
+
+import { lstatSync, readFileSync, readdirSync, renameSync, rmSync, rmdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { EDITS_REL, addedText, editStatus, readEdits, undoEdits, writeEdits } from "./edit-record.js";
+import { GENERATED_DIRS } from "./gitignore.js";
+import { resolveInRoot } from "./paths.js";
+import { STAMPS_REL, TEMPLATES_DIR, canonical, hashText, newer, readStamps, runningCortex, stampStatus } from "./stamp-record.js";
+
+/** Cortex's own records under `.cortex/`, besides the two this file reads. */
+const OTHER_RECORDS = [".cortex/sections.json", ".cortex/agents.json"];
+
+/** The settings files a stamped hook script may be run from. */
+const SETTINGS_FILES = [".claude/settings.json", ".claude/settings.local.json"];
+
+export const NOT_RECORDED =
+  "Files a ritual's model wrote — the context docs, the skills /suggest-skills writes — and blocks merged into " +
+  ".claude/settings.json by hand are in no record, so removal does not touch them.";
+
+const STAMP_WHY = {
+  current: "is what this release delivers",
+  update: "is as Cortex wrote it, but this release ships a newer template (cortex-stamps.mjs update brings it)",
+  review: "is as Cortex wrote it, but this release ships a newer template and the file's values do not reproduce it",
+  conflict: "was edited after Cortex wrote it, and this release's template differs too",
+  edited: "was edited after Cortex wrote it",
+  missing: "is gone",
+  retired: "comes from a template this release no longer ships",
+};
+
+const MERGED_WHY = {
+  intact: "holds what Cortex merged into it, as Cortex left it",
+  changed: "changed after Cortex last wrote to it",
+  missing: "is gone",
+};
+
+// --- check -------------------------------------------------------------------------------------------
+
+/**
+ * `{ recorded, cortex, running, behind, files, merged, matches }`. `files` is one row per stamped file
+ * (`{ path, template, state, matches, why }`), `merged` one per shared file (`{ path, by, state,
+ * matches, why }`). `recorded` is false when the repo holds neither record, and then nothing matches —
+ * "Cortex recorded nothing here" is never "everything is as delivered". A damaged record throws.
+ */
+export function checkDelivery(root, { templatesDir = TEMPLATES_DIR, running = runningCortex() } = {}) {
+  const stamps = readStamps(root);
+  const edits = readEdits(root);
+  if (!stamps && !edits) return { recorded: false, cortex: null, running, behind: null, files: [], merged: [], matches: false };
+  const files = (stamps ? stampStatus({ repoRoot: root, record: stamps, templatesDir }) : []).map((f) => ({
+    path: f.path, template: f.template, state: f.state, matches: f.state === "current", why: STAMP_WHY[f.state],
+  }));
+  const merged = (editStatus(root, edits) ?? []).map((m) => ({ ...m, matches: m.state === "intact", why: MERGED_WHY[m.state] }));
+  const stamped = stamps?.cortex ?? null;
+  const behind = stamped && running && newer(stamped, running) ? { stamped, running } : null;
+  const matches = !behind && [...files, ...merged].every((x) => x.matches);
+  return { recorded: true, cortex: stamped, running, behind, files, merged, matches };
+}
+
+// --- removal -----------------------------------------------------------------------------------------
+
+/** The text of a recorded path, `null` when absent, or `{ problem }` when it is not a regular file inside the repo. */
+function readRecorded(root, path) {
+  let abs;
+  try {
+    abs = resolveInRoot(root, path);
+  } catch (e) {
+    if (e?.code === "outside_root") return { problem: "it is outside the repo" };
+    throw e;
+  }
+  let st;
+  try {
+    st = lstatSync(abs);
+  } catch (e) {
+    if (e?.code === "ENOENT" || e?.code === "ENOTDIR") return { abs, text: null };
+    throw e;
+  }
+  if (!st.isFile()) return { problem: st.isSymbolicLink() ? "it is a link, not the file Cortex wrote" : "it is not a file" };
+  return { abs, text: readFileSync(abs, "utf8") };
+}
+
+const hasFiles = (abs) => {
+  let st;
+  try { st = lstatSync(abs); } catch { return false; }
+  if (!st.isDirectory()) return true;
+  return readdirSync(abs).some((n) => hasFiles(join(abs, n)));
+};
+
+/**
+ * Everything removal would do, decided before anything is written: `{ recorded, actions, records,
+ * cortexDirs, keptCortex, notRecorded }`.
+ *
+ *   actions     `{ path, kind: "stamped"|"merged", action: "delete"|"revert"|"keep"|"gone", why, added? }`,
+ *               with `text` on a revert — the file as it was before Cortex
+ *   records     what happens to `.cortex/stamps.json` and `.cortex/edits.json`: deleted, or rewritten
+ *               holding only the entries that were kept
+ *   cortexDirs  the generated directories under `.cortex/` to delete, and an empty `.cortex/memory/`
+ *   keptCortex  what under `.cortex/` is not Cortex's record and stays, as repo-relative paths
+ *
+ * A damaged record throws, as the readers do: removal never acts on a record it cannot read.
+ */
+export function planRemoval(root) {
+  const stamps = readStamps(root);
+  const edits = readEdits(root);
+  const actions = [];
+
+  for (const [path, e] of Object.entries(stamps?.files ?? {})) {
+    const r = readRecorded(root, path);
+    if (r.problem) { actions.push({ path, kind: "stamped", action: "keep", why: r.problem }); continue; }
+    if (r.text === null) { actions.push({ path, kind: "stamped", action: "gone", why: "it is already gone" }); continue; }
+    if (e.fileSha256 === null) {
+      actions.push({ path, kind: "stamped", action: "keep", why: "it was adopted from before the record, so what Cortex wrote there was never known" });
+    } else if (hashText(r.text) !== e.fileSha256) {
+      actions.push({ path, kind: "stamped", action: "keep", why: "it was edited after Cortex stamped it" });
+    } else {
+      actions.push({ path, kind: "stamped", action: "delete", why: "Cortex stamped it, and it is untouched since" });
+    }
+  }
+
+  for (const [path, entries] of Object.entries(edits?.files ?? {})) {
+    const r = readRecorded(root, path);
+    if (r.problem) { actions.push({ path, kind: "merged", action: "keep", why: r.problem, added: addedText(entries) }); continue; }
+    const u = undoEdits(entries, r.text);
+    const row = { path, kind: "merged", action: u.action, why: u.why };
+    if (u.action === "revert") row.text = u.text;
+    if (u.action === "keep") row.added = addedText(entries);
+    actions.push(row);
+  }
+
+  // A stamped script still named by a settings file after the reverts stays: deleting it would make
+  // the hook that runs it fail on every call.
+  const finalText = (path) => {
+    const a = actions.find((x) => x.path === path);
+    if (a?.action === "revert") return a.text;
+    if (a?.action === "delete") return null;
+    const r = readRecorded(root, path);
+    return r.problem ? null : r.text;
+  };
+  const settings = SETTINGS_FILES.map((p) => ({ path: p, text: finalText(p) })).filter((s) => s.text !== null);
+  for (const a of actions) {
+    if (a.kind !== "stamped" || a.action !== "delete") continue;
+    const runner = settings.find((s) => s.text.includes(a.path));
+    if (runner) {
+      a.action = "keep";
+      a.why = `${runner.path} still runs it, from an entry no record holds; deleting it would make that hook fail. Take the entry out of ${runner.path}, then run removal again`;
+    }
+  }
+
+  const keptStamped = actions.filter((a) => a.kind === "stamped" && a.action === "keep").map((a) => a.path);
+  const keptMerged = actions.filter((a) => a.kind === "merged" && a.action === "keep").map((a) => a.path);
+  const anyKept = keptStamped.length + keptMerged.length > 0;
+  const records = {
+    [STAMPS_REL]: !stamps ? "absent" : keptStamped.length ? "rewrite" : "delete",
+    [EDITS_REL]: !edits ? "absent" : keptMerged.length ? "rewrite" : "delete",
+  };
+  for (const rel of OTHER_RECORDS) {
+    const r = readRecorded(root, rel);
+    records[rel] = r.problem || r.text === null ? "absent" : anyKept ? "keep" : "delete";
+  }
+
+  const cortexDirs = [];
+  const keptCortex = [];
+  const cortexAbs = join(root, ".cortex");
+  let names = [];
+  try { names = readdirSync(cortexAbs).sort(); } catch { names = []; }
+  const generated = new Set(GENERATED_DIRS.map((d) => d.replace(/\/$/, "")));
+  const ownFiles = new Set([STAMPS_REL, EDITS_REL, ...OTHER_RECORDS]);
+  for (const name of names) {
+    const rel = `.cortex/${name}`;
+    if (generated.has(rel)) cortexDirs.push(rel);
+    else if (ownFiles.has(rel)) continue;
+    else if (rel === ".cortex/memory" && !hasFiles(join(cortexAbs, name))) cortexDirs.push(rel);
+    else if (!name.endsWith(".tmp") && !name.endsWith(".cortex-tmp")) keptCortex.push(rel);
+  }
+
+  return {
+    recorded: !!(stamps || edits),
+    actions: actions.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0)),
+    records,
+    cortexDirs,
+    keptCortex,
+    notRecorded: NOT_RECORDED,
+    complete: !anyKept && !keptCortex.length,
+  };
+}
+
+/** Remove the directories a deletion left empty, from `rel`'s parent up to (not including) the root. */
+function sweepUp(root, rel) {
+  let dir = dirname(rel);
+  while (dir && dir !== "." && dir !== "/") {
+    const abs = join(root, ...dir.split("/"));
+    try {
+      if (readdirSync(abs).length) return;
+      rmdirSync(abs);
+    } catch {
+      return;
+    }
+    dir = dirname(dir);
+  }
+}
+
+/**
+ * Do what `planRemoval` decided. Reverts first (each through a temp file renamed into place), then the
+ * deletions, then `.cortex/`, then the directories left empty. Returns `{ done, kept }`, repo-relative.
+ */
+export function applyRemoval(root, plan) {
+  const done = [];
+  for (const a of plan.actions) {
+    if (a.action !== "revert") continue;
+    const abs = resolveInRoot(root, a.path);
+    const tmp = `${abs}.cortex-tmp`;
+    try {
+      writeFileSync(tmp, a.text);
+      renameSync(tmp, abs);
+    } catch (e) {
+      rmSync(tmp, { force: true });
+      throw e;
+    }
+    done.push(a.path);
+  }
+  const deleted = [];
+  for (const a of plan.actions) {
+    if (a.action !== "delete") continue;
+    rmSync(resolveInRoot(root, a.path), { force: true });
+    deleted.push(a.path);
+    done.push(a.path);
+  }
+
+  const stamps = readStamps(root);
+  const edits = readEdits(root);
+  for (const [rel, what] of Object.entries(plan.records)) {
+    if (what === "delete") { rmSync(resolveInRoot(root, rel), { force: true }); deleted.push(rel); done.push(rel); }
+  }
+  if (plan.records[STAMPS_REL] === "rewrite" && stamps) {
+    const keep = new Set(plan.actions.filter((a) => a.kind === "stamped" && a.action === "keep").map((a) => a.path));
+    const doc = canonical(stamps);
+    const files = Object.fromEntries(Object.entries(doc.files).filter(([p]) => keep.has(p)));
+    const file = resolveInRoot(root, STAMPS_REL);
+    writeFileSync(`${file}.tmp`, JSON.stringify({ ...doc, files }, null, 2) + "\n");
+    renameSync(`${file}.tmp`, file);
+  }
+  if (plan.records[EDITS_REL] === "rewrite" && edits) {
+    const keep = new Set(plan.actions.filter((a) => a.kind === "merged" && a.action === "keep").map((a) => a.path));
+    writeEdits(root, { format: edits.format, files: Object.fromEntries(Object.entries(edits.files).filter(([p]) => keep.has(p))) });
+  }
+
+  for (const rel of plan.cortexDirs) {
+    rmSync(resolveInRoot(root, rel), { recursive: true, force: true });
+    done.push(`${rel}/`);
+    deleted.push(rel);
+  }
+  for (const rel of deleted) sweepUp(root, rel);
+  return { done, kept: plan.actions.filter((a) => a.action === "keep").map((a) => a.path) };
+}

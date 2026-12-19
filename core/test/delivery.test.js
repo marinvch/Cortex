@@ -6,7 +6,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { tempDir } from "./tmp.js";
@@ -36,4 +36,38 @@ test("the .gitignore line covering a directory that stays is kept with it", () =
   assert.equal(again.actions.find((a) => a.path === ".gitignore").action, "revert");
   applyRemoval(root, again);
   assert.equal(readFileSync(join(root, ".gitignore"), "utf8"), "node_modules/\n");
+});
+
+test("a link where a generated directory was is kept, planned before anything is written", () => {
+  const root = tempDir("cortex-deliv-");
+  const outside = tempDir("cortex-outside-");
+  writeFileSync(join(outside, "precious.txt"), "keep me\n");
+  writeFileSync(join(root, ".gitignore"), "x\n");
+  ensureGitignored(root, [".cortex/index/"], "# m");
+  symlinkSync(outside, join(root, ".cortex/index"), "junction");
+
+  const plan = planRemoval(root);
+  assert.ok(!plan.cortexDirs.includes(".cortex/index"), "a link is not the directory Cortex generated");
+  assert.ok(plan.keptCortex.includes(".cortex/index"));
+  assert.match(plan.keptCortexWhy[".cortex/index"], /link/);
+  assert.equal(plan.complete, false);
+  assert.doesNotThrow(() => applyRemoval(root, plan));
+  assert.equal(readFileSync(join(outside, "precious.txt"), "utf8"), "keep me\n");
+  assert.ok(existsSync(join(root, ".cortex/edits.json")), "the record is kept while something it covers stays");
+});
+
+test("a generated directory that cannot be deleted leaves the records in place", () => {
+  const root = tempDir("cortex-deliv-");
+  writeFileSync(join(root, ".gitignore"), "x\n");
+  ensureGitignored(root, [".cortex/index/"], "# m");
+  mkdirSync(join(root, ".cortex/index"), { recursive: true });
+  writeFileSync(join(root, ".cortex/index/index.json"), "{}");
+  const plan = planRemoval(root);
+  assert.ok(plan.cortexDirs.includes(".cortex/index"));
+  // The directory turns into something that is not one between planning and applying.
+  rmSync(join(root, ".cortex/index"), { recursive: true });
+  writeFileSync(join(root, ".cortex/index"), "a file now");
+  plan.cortexDirs.push(".cortex/../../escape");
+  assert.throws(() => applyRemoval(root, plan));
+  assert.ok(existsSync(join(root, ".cortex/edits.json")), "records go last, so a failed step leaves them for the next run");
 });

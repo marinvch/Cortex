@@ -133,6 +133,21 @@ function ignoreLinesLost(current, reverted) {
   return [...paths(current)].filter((p) => p && !before.has(p));
 }
 
+/** Why a generated directory under `.cortex/` will not be deleted, or null: it must be a real directory inside the repo. */
+function dirProblem(root, rel) {
+  let st;
+  try { st = lstatSync(join(root, ...rel.split("/"))); } catch { return "it could not be read"; }
+  if (st.isSymbolicLink()) return "it is a link, not the directory Cortex generated";
+  if (!st.isDirectory()) return "it is not a directory";
+  try {
+    resolveInRoot(root, rel);
+  } catch (e) {
+    if (e?.code === "outside_root") return "it leads outside the repo";
+    throw e;
+  }
+  return null;
+}
+
 /** Every file under `.claude/`, repo-relative, without following a link. Bounded: it is config, not code. */
 function claudeFiles(root) {
   const out = [];
@@ -206,6 +221,7 @@ function stayReason(a) {
  *               holding only the entries that were kept
  *   cortexDirs  the generated directories under `.cortex/` to delete, and an empty `.cortex/memory/`
  *   keptCortex  what under `.cortex/` is not Cortex's record and stays, as repo-relative paths
+ *   keptCortexWhy  for a generated directory kept because it is not one (a link, a file), the reason
  *
  * A damaged record throws, as the readers do: removal never acts on a record it cannot read.
  */
@@ -221,11 +237,15 @@ export function planRemoval(root) {
   try { names = readdirSync(cortexAbs).sort(); } catch { names = []; }
   const generated = new Set(GENERATED_DIRS.map((d) => d.replace(/\/$/, "")));
   const ownFiles = new Set([STAMPS_REL, EDITS_REL, ...OTHER_RECORDS]);
+  const keptCortexWhy = {};
   for (const name of names) {
     const rel = `.cortex/${name}`;
-    if (generated.has(rel)) cortexDirs.push(rel);
-    else if (ownFiles.has(rel)) continue;
-    else if (rel === ".cortex/memory" && !hasFiles(join(cortexAbs, name))) cortexDirs.push(rel);
+    if (generated.has(rel) || (rel === ".cortex/memory" && !hasFiles(join(cortexAbs, name)))) {
+      // Checked now, not when deleting: a link here could point anywhere, and a step that fails
+      // half-way through applying leaves a removal nobody planned.
+      const problem = dirProblem(root, rel);
+      if (problem) { keptCortex.push(rel); keptCortexWhy[rel] = problem; } else cortexDirs.push(rel);
+    } else if (ownFiles.has(rel)) continue;
     else if (!name.endsWith(".tmp") && !name.endsWith(".cortex-tmp")) keptCortex.push(rel);
   }
 
@@ -290,6 +310,7 @@ export function planRemoval(root) {
     records,
     cortexDirs,
     keptCortex,
+    keptCortexWhy,
     notRecorded: NOT_RECORDED,
     complete: !anyKept && !keptCortex.length,
   };
@@ -312,7 +333,7 @@ function sweepUp(root, rel) {
 
 /**
  * Do what `planRemoval` decided. Reverts first (each through a temp file renamed into place), then the
- * deletions, then `.cortex/`, then the directories left empty. Returns `{ done, kept }`, repo-relative.
+ * deletions, then the generated directories, then Cortex's records, then the directories left empty. Returns `{ done, kept }`, repo-relative.
  */
 export function applyRemoval(root, plan) {
   const done = [];
@@ -337,6 +358,12 @@ export function applyRemoval(root, plan) {
     done.push(a.path);
   }
 
+  for (const rel of plan.cortexDirs) {
+    rmSync(resolveInRoot(root, rel), { recursive: true, force: true });
+    done.push(`${rel}/`);
+    deleted.push(rel);
+  }
+  // The records go last: a step above that fails leaves them, so the next run can finish the job.
   const stamps = readStamps(root);
   const edits = readEdits(root);
   for (const [rel, what] of Object.entries(plan.records)) {
@@ -355,11 +382,6 @@ export function applyRemoval(root, plan) {
     writeEdits(root, { format: edits.format, files: Object.fromEntries(Object.entries(edits.files).filter(([p]) => keep.has(p))) });
   }
 
-  for (const rel of plan.cortexDirs) {
-    rmSync(resolveInRoot(root, rel), { recursive: true, force: true });
-    done.push(`${rel}/`);
-    deleted.push(rel);
-  }
   for (const rel of deleted) sweepUp(root, rel);
   return { done, kept: plan.actions.filter((a) => a.action === "keep").map((a) => a.path) };
 }

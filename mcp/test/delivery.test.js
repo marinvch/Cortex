@@ -228,6 +228,28 @@ test("no record: check says so and exits 2, remove changes nothing; adopted file
   assert.equal(readFileSync(join(root, "REVIEW.md"), "utf8"), "# Review\n");
 });
 
+test("a file stamped with --force over the team's own is kept, never deleted, until theirs is back", () => {
+  const root = fixture({ ...BASE, "REVIEW.md": "# Our review\n\nThe team's own rules.\n" });
+  ok(node([tool("index", "cortex-stamps.mjs"), "stamp", ".", "REVIEW.md", "loop/REVIEW.md", "--value", "NIT_CAP=3", "--value", "OUT_OF_SCOPE=", "--value", "DO_NOT_REPORT=", "--force"], root), "stamp --force");
+  const stamped = readFileSync(join(root, "REVIEW.md"), "utf8");
+  assert.ok(!JSON.stringify(JSON.parse(readFileSync(join(root, ".cortex/edits.json"), "utf8"))).includes("The team's own rules"), "the record holds hashes, never the team's text");
+
+  const check = JSON.parse(cortex(root, "check", "--json").stdout);
+  assert.ok(!check.merged.some((m) => m.path === "REVIEW.md"), "a replaced file is a stamped file, not a merge");
+
+  const rm = cortex(root, "remove", "--write");
+  assert.equal(rm.status, 1, rm.stdout);
+  assert.equal(readFileSync(join(root, "REVIEW.md"), "utf8"), stamped, "deleting it would leave nothing where the team's file was");
+  assert.match(rm.stdout, /kept\s+REVIEW\.md — [^\n]*--force/);
+
+  // The team puts its own file back: removal sees that and finishes, touching nothing.
+  writeFileSync(join(root, "REVIEW.md"), "# Our review\n\nThe team's own rules.\n");
+  const again = cortex(root, "remove", "--write");
+  ok(again, "a second run finishes");
+  assert.equal(readFileSync(join(root, "REVIEW.md"), "utf8"), "# Our review\n\nThe team's own rules.\n");
+  assert.ok(!existsSync(join(root, ".cortex/edits.json")) && !existsSync(join(root, ".cortex/stamps.json")));
+});
+
 test("a stamp record with no edit record is not a clean match: earlier merged lines are not recorded", () => {
   const root = fixture(BASE);
   install(root, { other: false });

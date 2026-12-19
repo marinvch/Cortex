@@ -88,6 +88,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, posix } from "node:path";
+import { readEdits, recordReplaced } from "../../core/edit-record.js";
 import { DEFAULT_MARKETPLACE_SOURCE, cloneUrl, connectorSource, resolveSource } from "../../core/source.js";
 import { PLUGIN_ROOT, cortexDigest } from "./cortex-digest.mjs";
 import { lineDiff } from "./linediff.mjs";
@@ -499,6 +500,8 @@ export class StampRefused extends Error {
  *   - a file the record holds, edited since       refused, `edited`: the edit would be lost
  *
  * `force` writes over either refusal. It is the caller saying the developer saw the diff and said yes.
+ * Over a file Cortex did not write, it also marks the path in `.cortex/edits.json` (`recordReplaced`,
+ * hashes only), so `cortex remove` keeps the stamped file rather than delete what was the team's.
  *
  * Returns `{ path, template, action, unfilled, record }`. `unfilled` names the placeholders left as
  * written because no value was given, which is right for `intent/TEMPLATE.md` and wrong elsewhere;
@@ -520,6 +523,7 @@ export function stampFile({ repoRoot, templatesDir, path, template, values = {},
   const entry = before?.files?.[path] ?? null;
 
   let action = "created";
+  let overTeams = false;
   if (now !== null) {
     if (hashText(now) === hashText(text)) action = "unchanged";
     else if (entry && entry.fileSha256 === hashText(now)) action = "replaced";
@@ -527,16 +531,23 @@ export function stampFile({ repoRoot, templatesDir, path, template, values = {},
       throw entry
         ? new StampRefused("edited", `${path} was edited since Cortex stamped it, and stamping it again replaces those edits. Show the diff and ask; --force writes over it.`)
         : new StampRefused("not_ours", `${path} is already here and Cortex did not write it. Stamp beside it under another name and say to diff, or pass --force once the developer has said to replace it.`);
-    } else action = "replaced";
+    } else {
+      action = "replaced";
+      // Over a file Cortex never wrote (none recorded, or adopted with no hash), deleting the path on
+      // removal would lose what was there. The edit record marks it, by hash only (`recordReplaced`).
+      overTeams = !entry || entry.fileSha256 === null;
+    }
   }
 
-  // The record is checked before the write, so a value the record would refuse costs no file.
+  // The records are checked before the write, so a value either would refuse costs no file.
   const next = recordStamp(before, { path, template, version, templateText, fileText: text, values });
+  if (overTeams) readEdits(repoRoot);
   if (action !== "unchanged") {
     mkdirSync(dirname(at), { recursive: true });
     writeFileSync(at, Buffer.from(text, "utf8"));
   }
   writeStamps(repoRoot, next);
+  if (overTeams) recordReplaced(repoRoot, path, now, text, { version });
   return { path, template, action, unfilled: unfilledPlaceholders(templateText, values), record: next };
 }
 

@@ -39,7 +39,7 @@
 
 import { lstatSync, readFileSync, readdirSync, renameSync, rmSync, rmdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { EDITS_REL, addedText, editStatus, readEdits, undoEdits, writeEdits } from "./edit-record.js";
+import { EDITS_REL, REPLACED_BY, addedText, editHash, editStatus, mergedEntries, readEdits, undoEdits, writeEdits } from "./edit-record.js";
 import { GENERATED_DIRS } from "./gitignore.js";
 import { resolveInRoot } from "./paths.js";
 import { STAMPS_REL, TEMPLATES_DIR, canonical, hashText, newer, readStamps, runningCortex, stampStatus } from "./stamp-record.js";
@@ -267,11 +267,26 @@ export function planRemoval(root) {
     else if (!name.endsWith(".tmp") && !name.endsWith(".cortex-tmp")) keptCortex.push(rel);
   }
 
+  // A path stamped with --force over a file Cortex did not write: the hash of what was there.
+  const replaced = new Map();
+  for (const [path, entries] of Object.entries(edits?.files ?? {})) {
+    const marks = entries.filter((e) => e.by === REPLACED_BY);
+    if (marks.length) replaced.set(path, marks[0].before);
+  }
+
   for (const [path, e] of Object.entries(stamps?.files ?? {})) {
     const r = readRecorded(root, path);
     if (r.problem) { actions.push({ path, kind: "stamped", action: "keep", why: r.problem }); continue; }
     if (r.text === null) { actions.push({ path, kind: "stamped", action: "gone", why: "it is already gone" }); continue; }
-    if (e.fileSha256 === null) {
+    if (replaced.has(path) && editHash(r.text) === replaced.get(path)) {
+      actions.push({ path, kind: "stamped", action: "gone", why: "it is the file that was there before Cortex stamped over it, so it is yours" });
+    } else if (replaced.has(path) && hashText(r.text) === e.fileSha256) {
+      actions.push({
+        path, kind: "stamped", action: "keep",
+        why: "Cortex stamped it with --force over a file it did not write, so deleting it would leave nothing where that file " +
+          "was. Put the earlier file back (from git), or delete this one yourself, then run removal again",
+      });
+    } else if (e.fileSha256 === null) {
       actions.push({ path, kind: "stamped", action: "keep", why: "it was adopted from before the record, so what Cortex wrote there was never known" });
     } else if (hashText(r.text) !== e.fileSha256) {
       actions.push({ path, kind: "stamped", action: "keep", why: "it was edited after Cortex stamped it" });
@@ -280,7 +295,9 @@ export function planRemoval(root) {
     }
   }
 
-  for (const [path, entries] of Object.entries(edits?.files ?? {})) {
+  for (const [path, all] of Object.entries(edits?.files ?? {})) {
+    const entries = mergedEntries(all);
+    if (!entries.length) continue; // only a --force marker: the stamped row above decides that path
     const r = readRecorded(root, path);
     if (r.problem) { actions.push({ path, kind: "merged", action: "keep", why: r.problem, added: addedText(entries), clear: clearHow(path) }); continue; }
     const u = undoEdits(entries, r.text);
@@ -311,7 +328,8 @@ export function planRemoval(root) {
   }
 
   const keptStamped = actions.filter((a) => a.kind === "stamped" && a.action === "keep").map((a) => a.path);
-  const keptMerged = actions.filter((a) => a.kind === "merged" && a.action === "keep").map((a) => a.path);
+  // An edit-record entry stays while its path is kept: a kept shared file, or a kept --force stamp.
+  const keptMerged = actions.filter((a) => a.action === "keep" && edits?.files?.[a.path]).map((a) => a.path);
   const anyKept = keptStamped.length + keptMerged.length > 0;
   const records = {
     [STAMPS_REL]: !stamps ? "absent" : keptStamped.length ? "rewrite" : "delete",
@@ -396,7 +414,7 @@ export function applyRemoval(root, plan) {
     renameSync(`${file}.tmp`, file);
   }
   if (plan.records[EDITS_REL] === "rewrite" && edits) {
-    const keep = new Set(plan.actions.filter((a) => a.kind === "merged" && a.action === "keep").map((a) => a.path));
+    const keep = new Set(plan.actions.filter((a) => a.action === "keep").map((a) => a.path));
     writeEdits(root, { format: edits.format, files: Object.fromEntries(Object.entries(edits.files).filter(([p]) => keep.has(p))) });
   }
 

@@ -26,6 +26,11 @@
 // The one exception is a section replaced in `CLAUDE.md`, whose `put` is the earlier release's text
 // of that section — Cortex's text too. A created file needs no hunks: undoing it is deleting it.
 //
+// One writer name means something else: `stamp-replaced` marks a whole file `stampFile` wrote with
+// `--force` over one Cortex did not write. Its `before` is the hash of what was there and its hunks
+// are empty, so the record holds nothing of the team's text. It is not a merge: `check` leaves it out
+// of the shared files, and removal reads it to keep that stamped file rather than delete the path.
+//
 // It is a file of its own, not a key in `stamps.json`, for the reason `index/lib/sections.mjs` gives
 // for `.cortex/sections.json`: a plugin from 2.40–2.41 refuses a stamp record holding a key it does
 // not know, and a teammate on one would lose the whole stamp status to it. An older plugin simply
@@ -232,6 +237,31 @@ export function addEdit(record, path, before, after, { by, version = null }) {
   return canonicalEdits(next);
 }
 
+/** The writer name of an entry that marks a stamped file written with --force over one Cortex did not write. */
+export const REPLACED_BY = "stamp-replaced";
+
+/** A path's entries without the `stamp-replaced` markers: what Cortex merged, the only thing undone or compared. */
+export const mergedEntries = (entries) => entries.filter((e) => e.by !== REPLACED_BY);
+
+/**
+ * Record that a whole file was stamped with --force over `before`, a file Cortex did not write. Only
+ * the two hashes are kept; `after` is the stamped text. Call it after `readEdits` has passed, so a
+ * damaged record has already stopped the stamp. Returns the record written.
+ */
+export function recordReplaced(repoRoot, rel, before, after, { version = runningCortex() } = {}) {
+  const path = String(rel).replace(/\\/g, "/").replace(/^\.\//, "");
+  const pp = relPathProblem(path);
+  if (pp) throw new TypeError(`recordReplaced: path ${pp}: ${JSON.stringify(path)}`);
+  const record = readEdits(repoRoot) ?? { format: EDITS_FORMAT, files: {} };
+  const entry = {
+    by: REPLACED_BY, version: VERSION.test(version ?? "") ? version : null, created: false,
+    before: editHash(before), after: editHash(after), hunks: [],
+  };
+  const next = { format: EDITS_FORMAT, files: { ...record.files, [path]: [...(record.files[path] ?? []), entry] } };
+  writeEdits(repoRoot, next);
+  return canonicalEdits(next);
+}
+
 /**
  * Write `text` to `<repoRoot>/<rel>` and record the edit, as one act. `before` is the text the caller
  * read and merged into, or null for a file that was not there. The record is read first, so a damaged
@@ -311,11 +341,13 @@ export function undoEdits(entries, current) {
 /** Per recorded path: `{ path, by, state }`, `intact` (as Cortex last left it), `changed` or `missing`. */
 export function editStatus(repoRoot, record) {
   if (!record) return null;
-  return Object.entries(record.files).map(([path, entries]) => {
+  return Object.entries(record.files).flatMap(([path, all]) => {
+    const entries = mergedEntries(all);
+    if (!entries.length) return [];
     let text = null;
     try { text = readFileSync(join(repoRoot, ...path.split("/")), "utf8"); } catch { text = null; }
     const by = [...new Set(entries.map((e) => e.by))];
     const state = text === null ? "missing" : editHash(text) === entries[entries.length - 1].after ? "intact" : "changed";
-    return { path, by, state };
+    return [{ path, by, state }];
   });
 }

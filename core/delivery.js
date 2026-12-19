@@ -22,8 +22,9 @@
 //   - a shared file is reverted only when it is exactly what Cortex last left, step by step back to
 //     the recorded hash (`undoEdits`); one Cortex created is deleted under the same condition. One
 //     changed since is kept, and the report names the lines Cortex added so a person can take them out;
-//   - a stamped script that a settings file will still run after the revert is kept: a hook entry
-//     the record does not hold (a block merged by hand) would otherwise fail on every call;
+//   - a stamped file that a file staying after removal still names is kept: a settings entry the
+//     record does not hold (a block merged by hand), a settings file kept whole, or a kept agent whose
+//     frontmatter runs a hook script would otherwise fail on every call;
 //   - every recorded path goes through `resolveInRoot` and must be a regular file — the records are
 //     committed, so anyone can edit them;
 //   - `.cortex/` goes last: the generated directories and Cortex's own records are deleted, and
@@ -120,6 +121,69 @@ const hasFiles = (abs) => {
   return readdirSync(abs).some((n) => hasFiles(join(abs, n)));
 };
 
+/** Every file under `.claude/`, repo-relative, without following a link. Bounded: it is config, not code. */
+function claudeFiles(root) {
+  const out = [];
+  const walk = (rel, depth) => {
+    if (depth > 6 || out.length > 2000) return;
+    let names = [];
+    try { names = readdirSync(join(root, ...rel.split("/"))).sort(); } catch { return; }
+    for (const n of names) {
+      const p = `${rel}/${n}`;
+      let st;
+      try { st = lstatSync(join(root, ...p.split("/"))); } catch { continue; }
+      if (st.isDirectory()) walk(p, depth + 1);
+      else if (st.isFile()) out.push(p);
+    }
+  };
+  walk(".claude", 0);
+  return out;
+}
+
+/**
+ * Turn each planned deletion of a stamped file into a keep when a file that stays after removal still
+ * names its path. What stays: every recorded file not deleted (its reverted text for a revert), the
+ * settings files, and every other file under `.claude/`, which no record holds — an agent a model
+ * wrote can run a stamped script as well as a stamped agent can.
+ */
+function keepWhatStaysRuns(root, actions) {
+  const byPath = new Map(actions.map((a) => [a.path, a]));
+  const staying = [];
+  for (const path of new Set([...SETTINGS_FILES, ...claudeFiles(root), ...actions.map((a) => a.path)])) {
+    const a = byPath.get(path);
+    if (a && (a.action === "delete" || a.action === "gone")) continue;
+    let text;
+    if (a?.action === "revert") text = a.text;
+    else {
+      const r = readRecorded(root, path);
+      if (r.problem || r.text === null) continue;
+      text = r.text;
+    }
+    staying.push({ path, text, a });
+  }
+  for (let changed = true; changed;) {
+    changed = false;
+    for (const a of actions) {
+      if (a.kind !== "stamped" || a.action !== "delete") continue;
+      const runner = staying.find((s) => s.path !== a.path && s.text.includes(a.path));
+      if (!runner) continue;
+      a.action = "keep";
+      a.why = `${runner.path} still runs it, and ${runner.path} stays: ${stayReason(runner.a)}. Deleting it would make that ` +
+        `call fail. Take the line that names it out of ${runner.path}, then run removal again`;
+      staying.push({ path: a.path, text: readRecorded(root, a.path).text, a });
+      changed = true;
+    }
+  }
+}
+
+/** Why a file that names a stamped script is still there after removal, in words. */
+function stayReason(a) {
+  if (!a) return "no record holds it, so removal does not touch it";
+  if (a.action === "revert") return "its text from before Cortex names it";
+  if (a.kind === "merged") return "it changed after Cortex's last recorded write, so it is kept whole";
+  return `it is kept, because ${a.why}`;
+}
+
 /**
  * Everything removal would do, decided before anything is written: `{ recorded, actions, records,
  * cortexDirs, keptCortex, notRecorded }`.
@@ -161,24 +225,10 @@ export function planRemoval(root) {
     actions.push(row);
   }
 
-  // A stamped script still named by a settings file after the reverts stays: deleting it would make
-  // the hook that runs it fail on every call.
-  const finalText = (path) => {
-    const a = actions.find((x) => x.path === path);
-    if (a?.action === "revert") return a.text;
-    if (a?.action === "delete") return null;
-    const r = readRecorded(root, path);
-    return r.problem ? null : r.text;
-  };
-  const settings = SETTINGS_FILES.map((p) => ({ path: p, text: finalText(p) })).filter((s) => s.text !== null);
-  for (const a of actions) {
-    if (a.kind !== "stamped" || a.action !== "delete") continue;
-    const runner = settings.find((s) => s.text.includes(a.path));
-    if (runner) {
-      a.action = "keep";
-      a.why = `${runner.path} still runs it, from an entry no record holds; deleting it would make that hook fail. Take the entry out of ${runner.path}, then run removal again`;
-    }
-  }
+  // A stamped file still named by a file that stays stays too: deleting a hook script that a kept
+  // settings file or a kept agent's frontmatter still runs would make that hook fail on every call.
+  // Keeping one can make it the runner of another, so this runs until nothing more is kept.
+  keepWhatStaysRuns(root, actions);
 
   const keptStamped = actions.filter((a) => a.kind === "stamped" && a.action === "keep").map((a) => a.path);
   const keptMerged = actions.filter((a) => a.kind === "merged" && a.action === "keep").map((a) => a.path);

@@ -9,7 +9,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync, execFileSync } from "node:child_process";
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -152,6 +152,27 @@ test("a stamped script still run by a hand-merged hook entry is kept", () => {
   const rm = cortex(root, "remove", "--write");
   assert.equal(rm.status, 1);
   assert.ok(existsSync(join(root, ".claude/hooks/protected-paths.sh")), "deleting it would block every edit");
+});
+
+test("a stamped script that a kept agent file runs from its frontmatter is kept", () => {
+  const root = fixture(BASE);
+  const stamp = (path, template) => ok(node([tool("index", "cortex-stamps.mjs"), "stamp", ".", path, template], root), `stamp ${path}`);
+  stamp(".claude/agents/tester.md", "team/tester.md");
+  stamp(".claude/hooks/test-paths.sh", "team/test-paths.sh");
+  const tester = join(root, ".claude/agents/tester.md");
+  writeFileSync(tester, readFileSync(tester, "utf8") + "\nOur own note.\n");
+
+  const rm = cortex(root, "remove", "--write");
+  assert.equal(rm.status, 1, rm.stdout);
+  assert.ok(existsSync(tester), "the edited agent file is kept");
+  assert.ok(existsSync(join(root, ".claude/hooks/test-paths.sh")), "deleting the script would make the kept Tester's hook fail on every edit");
+  assert.match(rm.stdout, /kept\s+\.claude\/hooks\/test-paths\.sh — \.claude\/agents\/tester\.md still runs it/);
+
+  // Once the agent file goes, the script is Cortex's to take out again.
+  rmSync(tester);
+  const again = cortex(root, "remove", "--write");
+  ok(again, "a second run finishes");
+  assert.ok(!existsSync(join(root, ".claude/hooks/test-paths.sh")));
 });
 
 test("no record: check says so and exits 2, remove changes nothing; adopted files are never deleted", () => {

@@ -34,7 +34,9 @@ intent/            where a change starts: intent → spec → plan
 
 `cortex check --target <checkout>` compares what Cortex stamped and merged with what the running
 release delivers. It prints `matches`, or each file that differs and how, and writes nothing. Run it
-on a clean clone to see that what was delivered is what the source produces.
+on a clean clone to see that what was delivered is what the source produces. A repo with
+`.cortex/stamps.json` and no `.cortex/edits.json` never gets `matches`: an install older than the
+edit record merged lines into shared files without recording them, and `check` says so.
 
 `cortex remove --target <checkout>` prints what it would take out. Add `--write` to do it:
 

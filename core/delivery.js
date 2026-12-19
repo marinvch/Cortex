@@ -77,7 +77,7 @@ const MERGED_WHY = {
 // --- check -------------------------------------------------------------------------------------------
 
 /**
- * `{ recorded, cortex, running, behind, files, merged, matches }`. `files` is one row per stamped file
+ * `{ recorded, cortex, running, behind, editsMissing, files, merged, matches }`. `files` is one row per stamped file
  * (`{ path, template, state, matches, why }`), `merged` one per shared file (`{ path, by, state,
  * matches, why }`). `recorded` is false when the repo holds neither record, and then nothing matches —
  * "Cortex recorded nothing here" is never "everything is as delivered". A damaged record throws.
@@ -85,15 +85,20 @@ const MERGED_WHY = {
 export function checkDelivery(root, { templatesDir = TEMPLATES_DIR, running = runningCortex() } = {}) {
   const stamps = readStamps(root);
   const edits = readEdits(root);
-  if (!stamps && !edits) return { recorded: false, cortex: null, running, behind: null, files: [], merged: [], matches: false };
+  if (!stamps && !edits) return { recorded: false, cortex: null, running, behind: null, editsMissing: false, files: [], merged: [], matches: false };
   const files = (stamps ? stampStatus({ repoRoot: root, record: stamps, templatesDir }) : []).map((f) => ({
     path: f.path, template: f.template, state: f.state, matches: f.state === "current", why: STAMP_WHY[f.state],
   }));
   const merged = (editStatus(root, edits) ?? []).map((m) => ({ ...m, matches: m.state === "intact", why: MERGED_WHY[m.state] }));
   const stamped = stamps?.cortex ?? null;
   const behind = stamped && running && newer(stamped, running) ? { stamped, running } : null;
-  const matches = !behind && [...files, ...merged].every((x) => x.matches);
-  return { recorded: true, cortex: stamped, running, behind, files, merged, matches };
+  // Stamps and no edit record is what an install from before the edit record looks like: the lines it
+  // merged into .gitignore, settings.json and CLAUDE.md were never recorded, so they cannot be compared.
+  // An install whose shared files needed nothing looks the same; nothing on disk tells the two apart
+  // without guessing, so neither is called a match.
+  const editsMissing = !!stamps && !edits;
+  const matches = !behind && !editsMissing && [...files, ...merged].every((x) => x.matches);
+  return { recorded: true, cortex: stamped, running, behind, editsMissing, files, merged, matches };
 }
 
 // --- removal -----------------------------------------------------------------------------------------

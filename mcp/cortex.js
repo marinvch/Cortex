@@ -744,6 +744,11 @@ function cmdCheck(args) {
   if (r.behind) {
     console.log(`Cortex ${r.behind.stamped} delivered this, and this plugin is the older ${r.behind.running}: its templates cannot speak for that delivery. Update the plugin and check again.`);
   }
+  if (r.editsMissing) {
+    console.log("There is no .cortex/edits.json. A Cortex older than that record merged lines into .gitignore, .claude/settings.json " +
+      "and CLAUDE.md without recording them, so if this install is that old, those lines are not recorded: they are not compared " +
+      "here, and cortex remove leaves them. That is not a clean match.");
+  }
   const off = [...r.files.map((f) => ({ ...f, kind: `stamped from ${f.template}` })), ...r.merged.map((m) => ({ ...m, kind: `merged by ${m.by.join(", ")}` }))]
     .filter((x) => !x.matches);
   if (r.matches) {

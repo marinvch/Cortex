@@ -228,6 +228,21 @@ test("no record: check says so and exits 2, remove changes nothing; adopted file
   assert.equal(readFileSync(join(root, "REVIEW.md"), "utf8"), "# Review\n");
 });
 
+test("a stamp record with no edit record is not a clean match: earlier merged lines are not recorded", () => {
+  const root = fixture(BASE);
+  install(root, { other: false });
+  // What an install made before the edit record looks like: the stamps, and no .cortex/edits.json.
+  rmSync(join(root, ".cortex/edits.json"));
+  const check = cortex(root, "check");
+  assert.equal(check.status, 1, check.stdout);
+  assert.doesNotMatch(check.stdout, /^matches$/m);
+  assert.match(check.stdout, /no \.cortex\/edits\.json/i);
+  assert.match(check.stdout, /not recorded/);
+  const json = JSON.parse(cortex(root, "check", "--json").stdout);
+  assert.equal(json.matches, false);
+  assert.equal(json.editsMissing, true);
+});
+
 test("a damaged record is refused with exit 2 and nothing is touched", () => {
   const root = fixture(BASE);
   install(root, { other: false });

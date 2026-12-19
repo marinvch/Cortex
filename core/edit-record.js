@@ -52,8 +52,9 @@
 // writing those files; deterministic.
 
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { resolveInRoot } from "./paths.js";
 import { relPathProblem, runningCortex } from "./stamp-record.js";
 
 export const EDITS_REL = ".cortex/edits.json";
@@ -106,7 +107,32 @@ export function diffHunks(before, after) {
     else hunks.push((run = { at: p + j, cut: a[j], put: "" }));
   }
   if (i < b.length) return [{ at: p, cut: a, put: b }];
-  return hunks;
+  return alignToLines(after, hunks);
+}
+
+/**
+ * Slide each inserted run left onto the start of a line where the text allows it. Matching char by
+ * char puts an insertion between two lines that look alike one character late (`z": 1,\n"` for a
+ * line `"z": 1,`), which undoes exactly and reads wrong in the list a person is shown. A slide moves
+ * the run over text equal to its own last character, so the written text, and the undo, are the same.
+ */
+function alignToLines(after, hunks) {
+  let floor = 0;
+  return hunks.map((h) => {
+    let { at, cut } = h;
+    const lineStart = (k) => k === 0 || after[k - 1] === "\n";
+    if (!lineStart(at)) {
+      let k = at;
+      let c = cut;
+      while (k > floor && !lineStart(k) && after[k - 1] === c[c.length - 1]) {
+        c = after[k - 1] + c.slice(0, -1);
+        k--;
+      }
+      if (lineStart(k)) { at = k; cut = c; }
+    }
+    floor = at + cut.length;
+    return { at, cut, put: h.put };
+  });
 }
 
 /** `after` with `hunks` undone. Hunks are applied from the last offset back, so each offset still holds. */
@@ -214,9 +240,16 @@ export function writeEdits(repoRoot, record) {
   const problems = editsProblems(record);
   if (problems.length) throw new EditsInvalid(file, `refusing to write an invalid edit record: ${problems.join("; ")}`);
   mkdirSync(dirname(file), { recursive: true });
-  const tmp = `${file}.tmp`;
-  writeFileSync(tmp, JSON.stringify(canonicalEdits(record), null, 2) + "\n");
-  renameSync(tmp, file);
+  // A temp name of this process's own, so two writers at once never write into one temp file. That
+  // is all it buys: the last rename still wins, and there is no lock.
+  const tmp = `${file}.${process.pid}.tmp`;
+  try {
+    writeFileSync(tmp, JSON.stringify(canonicalEdits(record), null, 2) + "\n");
+    renameSync(tmp, file);
+  } catch (e) {
+    rmSync(tmp, { force: true });
+    throw e;
+  }
   return file;
 }
 
@@ -279,7 +312,7 @@ export function writeTracked(repoRoot, rel, text, { before = null, by, version =
   const record = readEdits(repoRoot);
   if (before !== null && before === text) return { path, created: false, changed: false };
   const next = addEdit(record, path, before, text, { by, version });
-  const abs = join(repoRoot, ...path.split("/"));
+  const abs = resolveInRoot(repoRoot, path); // a link in the path must not carry the write out of the repo
   mkdirSync(dirname(abs), { recursive: true });
   const tmp = `${abs}.cortex-tmp`;
   try {
@@ -343,16 +376,28 @@ export function undoEdits(entries, current) {
   return { action: "revert", text: eol === "\r\n" ? text.replace(/\n/g, "\r\n") : text, why: "every line Cortex added is taken out, and the file is as it was before" };
 }
 
-/** Per recorded path: `{ path, by, state }`, `intact` (as Cortex last left it), `changed` or `missing`. */
+/**
+ * Per recorded path: `{ path, by, state }`, `intact` (as Cortex last left it), `changed`, `missing`, or
+ * `unreadable` when it is not a regular file inside the repo (a link out, a directory). The record is
+ * committed, so a path in it is read only through `resolveInRoot`.
+ */
 export function editStatus(repoRoot, record) {
   if (!record) return null;
   return Object.entries(record.files).flatMap(([path, all]) => {
     const entries = mergedEntries(all);
     if (!entries.length) return [];
     let text = null;
-    try { text = readFileSync(join(repoRoot, ...path.split("/")), "utf8"); } catch { text = null; }
+    let outside = false;
+    try {
+      const abs = resolveInRoot(repoRoot, path);
+      text = lstatSync(abs).isFile() ? readFileSync(abs, "utf8") : null;
+      outside = text === null;
+    } catch (e) {
+      outside = e?.code === "outside_root";
+      text = null;
+    }
     const by = [...new Set(entries.map((e) => e.by))];
-    const state = text === null ? "missing" : editHash(text) === entries[entries.length - 1].after ? "intact" : "changed";
+    const state = outside ? "unreadable" : text === null ? "missing" : editHash(text) === entries[entries.length - 1].after ? "intact" : "changed";
     return [{ path, by, state }];
   });
 }

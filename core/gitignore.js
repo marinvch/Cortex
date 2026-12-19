@@ -29,7 +29,7 @@ export const GENERATED_DIRS = [".cortex/index/", ".cortex/findings/", ".cortex/v
  * The append is recorded in `.cortex/edits.json` (`core/edit-record.js`) in the same act, so removal
  * can take exactly these lines out again — including whether the file ended in a newline before, and
  * whether it was there at all, which the result alone cannot tell. A damaged record costs the entry
- * too: an append nobody could undo is not made.
+ * too, with one line on stderr naming the record: an append nobody could undo is not made.
  *
  * @param {string} repo     the repository root, the directory holding `.gitignore`
  * @param {string[]} dirs   entries such as `.cortex/team/`
@@ -61,7 +61,11 @@ export function ensureGitignored(repo, dirs, marker) {
   const block = `${lead}${[marker, ...missing].join(eol)}${eol}`;
   try {
     writeTracked(repo, ".gitignore", existing + block, { before: present ? existing : null, by: "gitignore" });
-  } catch {
+  } catch (e) {
+    // The run goes on without the entry, but a damaged record is the team's to fix, so it is said.
+    if (e?.code === "edits_invalid") {
+      process.stderr.write(`.gitignore was not updated (${missing.join(", ")}): ${e.message}\n`);
+    }
     return [];
   }
   return missing;

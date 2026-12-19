@@ -5,7 +5,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { tempDir } from "./tmp.js";
@@ -104,4 +104,37 @@ test("a record is refused when its shape is wrong", () => {
     writeFileSync(join(root, EDITS_REL), JSON.stringify(bad));
     assert.throws(() => readEdits(root), { code: "edits_invalid" }, JSON.stringify(bad));
   }
+});
+
+test("an insertion between two lines alike is recorded as whole lines, so the list for a person is not shifted", () => {
+  const before = 'a\n"x": 1,\n"y": 2\n';
+  const after = 'a\n"x": 1,\n"z": 1,\n"y": 2\n';
+  const hunks = roundTrip(before, after);
+  assert.deepEqual(hunks.map((h) => h.cut), ['"z": 1,\n']);
+  for (const [b, a] of [
+    ["k\nk\n", "k\nk\nk\n"], ["aa", "aaa"], ['{"deny": ["a"], "hooks": {}}', '{"deny": ["a", "b"], "hooks": {"PreToolUse": [1]}}'],
+    ["x\n\n", "x\n\n# Cortex\n.cortex/index/\n\n"], ["- a\n- c\n", "- a\n- b\n- c\n"],
+  ]) roundTrip(b, a);
+});
+
+test("ensureGitignored says so when a damaged record stops its append", () => {
+  const root = tempDir("cortex-gi-dmg-");
+  mkdirSync(join(root, ".cortex"));
+  writeFileSync(join(root, EDITS_REL), "{");
+  const said = [];
+  const write = process.stderr.write;
+  process.stderr.write = (chunk) => { said.push(String(chunk)); return true; };
+  let got;
+  try { got = ensureGitignored(root, [".cortex/index/"], "# m"); } finally { process.stderr.write = write; }
+  assert.deepEqual(got, []);
+  assert.ok(!existsSync(join(root, ".gitignore")));
+  assert.match(said.join(""), /\.gitignore[\s\S]*edits\.json/, "a skipped append is never silent");
+});
+
+test("writeTracked refuses a path that leads out of the repo", () => {
+  const root = tempDir("cortex-edits-out-");
+  const outside = tempDir("cortex-edits-elsewhere-");
+  symlinkSync(outside, join(root, "link"), "junction");
+  assert.throws(() => writeTracked(root, "link/x.txt", "x\n", { before: null, by: "guards" }), { code: "outside_root" });
+  assert.ok(!existsSync(join(outside, "x.txt")));
 });

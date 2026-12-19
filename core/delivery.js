@@ -72,6 +72,7 @@ const MERGED_WHY = {
   intact: "holds what Cortex merged into it, as Cortex left it",
   changed: "changed after Cortex last wrote to it",
   missing: "is gone",
+  unreadable: "is not a regular file inside the repo, so it is not read",
 };
 
 // --- check -------------------------------------------------------------------------------------------
@@ -410,8 +411,9 @@ export function applyRemoval(root, plan) {
     const doc = canonical(stamps);
     const files = Object.fromEntries(Object.entries(doc.files).filter(([p]) => keep.has(p)));
     const file = resolveInRoot(root, STAMPS_REL);
-    writeFileSync(`${file}.tmp`, JSON.stringify({ ...doc, files }, null, 2) + "\n");
-    renameSync(`${file}.tmp`, file);
+    const tmp = `${file}.${process.pid}.tmp`;
+    writeFileSync(tmp, JSON.stringify({ ...doc, files }, null, 2) + "\n");
+    renameSync(tmp, file);
   }
   if (plan.records[EDITS_REL] === "rewrite" && edits) {
     const keep = new Set(plan.actions.filter((a) => a.action === "keep").map((a) => a.path));

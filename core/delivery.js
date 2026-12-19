@@ -11,7 +11,8 @@
 // Cortex wrote, from a template this release still ships unchanged. A file in a shared file matches
 // when it is exactly what Cortex's last write left. Anything else is a difference, named with its
 // state. When a newer Cortex wrote the record, this release's templates are the older ones and cannot
-// speak for that delivery, so the check does not claim a match.
+// speak for that delivery, so the check does not claim a match; nor does it with a stamp record and no
+// edit record, since lines merged before the edit record existed were never recorded.
 //
 // **Removal** (`planRemoval`, then `applyRemoval`) is planned in full before anything is written, and
 // the CLI prints the plan unless `--write` is given (ADR 0009: print before acting). Its rules:
@@ -25,8 +26,14 @@
 //   - a stamped file that a file staying after removal still names is kept: a settings entry the
 //     record does not hold (a block merged by hand), a settings file kept whole, or a kept agent whose
 //     frontmatter runs a hook script would otherwise fail on every call;
+//   - a file stamped with `--force` over one Cortex did not write (a `stamp-replaced` mark in the
+//     edit record) is kept, since deleting it would leave nothing where that file was, until the
+//     earlier file is back;
+//   - a `.gitignore` whose revert would drop the line ignoring something that stays (a team-brain
+//     clone, the refusal log, a link where a generated directory was) is kept whole;
 //   - every recorded path goes through `resolveInRoot` and must be a regular file — the records are
-//     committed, so anyone can edit them;
+//     committed, so anyone can edit them; a generated directory must be a real directory, checked
+//     while planning, and the records are deleted last so a failed step leaves them for the next run;
 //   - `.cortex/` goes last: the generated directories and Cortex's own records are deleted, and
 //     `.cortex/memory/` (the team's), the connector and anything else are kept and reported. While
 //     anything is kept, the two records are rewritten to hold just what was kept, so a later run can

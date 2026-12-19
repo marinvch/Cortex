@@ -67,7 +67,8 @@ holds the rules for that module alone — read it before editing the module.
   through `writeTracked` (`core/edit-record.js`, #717): the second to the seventh above (the shared
   plugin, the section replace, `ensureGitignored`, the section append, the guards and safe-to-run),
   and `tools/cortex-setup.mjs` for the other agents. The first writes whole stamped files, which the
-  stamp record holds. Safe-to-run's removals (a stale allow entry, a struck bullet) are recorded
+  stamp record holds; `stampFile --force` over a file Cortex did not write also marks the path in
+  the edit record, by hash only, so removal keeps it rather than delete what was the team's. Safe-to-run's removals (a stale allow entry, a struck bullet) are recorded
   as well as its insertions, each as a write of its own, so no hunk spans the team's lines between
   two changes. That record is the only way `cortex remove` can take the change out again; the next
   writer must use it too, and `core/test/shared-writers.test.js` fails a module that writes a shared

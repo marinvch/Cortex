@@ -21,7 +21,9 @@ destination on your company's [approved list](#approved-destinations-on-work).
   Cortex stamped into the repo and from which release; `.cortex/edits.json`, the text Cortex added
   inside a file your team also writes, with hashes of the file before and after, so `cortex remove`
   can take it out (it holds Cortex's own lines, not yours, except a `CLAUDE.md` section Cortex
-  replaced, whose earlier Cortex text it keeps); `.cortex/sections.json`, which `CLAUDE.md`
+  replaced, whose earlier Cortex text it keeps, and an allow entry safe-to-run took out, which you
+  may have written word for word; a file stamped with `--force` over yours is recorded by hash
+  only); `.cortex/sections.json`, which `CLAUDE.md`
   sections your team edited and kept; and `.cortex/agents.json`, what you answered about the agents
   the repo already had. These scripts write outside `.cortex/`, and
   `/setup-repo` runs each only on what you confirmed:

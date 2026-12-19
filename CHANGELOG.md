@@ -10,13 +10,15 @@ this project now versions independently of any package manager (see `VERSION`).
 - **`cortex check` compares a delivery, and `cortex remove` takes it out again** (#717).
   `cortex check --target <checkout>` reads the stamp record and prints `matches` when every stamped
   file is what this release delivers and every shared file holds what Cortex merged into it, as it
-  left it. Otherwise it names each difference with its state and exits 1. It writes nothing, and a
+  left it. Otherwise it names each difference with its state and exits 1, as it does for a stamp
+  record with no edit record, whose earlier merged lines are not recorded. It writes nothing, and a
   repo with no record exits 2. `cortex remove --target <checkout>` prints its plan and changes nothing
   without `--write`. With it, it deletes each stamped file still untouched since Cortex wrote it and
   reverts each shared file to its bytes before Cortex, line endings included. It then deletes the
   generated `.cortex/` directories and Cortex's own records. On a repo where nothing else changed,
-  the tree is byte-identical to before the install. A stamped file the team edited, or one adopted
-  from before the record, is reported and kept, never deleted. A shared file changed since Cortex last
+  the tree is byte-identical to before the install. A stamped file the team edited, one adopted
+  from before the record, or one stamped with `--force` over the team's own, is reported and kept,
+  never deleted. A shared file changed since Cortex last
   wrote to it is kept too, with the lines Cortex added named for a person to take out. So is a stamped
   hook script that a file which stays still runs (a settings entry outside the record, a kept agent's
   frontmatter), and `.cortex/memory/`. While

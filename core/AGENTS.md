@@ -129,9 +129,11 @@ here, which is why the directory is small and stays small.
 - **`edit-record.js` is how Cortex writes into a file the team also writes** (#717). `writeTracked`
   writes the file and records the edit in `.cortex/edits.json` as one act; every writer into a shared
   file uses it: the guards and team-plugin merges, the `CLAUDE.md` append and replace, the
-  `.gitignore` append, `tools/cortex-setup.mjs`. A new writer into a shared file that writes around
-  it is a change removal cannot undo. `undoEdits` reverts only a file that is exactly what Cortex
-  last left, so a team's edit is never guessed around. Its header holds the format.
+  `.gitignore` append, safe-to-run, `tools/cortex-setup.mjs`. A new writer into a shared file that
+  writes around it is a change removal cannot undo, and `test/shared-writers.test.js` fails it.
+  `undoEdits` reverts only a file that is exactly what Cortex last left, so a team's edit is never
+  guessed around. `stampFile --force` over a file Cortex did not write adds a `stamp-replaced`
+  marker (hashes only) so removal keeps that file. Its header holds the format.
 - **`stamp-record.js` reads the stamp record; `delivery.js` checks and removes a delivery** (#717).
   The reader moved out of `index/lib/stamps.mjs`, which still writes the record and re-exports every
   name, because `mcp/cortex.js` needs it too. `delivery.js` is `cortex check` and `cortex remove`'s

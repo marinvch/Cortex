@@ -29,7 +29,7 @@ the repo by commit count, and — like every other part — **dependency-free**.
 | `cortex catch-up` | notes and history since a date | a repo or a vault |
 | `cortex graph <op>` | the `graph` tool's answer: `stats`, `node`, `neighbors`, `cluster`, `hubs`, `bridges`, `path`, and `callers`, `callees`, `defines` from `index.symbols` (`core/symbol-calls.js`); `--json`. Exit 2 on a missing or stale index, or no symbols for those three. Read-only | a repo, its index |
 | `cortex graph story\|stories-for\|risk` | the story ops, from the team-brain; exit 2 when no links are published or this repo's are behind HEAD | a root, a team |
-| `cortex check` | compare what Cortex stamped and merged into `--target` (default the cwd) with what this release delivers; prints `matches` (exit 0) or the differences (exit 1); exit 2 with no record. Read-only | a checkout |
+| `cortex check` | compare what Cortex stamped and merged into `--target` (default the cwd) with what this release delivers; prints `matches` (exit 0) or the differences (exit 1), and exit 1 too for stamps with no `.cortex/edits.json`, whose merged lines are not recorded; exit 2 with no record. Read-only | a checkout |
 | `cortex remove` | print what removal would delete and revert in `--target`; `--write` does it. Exit 1 when anything is kept | a checkout |
 
 ## Invariants

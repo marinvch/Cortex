@@ -781,6 +781,7 @@ function cmdRemove(args) {
       console.log("           Cortex added these, to take out by hand:");
       for (const t of a.added) for (const line of t.replace(/\r\n/g, "\n").split("\n").filter((l) => l.trim())) console.log(`             ${line}`);
     }
+    if (a.clear) console.log(`           ${a.clear}`);
   }
   for (const [rel, what] of Object.entries(plan.records)) {
     if (what === "absent") continue;

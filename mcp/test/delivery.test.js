@@ -144,6 +144,28 @@ test("check names drift in a merged file; remove leaves that file alone and name
   assert.match(rm.stdout, /kept\s+\.claude\/hooks\/guard-irreversible\.sh — \.claude\/settings\.json still runs it/);
 });
 
+test("a kept shared file can be finished: take Cortex's lines out, clear its entry as told, run again", () => {
+  const root = fixture(BASE);
+  install(root, { other: false });
+  const settings = join(root, ".claude/settings.json");
+  writeFileSync(settings, readFileSync(settings, "utf8").replace('"env": {', '"model": "x",\n  "env": {'));
+  const rm = cortex(root, "remove", "--write");
+  assert.equal(rm.status, 1);
+  const told = rm.stdout.match(/delete "\.claude\/settings\.json" from "files" in \.cortex\/edits\.json/);
+  assert.ok(told, `the person is told how to finish once the lines are out\n${rm.stdout}`);
+
+  // The person takes Cortex's lines out by hand, keeping their own, then does what the message says.
+  const cleaned = BASE[".claude/settings.json"].replace('"env": {', '"model": "x",\n  "env": {');
+  writeFileSync(settings, cleaned);
+  const edits = JSON.parse(readFileSync(join(root, ".cortex/edits.json"), "utf8"));
+  delete edits.files[".claude/settings.json"];
+  writeFileSync(join(root, ".cortex/edits.json"), JSON.stringify(edits, null, 2) + "\n");
+  const again = cortex(root, "remove", "--write");
+  ok(again, "the second run finishes");
+  assert.equal(readFileSync(settings, "utf8"), cleaned, "the file is left as the person made it");
+  assert.ok(!existsSync(join(root, ".cortex")), "nothing of Cortex's is left");
+});
+
 test("a stamped script still run by a hand-merged hook entry is kept", () => {
   const root = fixture({ ...BASE });
   ok(node([tool("index", "cortex-stamps.mjs"), "stamp", ".", ".claude/hooks/protected-paths.sh", "loop/protected-paths.sh", "--value", "PROTECTED_PATTERNS="], root), "stamp");

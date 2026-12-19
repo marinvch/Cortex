@@ -134,6 +134,14 @@ function ignoreLinesLost(current, reverted) {
   return [...paths(current)].filter((p) => p && !before.has(p));
 }
 
+/**
+ * How a person finishes a shared file removal kept. Nothing can tell their hand-cleaned file from one
+ * still holding Cortex's lines without guessing, so the record entry is theirs to clear, and the
+ * sentence says exactly which.
+ */
+const clearHow = (path) =>
+  `Once they are out, delete ${JSON.stringify(path)} from "files" in ${EDITS_REL}, then run removal again: the file is left as you made it.`;
+
 /** Why a generated directory under `.cortex/` will not be deleted, or null: it must be a real directory inside the repo. */
 function dirProblem(root, rel) {
   let st;
@@ -219,8 +227,9 @@ function stayReason(a, path) {
  * Everything removal would do, decided before anything is written: `{ recorded, actions, records,
  * cortexDirs, keptCortex, notRecorded }`.
  *
- *   actions     `{ path, kind: "stamped"|"merged", action: "delete"|"revert"|"keep"|"gone", why, added? }`,
- *               with `text` on a revert — the file as it was before Cortex
+ *   actions     `{ path, kind: "stamped"|"merged", action: "delete"|"revert"|"keep"|"gone", why, added?, clear? }`,
+ *               with `text` on a revert — the file as it was before Cortex — and on a kept shared file
+ *               `clear`, the sentence saying how to finish once Cortex's lines are out
  *   records     what happens to `.cortex/stamps.json` and `.cortex/edits.json`: deleted, or rewritten
  *               holding only the entries that were kept
  *   cortexDirs  the generated directories under `.cortex/` to delete, and an empty `.cortex/memory/`
@@ -268,11 +277,11 @@ export function planRemoval(root) {
 
   for (const [path, entries] of Object.entries(edits?.files ?? {})) {
     const r = readRecorded(root, path);
-    if (r.problem) { actions.push({ path, kind: "merged", action: "keep", why: r.problem, added: addedText(entries) }); continue; }
+    if (r.problem) { actions.push({ path, kind: "merged", action: "keep", why: r.problem, added: addedText(entries), clear: clearHow(path) }); continue; }
     const u = undoEdits(entries, r.text);
     const row = { path, kind: "merged", action: u.action, why: u.why };
     if (u.action === "revert") row.text = u.text;
-    if (u.action === "keep") row.added = addedText(entries);
+    if (u.action === "keep") { row.added = addedText(entries); row.clear = clearHow(path); }
     actions.push(row);
   }
 

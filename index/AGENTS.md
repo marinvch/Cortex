@@ -64,9 +64,14 @@ holds the rules for that module alone — read it before editing the module.
   `log-refusal.sh` through `stampFile` and wires a PermissionDenied hook, never a PreToolUse or
   PermissionRequest one.
   **Every exception that writes into a file the team also writes records the edit as it writes**,
-  through `writeTracked` (`core/edit-record.js`, #717): the shared plugin, the guards, the section
-  append and replace, and `ensureGitignored`. That record is the only way `cortex remove` can take
-  the change out again; a seventh writer must use it too.
+  through `writeTracked` (`core/edit-record.js`, #717): the second to the seventh above (the shared
+  plugin, the section replace, `ensureGitignored`, the section append, the guards and safe-to-run),
+  and `tools/cortex-setup.mjs` for the other agents. The first writes whole stamped files, which the
+  stamp record holds. Safe-to-run's removals (a stale allow entry, a struck bullet) are recorded
+  as well as its insertions, each as a write of its own, so no hunk spans the team's lines between
+  two changes. That record is the only way `cortex remove` can take the change out again; the next
+  writer must use it too, and `core/test/shared-writers.test.js` fails a module that writes a shared
+  file without it.
 - **Tests that count loop rows delete `CORTEX_PROFILE` at the top of the file**, because a developer
   on a work profile must get CI's answers. Which repo is a team's is `teamServed`
   (`lib/shared-plugin.mjs`).

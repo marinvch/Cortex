@@ -29,8 +29,8 @@ this project now versions independently of any package manager (see `VERSION`).
 - **A new committed record, `.cortex/edits.json` (format 1), says what Cortex changed inside a shared
   file** (#717). The deny rules and the team plugin merged into `.claude/settings.json`, a block
   appended to `CLAUDE.md` or a section replaced in it, the generated directories appended to
-  `.gitignore`, and the other agents' configs and pointers are each written through
-  `writeTracked` (`core/edit-record.js`). It writes the file and records the edit as one act: the
+  `.gitignore`, the other agents' configs and pointers, and the safe-to-run list and allow entries
+  (its removals included) are each written through `writeTracked` (`core/edit-record.js`). It writes the file and records the edit as one act: the
   hashes before and after, and the text Cortex inserted at each offset. It is a file of its own
   because an older plugin refuses a key it does not know in `stamps.json`. The stamp record's reader
   moved to `core/stamp-record.js` so the `cortex` CLI can read it; `index/lib/stamps.mjs` re-exports

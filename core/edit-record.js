@@ -1,9 +1,10 @@
 // edit-record.js — what Cortex changed inside a file someone else also writes, recorded so it can be undone (#717).
 //
 // The stamp record (`.cortex/stamps.json`, `core/stamp-record.js`) holds the files Cortex wrote whole.
-// Five writers instead change a file the team owns: the deny rules and the team plugin merged into
+// Six writers instead change a file the team owns: the deny rules and the team plugin merged into
 // `.claude/settings.json`, a block appended to `CLAUDE.md` or a section replaced in it, the generated
-// directories appended to `.gitignore`, and the other agents' configs and pointers. Nothing said what
+// directories appended to `.gitignore`, the other agents' configs and pointers, and the safe-to-run
+// list and allow entries (`CLAUDE.md`, `settings.json`). Nothing said what
 // any of them added, so nothing could take it out again and leave the file as it was. This record is
 // what makes removal exact: every one of those writes goes through `writeTracked`, which writes the
 // file and records the edit as one act (ADR 0016: a guarantee belongs to the act, not to a skill that
@@ -21,10 +22,14 @@
 //           "hunks": [ { "at": 120, "cut": "…", "put": "" } ] } ] } }
 //
 // A hunk says how to get from the file as written back to the file before: at offset `at` of the
-// written text, `cut` is what the write put there and `put` what it took away. Every writer here
-// only inserts, so `put` is empty, and the record holds Cortex's own text and nothing of the team's.
-// The one exception is a section replaced in `CLAUDE.md`, whose `put` is the earlier release's text
-// of that section — Cortex's text too. A created file needs no hunks: undoing it is deleting it.
+// written text, `cut` is what the write put there and `put` what it took away. Most writes only
+// insert, so `put` is empty, and the record holds Cortex's own text and nothing of the team's. Two
+// take something away. A section replaced in `CLAUDE.md` puts back the earlier release's text of it,
+// Cortex's text too. Safe-to-run strikes a bullet of its own list, or takes out the exact allow entry
+// of a command no longer on it; that entry is usually Cortex's, but can be one the team wrote word
+// for word, and its `put` then holds that one entry. Each such removal is a write of its own, so a
+// hunk never spans the lines between two changes. A created file needs no hunks: undoing it is
+// deleting it.
 //
 // One writer name means something else: `stamp-replaced` marks a whole file `stampFile` wrote with
 // `--force` over one Cortex did not write. Its `before` is the hash of what was there and its hunks

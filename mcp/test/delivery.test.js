@@ -100,6 +100,35 @@ test("install then remove leaves the tree byte-identical, and the team's own lin
   assert.deepEqual(fingerprint(root), before, `the tree is as it was before the install\n${rm.stdout}`);
 });
 
+test("safe-to-run's writes, its removals included, are recorded, checked and taken out exactly", () => {
+  const pkg = JSON.stringify({ name: "app", scripts: { test: "node --test", lint: "eslint .", build: "tsc -p ." } }, null, 2) + "\n";
+  const root = fixture({ ...BASE, "package.json": pkg });
+  const before = fingerprint(root);
+  install(root, { other: false });
+  const safe = (...a) => ok(node([tool("index", "cortex-safe-to-run.mjs"), ".", "--write", ...a], root), `safe-to-run --write ${a.join(" ")}`);
+  safe();
+  // Striking npm test removes the team's own exact entry for it, and --log adds a hook and a script.
+  safe("--drop", "npm test");
+  safe("--log");
+  const settings = readFileSync(join(root, ".claude/settings.json"), "utf8");
+  assert.match(settings, /Bash\(npm run lint\)/);
+  assert.doesNotMatch(settings, /Bash\(npm test\)/);
+  assert.match(readFileSync(join(root, "CLAUDE.md"), "utf8"), /### Safe to run/);
+
+  const edits = JSON.parse(readFileSync(join(root, ".cortex/edits.json"), "utf8"));
+  assert.ok(edits.files["CLAUDE.md"].some((e) => e.by === "safe-to-run"), "the CLAUDE.md list is recorded");
+  assert.ok(edits.files[".claude/settings.json"].some((e) => e.by === "safe-to-run"), "the allow entries are recorded");
+  const recorded = JSON.stringify(edits.files[".claude/settings.json"].flatMap((e) => e.hunks));
+  assert.ok(!recorded.includes("TEAM"), "no hunk copies the team's own keys into the record");
+
+  const check = cortex(root, "check");
+  ok(check, "check after safe-to-run");
+  assert.match(check.stdout, /^matches$/m);
+  const rm = cortex(root, "remove", "--write");
+  ok(rm, "remove --write");
+  assert.deepEqual(fingerprint(root), before, `the tree is as it was, the team's Bash(npm test) back in place\n${rm.stdout}`);
+});
+
 test("a hand-edited stamped file is reported by check and kept by remove; the rest is removed", () => {
   const root = fixture(BASE);
   const before = fingerprint(root);

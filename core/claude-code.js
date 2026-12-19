@@ -345,6 +345,21 @@ export const RULES = Object.freeze([
     evidence:
       "**`Stop`, `SubagentStop`, `TaskCompleted`, and `TeammateIdle` hooks**: exit code 2 on these events sends Claude back to keep working, and Claude can't repair a hook that won't run",
   },
+  // The safe-to-run row's refusal log (#715) is a PermissionDenied hook. The page says the event is
+  // for logging denials, and where it does not fire, which is what the row's offer and the script say.
+  {
+    id: "hook.permission-denied.logs",
+    value: "PermissionDenied",
+    source: HOOKS,
+    evidence: "Use PermissionDenied to log denials, adjust configuration, or tell the model it may retry the tool call.",
+  },
+  {
+    id: "hook.permission-denied.not-for-rules",
+    value: ["permission dialog", "PreToolUse", "deny"],
+    source: HOOKS,
+    evidence:
+      "The hook doesn't run when you deny a permission dialog, when a `PreToolUse` hook blocks a call, or when a `deny` rule matches.",
+  },
   {
     id: "hook.async.cannot-block",
     value: ["async", "asyncRewake"],
@@ -646,6 +661,20 @@ export const RULES = Object.freeze([
     value: "git -C . push",
     source: PERMISSIONS,
     evidence: "A push written another way, such as `git -C . push`, isn't matched; see [what a Bash rule doesn't match](#bash-rule-limits).",
+  },
+  // The safe-to-run row (#715) writes allow rules with no wildcard, and never one through a runner.
+  {
+    id: "permission.allow.exact-match",
+    value: "Bash(npm run build)",
+    source: PERMISSIONS,
+    evidence: "A rule with no `*` matches one exact command.",
+  },
+  {
+    id: "permission.bash.runner-not-stripped",
+    value: ["direnv exec", "devbox run", "mise exec", "npx", "docker exec"],
+    source: PERMISSIONS,
+    evidence:
+      "Claude Code doesn't strip development environment runners such as `direnv exec`, `devbox run`, `mise exec`, `npx`, and `docker exec`.",
   },
   {
     id: "permission.read-deny.blocks-file",

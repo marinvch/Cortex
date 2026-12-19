@@ -4,7 +4,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { appendItems, arrayAt, insertUnder, memberAt, objectAt, skipWs, textStyle } from "../json-text.js";
+import { appendItems, arrayAt, insertUnder, memberAt, objectAt, removeItems, skipWs, textStyle } from "../json-text.js";
 
 const add = (t, key, name, value) => {
   const root = skipWs(t, 0);
@@ -73,4 +73,19 @@ test("strings holding braces, quotes and escapes do not move the scanner", () =>
   const members = objectAt(t, 0).members.map((m) => m.key);
   assert.deepEqual(members, ["k", "s"]);
   assert.deepEqual(JSON.parse(add(t, "s", "c", true)).s, { x: "}", c: true });
+});
+
+test("removeItems takes out every matching item with its separator, in one-line and multi-line arrays", () => {
+  const rm = (t, values) => removeItems(t, t.indexOf("["), values);
+  assert.equal(rm('{"a": ["x", "y", "z"]}', ["y"]), '{"a": ["x", "z"]}');
+  assert.equal(rm('{"a": ["x", "y", "z"]}', ["z"]), '{"a": ["x", "y"]}');
+  assert.equal(rm('{"a": ["x", "y", "z"]}', ["x"]), '{"a": ["y", "z"]}');
+  assert.equal(rm('{"a": ["x"]}', ["x"]), '{"a": []}');
+  assert.equal(rm('{"a": ["x", "y", "x"]}', ["x"]), '{"a": ["y"]}', "a duplicate goes too");
+  assert.equal(rm('{"a": ["x", "y"]}', ["q"]), '{"a": ["x", "y"]}', "nothing to remove, the same text");
+  const crlf = '{\r\n  "a": [\r\n    "x",\r\n    "y",\r\n    "z"\r\n  ]\r\n}\r\n';
+  assert.equal(rm(crlf, ["y"]), '{\r\n  "a": [\r\n    "x",\r\n    "z"\r\n  ]\r\n}\r\n');
+  assert.equal(rm(crlf, ["z"]), '{\r\n  "a": [\r\n    "x",\r\n    "y"\r\n  ]\r\n}\r\n');
+  assert.equal(rm(crlf, ["y", "z"]), '{\r\n  "a": [\r\n    "x"\r\n  ]\r\n}\r\n');
+  assert.deepEqual(JSON.parse(rm(crlf, ["x", "y", "z"])), { a: [] });
 });

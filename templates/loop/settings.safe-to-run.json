@@ -1,0 +1,19 @@
+{
+  "//": "Written by /setup-repo, through index/cortex-safe-to-run.mjs, which merges this into .claude/settings.json and never replaces it. permissions.allow gets one Bash(<command>) entry per command in the ### Safe to run list of the CLAUDE.md verification block, exactly as written and with no wildcard, drawn only from commands the repo itself defines: a script, a Makefile target, a toolchain's own lifecycle. Claude Code evaluates deny, then ask, then allow, so a deny rule still wins over every entry here, and a command a deny or ask rule matches is left off the list. An allowed command runs whatever its script or target says. The hooks block is written only when the developer says yes to the refusal log (--log): log-refusal.sh appends one line to .cortex/refusals.log, gitignored, each time auto mode refuses a Bash or PowerShell call. PermissionDenied does not fire for a deny rule, a PreToolUse hook or a permission dialog answered no, so those are not logged. The hook always exits 0 and prints nothing, so it never changes a decision.",
+  "permissions": {
+    "allow": []
+  },
+  "hooks": {
+    "PermissionDenied": [
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PROJECT_DIR}/.claude/hooks/log-refusal.sh\""
+          }
+        ]
+      }
+    ]
+  }
+}

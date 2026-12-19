@@ -18,10 +18,14 @@ this project now versions independently of any package manager (see `VERSION`).
   the tree is byte-identical to before the install. A stamped file the team edited, or one adopted
   from before the record, is reported and kept, never deleted. A shared file changed since Cortex last
   wrote to it is kept too, with the lines Cortex added named for a person to take out. So is a stamped
-  hook script that a settings entry outside the record still runs, and `.cortex/memory/`. While
+  hook script that a file which stays still runs (a settings entry outside the record, a kept agent's
+  frontmatter), and `.cortex/memory/`. While
   anything is kept, the records hold just what was kept, so a later run can finish. What a ritual's
   model wrote by hand (the context docs, skills, hook blocks merged into `settings.json` by hand) is
-  in no record, and removal says it leaves it.
+  in no record, and removal says it leaves it. That includes the hook, task-test and stop-check
+  blocks `/setup-repo` has its model merge into `.claude/settings.json`: after an install with them,
+  `check` reports `settings.json` as changed and `remove` keeps it whole with the scripts it runs,
+  so that install is not taken back byte for byte.
 - **A new committed record, `.cortex/edits.json` (format 1), says what Cortex changed inside a shared
   file** (#717). The deny rules and the team plugin merged into `.claude/settings.json`, a block
   appended to `CLAUDE.md` or a section replaced in it, the generated directories appended to

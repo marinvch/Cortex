@@ -55,7 +55,8 @@ const SETTINGS_FILES = [".claude/settings.json", ".claude/settings.local.json"];
 
 export const NOT_RECORDED =
   "Files a ritual's model wrote — the context docs, the skills /suggest-skills writes — and blocks merged into " +
-  ".claude/settings.json by hand are in no record, so removal does not touch them.";
+  ".claude/settings.json by hand, the hook blocks /setup-repo has its model merge included, are in no record, so " +
+  "removal does not touch them. A settings file holding such a block is kept whole, with the scripts it runs.";
 
 const STAMP_WHY = {
   current: "is what this release delivers",
@@ -195,7 +196,7 @@ function keepWhatStaysRuns(root, actions) {
       const runner = staying.find((s) => s.path !== a.path && s.text.includes(a.path));
       if (!runner) continue;
       a.action = "keep";
-      a.why = `${runner.path} still runs it, and ${runner.path} stays: ${stayReason(runner.a)}. Deleting it would make that ` +
+      a.why = `${runner.path} still runs it, and ${runner.path} stays: ${stayReason(runner.a, runner.path)}. Deleting it would make that ` +
         `call fail. Take the line that names it out of ${runner.path}, then run removal again`;
       staying.push({ path: a.path, text: readRecorded(root, a.path).text, a });
       changed = true;
@@ -204,10 +205,13 @@ function keepWhatStaysRuns(root, actions) {
 }
 
 /** Why a file that names a stamped script is still there after removal, in words. */
-function stayReason(a) {
+function stayReason(a, path) {
+  if (!a && SETTINGS_FILES.includes(path)) {
+    return "Cortex recorded no write to it, so the entry is one merged by hand — a hook block /setup-repo's model merges, or one a person added";
+  }
   if (!a) return "no record holds it, so removal does not touch it";
   if (a.action === "revert") return "its text from before Cortex names it";
-  if (a.kind === "merged") return "it changed after Cortex's last recorded write, so it is kept whole";
+  if (a.kind === "merged") return "it changed after Cortex's last recorded write, so it is kept whole (a hook block merged by hand is such a change)";
   return `it is kept, because ${a.why}`;
 }
 

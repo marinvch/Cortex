@@ -152,6 +152,22 @@ test("a stamped script still run by a hand-merged hook entry is kept", () => {
   const rm = cortex(root, "remove", "--write");
   assert.equal(rm.status, 1);
   assert.ok(existsSync(join(root, ".claude/hooks/protected-paths.sh")), "deleting it would block every edit");
+  // The entry is one /setup-repo's model merged by hand: the message says so, and claims no record it does not have.
+  assert.match(rm.stdout, /protected-paths\.sh — \.claude\/settings\.json still runs it[^\n]*merged by hand/);
+});
+
+test("a hook block merged by hand into a recorded settings file is named as that, not as someone's edit", () => {
+  const root = fixture(BASE);
+  install(root, { other: false });
+  ok(node([tool("index", "cortex-stamps.mjs"), "stamp", ".", ".claude/hooks/protected-paths.sh", "loop/protected-paths.sh", "--value", "PROTECTED_PATTERNS="], root), "stamp");
+  const settings = join(root, ".claude/settings.json");
+  const text = readFileSync(settings, "utf8");
+  // What /setup-repo step 7 has the model do: merge the hooks block by hand, with no record of it.
+  writeFileSync(settings, text.replace('"PreToolUse": [', '"PreToolUse": [{ "matcher": "Edit", "hooks": [{ "type": "command", "command": "bash .claude/hooks/protected-paths.sh || exit 2" }] }, '));
+  const rm = cortex(root, "remove");
+  assert.match(rm.stdout, /keep\s+\.claude\/settings\.json — [^\n]*block merged by hand/);
+  assert.doesNotMatch(rm.stdout, /someone's edit/);
+  assert.match(rm.stdout, /keep\s+\.claude\/hooks\/protected-paths\.sh — \.claude\/settings\.json still runs it[^\n]*changed after Cortex's last recorded write/);
 });
 
 test("a stamped script that a kept agent file runs from its frontmatter is kept", () => {

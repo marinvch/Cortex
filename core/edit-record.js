@@ -35,8 +35,9 @@
 // CRLF folded to LF, and nothing else is folded, so a Windows checkout of the same commit is the same
 // text; the result is written back in the line endings the file has. A file is reverted only when it
 // is now exactly what the last recorded write left, and each step back must land on the hash the step
-// before it recorded. A file the team changed since, or a chain broken by an edit between two Cortex
-// writes, is reported with the lines Cortex added and left alone: undoing around someone's edit is a
+// before it recorded. A file changed since (by the team, or by a block a ritual's model merged by
+// hand, which no record holds), or a chain broken by an edit between two Cortex writes, is reported
+// with the lines Cortex added and left alone: undoing around a change the record does not hold is a
 // guess, and removal never modifies a file that is not what Cortex left. Pure apart from reading and
 // writing those files; deterministic.
 
@@ -279,7 +280,12 @@ export function undoEdits(entries, current) {
   // A removal interrupted after this file was reverted finds it as it was before Cortex: done.
   if (!entries[0].created && editHash(current) === entries[0].before) return { action: "gone", why: "it is already as it was before Cortex" };
   if (editHash(current) !== last.after) {
-    return { action: "keep", why: "it changed after Cortex last wrote to it, so undoing Cortex's lines would mean guessing around someone's edit" };
+    return {
+      action: "keep",
+      why: "it changed after Cortex's last recorded write — by a teammate, or by a block merged by hand, such as the hook " +
+        "blocks /setup-repo has its model merge into .claude/settings.json, which no record holds — so taking Cortex's " +
+        "lines out would mean guessing around that change",
+    };
   }
   const eol = eolStyle(current);
   if (eol === null) return { action: "keep", why: "it mixes CRLF and LF line endings, so it cannot be written back exactly" };

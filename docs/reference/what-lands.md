@@ -43,12 +43,18 @@ on a clean clone to see that what was delivered is what the source produces.
   file Cortex created is deleted;
 - the generated `.cortex/` directories and Cortex's records go.
 
-Where nothing else changed, the repo is then byte-identical to before the install. A file your team
-edited, and one adopted from an install older than the record, is reported and kept. A shared file
-changed since is kept too, and the lines Cortex added are listed for you to take out. So is a hook
-script a settings entry outside the record still runs, and `.cortex/memory/`. Run it again after
-deciding: the records keep just what was kept. What a ritual's model wrote, such as `AGENTS.md`,
-`CONTEXT.md` and skills, is in no record and is left for you.
+Where nothing else changed since the CLIs wrote it, the repo is then byte-identical to before the
+install. A file your team edited, and one adopted from an install older than the record, is
+reported and kept. A shared file changed since is kept too, and the lines Cortex added are listed
+for you to take out. So is a hook script that a file which stays still runs, and `.cortex/memory/`.
+Run it again after deciding: the records keep just what was kept. What a ritual's model wrote, such
+as `AGENTS.md`, `CONTEXT.md` and skills, is in no record and is left for you.
+
+The hook blocks `/setup-repo` merges into `.claude/settings.json` (the hooks, the task tests and the
+stop check) are merged by its model, not by a CLI, so they are **not recorded** either. After a full
+install that includes them, `cortex check` reports `settings.json` as changed, and `cortex remove`
+keeps that file whole, with the hook scripts it runs, and lists Cortex's recorded lines for you to
+take out. That is the safe direction, but it is not byte-identical.
 
 ## Guards
 

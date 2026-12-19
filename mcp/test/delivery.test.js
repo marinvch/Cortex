@@ -306,3 +306,13 @@ test("a damaged record is refused with exit 2 and nothing is touched", () => {
   }
   assert.deepEqual(fingerprint(root), before);
 });
+
+test("a worktree under .claude/worktrees/ does not keep the main checkout's hook script", () => {
+  const root = fixture(BASE);
+  ok(node([tool("index", "cortex-stamps.mjs"), "stamp", ".", ".claude/hooks/test-paths.sh", "team/test-paths.sh"], root), "stamp");
+  // A worktree is a whole checkout, holding its own copy of settings that name the same script.
+  mkdirSync(join(root, ".claude/worktrees/x/.claude"), { recursive: true });
+  writeFileSync(join(root, ".claude/worktrees/x/.claude/settings.json"), '{ "hooks": { "PreToolUse": [{ "hooks": [{ "type": "command", "command": "bash .claude/hooks/test-paths.sh" }] }] } }\n');
+  const rm = cortex(root, "remove", "--write");
+  assert.ok(!existsSync(join(root, ".claude/hooks/test-paths.sh")), `a worktree's file runs its own copy, not this one\n${rm.stdout}`);
+});

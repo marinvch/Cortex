@@ -163,7 +163,7 @@ function dirProblem(root, rel) {
   return null;
 }
 
-/** Every file under `.claude/`, repo-relative, without following a link. Bounded: it is config, not code. */
+/** Every file under `.claude/` but `.claude/worktrees/`, repo-relative, without following a link. Bounded: it is config, not code. */
 function claudeFiles(root) {
   const out = [];
   const walk = (rel, depth) => {
@@ -174,7 +174,8 @@ function claudeFiles(root) {
       const p = `${rel}/${n}`;
       let st;
       try { st = lstatSync(join(root, ...p.split("/"))); } catch { continue; }
-      if (st.isDirectory()) walk(p, depth + 1);
+      // A worktree is a whole other checkout: its files run its own copy of a script, not this one.
+      if (st.isDirectory()) { if (p !== ".claude/worktrees") walk(p, depth + 1); }
       else if (st.isFile()) out.push(p);
     }
   };

@@ -47,6 +47,9 @@ import { STAMPS_REL, TEMPLATES_DIR, canonical, hashText, newer, readStamps, runn
 /** Cortex's own records under `.cortex/`, besides the two this file reads. */
 const OTHER_RECORDS = [".cortex/sections.json", ".cortex/agents.json"];
 
+/** A stamped file something can run. A document that merely names another (CLAUDE.md naming REVIEW.md) runs nothing. */
+const SCRIPT = /\.(sh|bash|ps1|py|mjs|cjs|js)$/;
+
 /** The settings files a stamped hook script may be run from. */
 const SETTINGS_FILES = [".claude/settings.json", ".claude/settings.local.json"];
 
@@ -121,6 +124,15 @@ const hasFiles = (abs) => {
   return readdirSync(abs).some((n) => hasFiles(join(abs, n)));
 };
 
+/** The literal paths a `.gitignore` ignores in `current` and no longer in `reverted`, slashes trimmed. */
+function ignoreLinesLost(current, reverted) {
+  const paths = (t) => new Set(String(t ?? "").split(/\r?\n/).map((l) => l.trim())
+    .filter((l) => l && !l.startsWith("#") && !l.startsWith("!") && !/[*?[\]]/.test(l))
+    .map((l) => l.replace(/^\/+/, "").replace(/\/+$/, "")));
+  const before = paths(reverted);
+  return [...paths(current)].filter((p) => p && !before.has(p));
+}
+
 /** Every file under `.claude/`, repo-relative, without following a link. Bounded: it is config, not code. */
 function claudeFiles(root) {
   const out = [];
@@ -141,7 +153,7 @@ function claudeFiles(root) {
 }
 
 /**
- * Turn each planned deletion of a stamped file into a keep when a file that stays after removal still
+ * Turn each planned deletion of a stamped script into a keep when a file that stays after removal still
  * names its path. What stays: every recorded file not deleted (its reverted text for a revert), the
  * settings files, and every other file under `.claude/`, which no record holds — an agent a model
  * wrote can run a stamped script as well as a stamped agent can.
@@ -164,7 +176,7 @@ function keepWhatStaysRuns(root, actions) {
   for (let changed = true; changed;) {
     changed = false;
     for (const a of actions) {
-      if (a.kind !== "stamped" || a.action !== "delete") continue;
+      if (a.kind !== "stamped" || a.action !== "delete" || !SCRIPT.test(a.path)) continue;
       const runner = staying.find((s) => s.path !== a.path && s.text.includes(a.path));
       if (!runner) continue;
       a.action = "keep";
@@ -202,6 +214,21 @@ export function planRemoval(root) {
   const edits = readEdits(root);
   const actions = [];
 
+  const cortexDirs = [];
+  const keptCortex = [];
+  const cortexAbs = join(root, ".cortex");
+  let names = [];
+  try { names = readdirSync(cortexAbs).sort(); } catch { names = []; }
+  const generated = new Set(GENERATED_DIRS.map((d) => d.replace(/\/$/, "")));
+  const ownFiles = new Set([STAMPS_REL, EDITS_REL, ...OTHER_RECORDS]);
+  for (const name of names) {
+    const rel = `.cortex/${name}`;
+    if (generated.has(rel)) cortexDirs.push(rel);
+    else if (ownFiles.has(rel)) continue;
+    else if (rel === ".cortex/memory" && !hasFiles(join(cortexAbs, name))) cortexDirs.push(rel);
+    else if (!name.endsWith(".tmp") && !name.endsWith(".cortex-tmp")) keptCortex.push(rel);
+  }
+
   for (const [path, e] of Object.entries(stamps?.files ?? {})) {
     const r = readRecorded(root, path);
     if (r.problem) { actions.push({ path, kind: "stamped", action: "keep", why: r.problem }); continue; }
@@ -230,6 +257,21 @@ export function planRemoval(root) {
   // Keeping one can make it the runner of another, so this runs until nothing more is kept.
   keepWhatStaysRuns(root, actions);
 
+  // A .gitignore line Cortex added stays while what it ignores stays: reverting the file would put a
+  // team-brain clone or a refusal log in front of git. The file is kept whole, never patched.
+  const ignore = actions.find((a) => a.path === ".gitignore" && a.kind === "merged" && a.action === "revert");
+  if (ignore) {
+    const staying = [...keptCortex, ...actions.filter((a) => a.kind === "stamped" && a.action === "keep").map((a) => a.path)];
+    const lost = ignoreLinesLost(readRecorded(root, ".gitignore").text, ignore.text);
+    const covered = staying.filter((p) => lost.some((n) => p === n || p.startsWith(`${n}/`)));
+    if (covered.length) {
+      ignore.action = "keep";
+      delete ignore.text;
+      ignore.why = `it holds the line Cortex added to ignore ${covered.join(", ")}, which stays; reverting it would put that in front of git. ` +
+        "Once it is gone, run removal again";
+    }
+  }
+
   const keptStamped = actions.filter((a) => a.kind === "stamped" && a.action === "keep").map((a) => a.path);
   const keptMerged = actions.filter((a) => a.kind === "merged" && a.action === "keep").map((a) => a.path);
   const anyKept = keptStamped.length + keptMerged.length > 0;
@@ -240,21 +282,6 @@ export function planRemoval(root) {
   for (const rel of OTHER_RECORDS) {
     const r = readRecorded(root, rel);
     records[rel] = r.problem || r.text === null ? "absent" : anyKept ? "keep" : "delete";
-  }
-
-  const cortexDirs = [];
-  const keptCortex = [];
-  const cortexAbs = join(root, ".cortex");
-  let names = [];
-  try { names = readdirSync(cortexAbs).sort(); } catch { names = []; }
-  const generated = new Set(GENERATED_DIRS.map((d) => d.replace(/\/$/, "")));
-  const ownFiles = new Set([STAMPS_REL, EDITS_REL, ...OTHER_RECORDS]);
-  for (const name of names) {
-    const rel = `.cortex/${name}`;
-    if (generated.has(rel)) cortexDirs.push(rel);
-    else if (ownFiles.has(rel)) continue;
-    else if (rel === ".cortex/memory" && !hasFiles(join(cortexAbs, name))) cortexDirs.push(rel);
-    else if (!name.endsWith(".tmp") && !name.endsWith(".cortex-tmp")) keptCortex.push(rel);
   }
 
   return {

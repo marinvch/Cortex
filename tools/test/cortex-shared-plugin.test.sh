@@ -99,7 +99,8 @@ assert_eq "0" "$rc" "--write exits 0"
 assert_contains "$out" "Added extraKnownMarketplaces.cortex and enabledPlugins.cortex@cortex" "and says what it added"
 assert_contains "$out" "every other key is as it was" "and that nothing else moved"
 assert_contains "$out" "claude plugin install cortex@cortex --scope project" "and what each teammate still does"
-assert_eq " M .claude/settings.json" "$(git -C "$T" status --porcelain -uall)" "only settings.json changed"
+assert_eq " M .claude/settings.json
+?? .cortex/edits.json" "$(git -C "$T" status --porcelain -uall)" "only settings.json changed, beside the edit record removal reads (#717)"
 
 same="$(node -e '
   const [a, b] = [0, 1].map((i) => JSON.parse(require("fs").readFileSync(process.argv[1 + i], "utf8")));
@@ -141,7 +142,8 @@ N="$WORK/fresh"
 mkrepo "$N"
 out="$(node "$SP" "$N" --write 2>&1)"; rc=$?
 assert_eq "0" "$rc" "--write on a repo with no .claude/ exits 0"
-assert_eq "?? .claude/settings.json" "$(git -C "$N" status --porcelain -uall)" "and creates exactly .claude/settings.json"
+assert_eq "?? .claude/settings.json
+?? .cortex/edits.json" "$(git -C "$N" status --porcelain -uall)" "and creates exactly .claude/settings.json, and the edit record (#717)"
 want="$(printf '{\n  "extraKnownMarketplaces": {\n    "cortex": {\n      "source": {\n        "source": "github",\n        "repo": "marinvch/Cortex"\n      }\n    }\n  },\n  "enabledPlugins": {\n    "cortex@cortex": true\n  }\n}')"
 assert_eq "$want" "$(cat "$N/.claude/settings.json")" "holding the two documented entries and nothing else"
 assert_contains "$out" 'No "autoUpdate" written' "without --auto-update, the output says auto-update was not written"

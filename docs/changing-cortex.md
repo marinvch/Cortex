@@ -37,6 +37,12 @@ before overturning one; the line here is the trigger, not the case.
   create `.cortex/` does not state the consent gate. Five entry points could perform that first write
   and one carried each promise, which is how a repo ended up with untracked artifacts created by a
   ritual that never asked. [ADR 0016](adr/0016-a-guarantee-belongs-to-the-act-not-to-the-skill.md).
+- **Cortex writes into a file the team also writes only through `writeTracked`** (`core/edit-record.js`,
+  #717). It writes the file and records what was added in `.cortex/edits.json` as one act, and that
+  record is the only thing `cortex remove` can undo. A writer that calls `writeFileSync` on
+  `.gitignore`, `settings.json` or `CLAUDE.md` leaves a change no removal can take out. Removal
+  itself (`core/delivery.js`) never deletes or modifies a file whose hash is not the one recorded;
+  do not loosen that to make a removal finish, because reporting a kept file is the safe failure.
 - **A template that says something is refused ships the thing that refuses it.** #457 removed a
   test-file lock that prose promised and no template provided. The Tester's fence is now the model.
   `templates/team/tester.md` may say edits outside test files are refused only because its

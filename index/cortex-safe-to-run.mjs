@@ -39,19 +39,23 @@
 // The order is what keeps a refusal from writing anything: the settings merge and the CLAUDE.md
 // edit are both computed first, so a file either one will not write into stops the run before
 // anything else; with --log the script is stamped next (`stampFile` refuses a file Cortex did not
-// write before touching it); CLAUDE.md is written, then settings.json last, each through a temp file
-// renamed into place.
+// write before touching it); CLAUDE.md is written, then settings.json last, each through
+// `writeTracked` (`core/edit-record.js`), which renames a temp file into place and records the edit
+// in `.cortex/edits.json` in the same act, so `cortex remove` can take it out and `cortex check` can
+// compare it. A removal (a stale allow entry, a struck bullet) is recorded as well as an insertion:
+// each is a write of its own, so a hunk holds that one change and nothing of the team's around it.
 //
 // One of the scripts in index/ that write outside `.cortex/`, beside `cortex-guards.mjs`. It writes
 // `CLAUDE.md` and `.claude/settings.json`, and with --log `.claude/hooks/log-refusal.sh`, its entry in
-// `.cortex/stamps.json`, and one `.gitignore` line.
+// `.cortex/stamps.json`, and one `.gitignore` line. The shared files' edits land in `.cortex/edits.json`.
 //
 // Exit codes: 1 for a bad argument (a --drop or --keep naming a command not on the list or not
 // flagged), 2 for a settings file it will not write into, 3 for a log script it will not write over,
 // 4 for a CLAUDE.md it will not write into (no verification block, two, or two Safe to run sections).
 
-import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { readEdits, writeTracked } from "../core/edit-record.js";
 import { openTarget } from "./lib/open.mjs";
 import { safeToRunCommands } from "./lib/loop.mjs";
 import {
@@ -109,18 +113,6 @@ function readFile(abs, rel, code) {
   }
   if (!st.isFile()) refuse(`${rel} is not a file, so Cortex will not write into it\nNothing was written.`, code);
   return readFileSync(abs, "utf8");
-}
-
-function writeAtomic(abs, text) {
-  mkdirSync(dirname(abs), { recursive: true });
-  const tmp = `${abs}.cortex-tmp`;
-  try {
-    writeFileSync(tmp, text);
-    renameSync(tmp, abs);
-  } catch (e) {
-    rmSync(tmp, { force: true });
-    throw e;
-  }
 }
 
 const detected = safeToRunCommands(root);
@@ -189,6 +181,14 @@ if (!args.write) {
 // 1. Everything computed before anything is written: a file either half will not write into stops here.
 if (status.settings === "unreadable") refuse(`${status.problem}\nNothing was written.`, 2);
 if (status.section === "duplicate") refuse(`${CLAUDE_MD} has two "Safe to run" sections, so Cortex will not guess which is the list\nNothing was written.`, 4);
+// Both files are written through writeTracked, which reads the edit record first; a damaged one is
+// refused here, before the log script is stamped, so a refusal still writes nothing.
+try {
+  readEdits(root);
+} catch (e) {
+  if (e.code !== "edits_invalid") throw e;
+  refuse(`${e.message}\nNothing was written. Fix the file, or delete it if Cortex has written into no shared file here.`, 2);
+}
 
 const onList = (c) => status.commands.some((x) => x.command === c) || status.flagged.some((x) => x.command === c);
 const unknownDrop = drop.filter((c) => !onList(c) && !(status.from === "section" && status.foreign.includes(c)));
@@ -208,12 +208,16 @@ const leftFlagged = status.flagged.filter((c) => !keep.includes(c.command) && !d
 
 const claudeBefore = readFile(claudeAbs, CLAUDE_MD, 4);
 let claudeAfter = null;
+// Each text CLAUDE.md passes through, one recorded write apiece: a strike or a keep marks one bullet,
+// so each edit record entry holds that one line's change and none of the bullets between.
+let claudeSteps = [];
 if (status.from === "detected") {
   // A run that struck or left out a flagged command writes the section even with no command in it,
   // so the record of what was decided exists and the row can be served.
   if (list.length || drop.length || leftFlagged.length) {
     try {
       claudeAfter = insertSection(claudeBefore ?? "", renderSection(list, { struck: [...drop].sort((a, b) => detected.findIndex((d) => d.command === a) - detected.findIndex((d) => d.command === b)) }));
+      claudeSteps = [claudeAfter];
     } catch (e) {
       if (!(e instanceof SafeToRunRefused)) throw e;
       refuse(`${e.message}\nNothing was written.`, e.code);
@@ -225,6 +229,10 @@ if (status.from === "detected") {
 } else if (drop.length || keep.length) {
   try {
     claudeAfter = markSection(claudeBefore ?? "", { strike: drop, keep });
+    let t = claudeBefore ?? "";
+    for (const c of drop) claudeSteps.push((t = markSection(t, { strike: [c] })));
+    for (const c of keep) claudeSteps.push((t = markSection(t, { keep: [c] })));
+    if (t !== claudeAfter) claudeSteps = [claudeAfter]; // one mark moved another: write it as one step
   } catch (e) {
     if (!(e instanceof SafeToRunRefused)) throw e;
     refuse(`${e.message}\nNothing was written.`, e.code);
@@ -239,8 +247,22 @@ const remove = hasSection ? status.allowed.filter((r) => !listed.includes(r)) : 
 
 const settingsBefore = readFile(settingsAbs, SETTINGS_REL, 2);
 let merged;
+// The settings writes, as recorded steps: each stale entry taken out on its own, then the additions.
+// One write that removed an entry and appended another would be recorded as one hunk spanning
+// everything between them, the team's own keys included.
+const settingsSteps = [];
 try {
-  merged = mergeSafeToRun(settingsBefore, { allow: listed, remove, log: args.log === true });
+  let t = settingsBefore;
+  const removed = [];
+  if (t !== null) {
+    for (const r of remove) {
+      const step = mergeSafeToRun(t, { remove: [r] });
+      if (step.removed.length) { settingsSteps.push((t = step.text)); removed.push(...step.removed); }
+    }
+  }
+  merged = mergeSafeToRun(t, { allow: listed, log: args.log === true });
+  if (merged.added.length || merged.log === "added") settingsSteps.push(merged.text);
+  merged = { ...merged, removed };
 } catch (e) {
   if (e.code !== "settings_unreadable") throw e;
   refuse(`${e.message}\nNothing was written.`, 2);
@@ -264,7 +286,8 @@ if (args.log) {
 // 3. CLAUDE.md, then settings.json last.
 if (claudeAfter !== null) {
   try {
-    writeAtomic(claudeAbs, claudeAfter);
+    let at = claudeBefore;
+    for (const text of claudeSteps) { writeTracked(root, CLAUDE_MD, text, { before: at, by: "safe-to-run" }); at = text; }
   } catch (e) {
     refuse(`could not write ${CLAUDE_MD}: ${e.message}${stamped ? `\n${LOG_SCRIPT_REL} was stamped; nothing runs it yet.` : "\nNothing was written."}`, 4);
   }
@@ -272,7 +295,8 @@ if (claudeAfter !== null) {
 const settingsChanged = merged.added.length > 0 || merged.removed.length > 0 || merged.log === "added";
 if (settingsChanged) {
   try {
-    writeAtomic(settingsAbs, merged.text);
+    let at = settingsBefore;
+    for (const text of settingsSteps) { writeTracked(root, SETTINGS_REL, text, { before: at, by: "safe-to-run" }); at = text; }
   } catch (e) {
     const after = claudeAfter !== null ? `\n${CLAUDE_MD} § Safe to run was written; ${SETTINGS_REL} does not match it until it is.` : "";
     refuse(`could not write ${SETTINGS_REL}: ${e.message}${after}`, 2);

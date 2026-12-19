@@ -63,13 +63,25 @@ holds the rules for that module alone — read it before editing the module.
   shell, runner or bare tool, and a command a deny or ask rule matches is left out. `--log` stamps
   `log-refusal.sh` through `stampFile` and wires a PermissionDenied hook, never a PreToolUse or
   PermissionRequest one.
+  **Every exception that writes into a file the team also writes records the edit as it writes**,
+  through `writeTracked` (`core/edit-record.js`, #717): the second to the seventh above (the shared
+  plugin, the section replace, `ensureGitignored`, the section append, the guards and safe-to-run),
+  and `tools/cortex-setup.mjs` for the other agents. The first writes whole stamped files, which the
+  stamp record holds; `stampFile --force` over a file Cortex did not write also marks the path in
+  the edit record, by hash only, so removal keeps it rather than delete what was the team's. Safe-to-run's removals (a stale allow entry, a struck bullet) are recorded
+  as well as its insertions, each as a write of its own, so no hunk spans the team's lines between
+  two changes. That record is the only way `cortex remove` can take the change out again; the next
+  writer must use it too, and `core/test/shared-writers.test.js` fails a module that writes a shared
+  file without it.
 - **Tests that count loop rows delete `CORTEX_PROFILE` at the top of the file**, because a developer
   on a work profile must get CI's answers. Which repo is a team's is `teamServed`
   (`lib/shared-plugin.mjs`).
 - **The index is deterministic.** No LLM, no network, no clock, no randomness. Same tree, same
   bytes. This is what makes it safe in CI and cheap on every install; `build.test.mjs` asserts two
   runs agree exactly.
-- **A stamped file's state, adoption and the hash rule are `lib/stamps.mjs`'s header.** Where each
+- **A stamped file's state, adoption and the hash rule are `lib/stamps.mjs`'s header.** The reader
+  and `stampStatus` live in `core/stamp-record.js` since #717, so `cortex check` can read them;
+  `stamps.mjs` re-exports them, and every caller here still imports from it. Where each
   loop file lands is `LOOP_STAMPS` in `lib/loop.mjs` — do not keep a second list.
 - **What the stamp record says is read once, by `stampReport`.** `cortex-stamps.mjs . --json`
   prints it and `lib/next.mjs` ranks from it. A new fact about the record goes in the report, never

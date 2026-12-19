@@ -177,7 +177,7 @@ plan. [Who installs what](docs/reference/team.md#who-installs-what) lists each j
 |---|---|
 | [Installing and updating](docs/reference/install.md) | Keep it current, team-wide auto-update, running from your organisation's fork, a private copy |
 | [The setup sequence](docs/reference/sequence.md) | The order of the setup rituals, what to run per change, using Cortex on other projects, how the rituals are exposed |
-| [What lands in your repo](docs/reference/what-lands.md) | The tree `/setup-repo` writes, and the agent team |
+| [What lands in your repo](docs/reference/what-lands.md) | The tree `/setup-repo` writes, the agent team, and `cortex check` / `cortex remove` to compare a delivery and take it out |
 | [The repo map and the CLIs](docs/reference/repo-map.md) | `/repo-map`, the `index/` command-line tools, the `graph` tool, the parser add-on |
 | [Cortex on a team](docs/reference/team.md) | Asking another role, asks in GitHub, ServiceNow or Jira, endpoint contracts, Copilot, Gemini CLI and Codex, who installs what |
 | [Privacy](docs/reference/privacy.md) | What Cortex runs, sends and fetches, the vault firewall, approved destinations on `work` |

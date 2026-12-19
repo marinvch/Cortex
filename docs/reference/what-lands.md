@@ -26,7 +26,37 @@ intent/            where a change starts: intent → spec → plan
                    is asked about once, and again only when a release changes its text
   agents.json      COMMITTED — what you answered about an agent already in the repo (which
                    role it plays, or none), so it is asked once
+  edits.json       COMMITTED — what Cortex added inside a file your team also writes
+                   (.gitignore, .claude/settings.json, CLAUDE.md), so removal can take it out
 ```
+
+## Checking and removing a delivery
+
+`cortex check --target <checkout>` compares what Cortex stamped and merged with what the running
+release delivers. It prints `matches`, or each file that differs and how, and writes nothing. Run it
+on a clean clone to see that what was delivered is what the source produces. A repo with
+`.cortex/stamps.json` and no `.cortex/edits.json` never gets `matches`: an install older than the
+edit record merged lines into shared files without recording them, and `check` says so.
+
+`cortex remove --target <checkout>` prints what it would take out. Add `--write` to do it:
+
+- a stamped file still exactly as Cortex wrote it is deleted;
+- a shared file still exactly as Cortex last left it gets its bytes back, line endings included. A
+  file Cortex created is deleted;
+- the generated `.cortex/` directories and Cortex's records go.
+
+Where nothing else changed since the CLIs wrote it, the repo is then byte-identical to before the
+install. A file your team edited, and one adopted from an install older than the record, is
+reported and kept. A shared file changed since is kept too, and the lines Cortex added are listed
+for you to take out. So is a hook script that a file which stays still runs, and `.cortex/memory/`.
+Run it again after deciding: the records keep just what was kept. What a ritual's model wrote, such
+as `AGENTS.md`, `CONTEXT.md` and skills, is in no record and is left for you.
+
+The hook blocks `/setup-repo` merges into `.claude/settings.json` (the hooks, the task tests and the
+stop check) are merged by its model, not by a CLI, so they are **not recorded** either. After a full
+install that includes them, `cortex check` reports `settings.json` as changed, and `cortex remove`
+keeps that file whole, with the hook scripts it runs, and lists Cortex's recorded lines for you to
+take out. That is the safe direction, but it is not byte-identical.
 
 ## Guards
 
@@ -79,7 +109,8 @@ subcommand and is not judged as `rm`. The hook refuses input it cannot read. It 
 - It does not cover the PowerShell tool on Windows, or a script Claude writes first and then runs.
   The sandbox is the boundary for those.
 
-To undo it, remove the entries, and the hook entry if you took it, from `.claude/settings.json`.
+To undo it, run `cortex remove` ([above](#checking-and-removing-a-delivery)), or remove the entries, and the
+hook entry if you took it, from `.claude/settings.json` yourself.
 `claude-setup/env-file-readable` in the findings report names any `.env` file that no `Read` deny
 rule covers. It skips `.env.example`, `.env.sample` and `.env.template`. A gitignored `.env` below the
 root is in neither the index nor the root listing, so it is not seen.
@@ -156,8 +187,9 @@ A struck line keeps the command refused even if someone adds its bullet back. It
 the struck line itself is deleted. A bullet the repo does not define, such as a hand-added
 `git push`, is named in the output and gets no allow entry. `CLAUDE.md` is not a protected file, and
 editing it must not widen what Claude may run. The CLI refuses a `CLAUDE.md` with no verification
-block, or with two, and a settings file that does not parse. It writes nothing then. To undo it all,
-remove the subsection and its entries in `permissions.allow`.
+block, or with two, and a settings file that does not parse. It writes nothing then. Its writes are
+recorded, removals included, so `cortex remove` ([above](#checking-and-removing-a-delivery)) undoes
+them all; by hand, remove the subsection and its entries in `permissions.allow`.
 
 ### The refusal log
 

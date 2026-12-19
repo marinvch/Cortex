@@ -12,7 +12,8 @@
 // `outdated`: an earlier release's text, untouched, which this release's template replaces with the
 // section's own values carried over. `edited` is the team's and is refused; so is a section whose new
 // text needs a value the old one never held. The file goes through a temp file renamed into place,
-// so an interrupted run leaves the old file whole.
+// so an interrupted run leaves the old file whole. A replace and an append are both recorded in
+// `.cortex/edits.json` as they are written (`core/edit-record.js`), which is how removal undoes them.
 //
 // `sectionKeep` records the team's answer to an `edited` section, so it is asked once and not on
 // every run. A stamped file the team edited reads `edited` and nothing is said until its template
@@ -29,6 +30,7 @@
 
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { writeTracked } from "../../core/edit-record.js";
 import { OutsideRootError, resolveInRoot } from "../../core/paths.js";
 import { SectionRefused, appendBlock, eolOf, findSections, replaceSection, sectionState } from "./section.mjs";
 import { SHIPPED_SECTIONS } from "./shipped-sections.mjs";
@@ -145,13 +147,9 @@ export function sectionReplace(root, id, { templatesDir = TEMPLATES_DIR } = {}) 
 
   const template = readFileSync(join(templatesDir, ...s.template.split("/")), "utf8");
   const next = replaceSection(st.fileText, s.heading, st.proposed ?? template);
-  const abs = join(root, ...s.path.split("/"));
-  const tmp = `${abs}.cortex-tmp`;
   try {
-    writeFileSync(tmp, next);
-    renameSync(tmp, abs);
+    writeTracked(root, s.path, next, { before: st.fileText, by: "section-replace" });
   } catch (e) {
-    rmSync(tmp, { force: true });
     throw new SectionRefused(`could not write ${s.path}: ${e.message}`, 2);
   }
   return {
@@ -185,12 +183,9 @@ export function blockAppend(root, rel, block) {
     throw new SectionRefused(`${path} already has a section headed "${heading[1]}", so the block is not added a second time`, 2);
   }
   const next = appendBlock(before, block);
-  const tmp = `${abs}.cortex-tmp`;
   try {
-    writeFileSync(tmp, next);
-    renameSync(tmp, abs);
+    writeTracked(root, path, next, { before, by: "section-append" });
   } catch (e) {
-    rmSync(tmp, { force: true });
     throw new SectionRefused(`could not write ${path}: ${e.message}`, 2);
   }
   return { written: true, path, eol: eolOf(before ?? "") === "\r\n" ? "CRLF" : "LF" };

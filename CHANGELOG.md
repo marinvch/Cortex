@@ -7,6 +7,37 @@ this project now versions independently of any package manager (see `VERSION`).
 
 ### Added
 
+- **`cortex check` compares a delivery, and `cortex remove` takes it out again** (#717).
+  `cortex check --target <checkout>` reads the stamp record and prints `matches` when every stamped
+  file is what this release delivers and every shared file holds what Cortex merged into it, as it
+  left it. Otherwise it names each difference with its state and exits 1, as it does for a stamp
+  record with no edit record, whose earlier merged lines are not recorded. It writes nothing, and a
+  repo with no record exits 2. `cortex remove --target <checkout>` prints its plan and changes nothing
+  without `--write`. With it, it deletes each stamped file still untouched since Cortex wrote it and
+  reverts each shared file to its bytes before Cortex, line endings included. It then deletes the
+  generated `.cortex/` directories and Cortex's own records. On a repo where nothing else changed,
+  the tree is byte-identical to before the install. A stamped file the team edited, one adopted
+  from before the record, or one stamped with `--force` over the team's own, is reported and kept,
+  never deleted. A shared file changed since Cortex last
+  wrote to it is kept too, with the lines Cortex added named for a person to take out. So is a stamped
+  hook script that a file which stays still runs (a settings entry outside the record, a kept agent's
+  frontmatter), and `.cortex/memory/`. While
+  anything is kept, the records hold just what was kept, so a later run can finish. What a ritual's
+  model wrote by hand (the context docs, skills, hook blocks merged into `settings.json` by hand) is
+  in no record, and removal says it leaves it. That includes the hook, task-test and stop-check
+  blocks `/setup-repo` has its model merge into `.claude/settings.json`: after an install with them,
+  `check` reports `settings.json` as changed and `remove` keeps it whole with the scripts it runs,
+  so that install is not taken back byte for byte.
+- **A new committed record, `.cortex/edits.json` (format 1), says what Cortex changed inside a shared
+  file** (#717). The deny rules and the team plugin merged into `.claude/settings.json`, a block
+  appended to `CLAUDE.md` or a section replaced in it, the generated directories appended to
+  `.gitignore`, the other agents' configs and pointers, and the safe-to-run list and allow entries
+  (its removals included) are each written through `writeTracked` (`core/edit-record.js`). It writes the file and records the edit as one act: the
+  hashes before and after, and the text Cortex inserted at each offset. It is a file of its own
+  because an older plugin refuses a key it does not know in `stamps.json`. The stamp record's reader
+  moved to `core/stamp-record.js` so the `cortex` CLI can read it; `index/lib/stamps.mjs` re-exports
+  every name it had. The `.gitignore` block now takes the file's own line endings, so a CRLF file is
+  no longer left holding both kinds.
 - **A `safe-to-run` loop row lists the commands Claude may run without asking** (#715). It proposes
   only commands the repo itself defines: `package.json` scripts for test, lint, build, typecheck and
   format, Makefile targets, tox, nox, pytest and ruff config, Cargo, Go, and the Maven or Gradle

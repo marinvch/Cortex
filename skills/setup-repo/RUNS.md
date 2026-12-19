@@ -1,8 +1,12 @@
-# /setup-repo — report only, invoked with a row, or run unattended
+# /setup-repo — report only, invoked with a row, run unattended, or removed
 
-`/setup-repo` reads this in three cases only: the user wants a report only, it was invoked with a
-row (`/setup-repo evals`, `/setup-repo bands`, `/setup-repo team`), or it runs where nobody can answer (`claude -p`). Everything else is in
+`/setup-repo` reads this in four cases only: the user wants a report only, it was invoked with a
+row (`/setup-repo evals`, `/setup-repo bands`, `/setup-repo team`), it runs where nobody can answer (`claude -p`),
+or the user wants Cortex taken out of the repo. Everything else is in
 [SKILL.md](SKILL.md), and its steps still apply here.
+
+Contents: [Report only](#report-only) · [Invoked with a row](#invoked-with-a-row) ·
+[Running unattended](#running-unattended) · [By job](#by-job) · [Removing Cortex](#removing-cortex)
 
 ## Report only
 
@@ -95,3 +99,12 @@ the order or the list: every row is still asked, in its rank.
 - `lead`: the agent team, `REVIEW.md` with the PR review workflow, and `team-plugin` are what the
   team shares. Say what a **later** on one of them costs everyone else.
 - `developer`: as written.
+
+## Removing Cortex
+
+Never delete Cortex's files by hand: only the records know which lines in a shared file are
+Cortex's. Run `node "${CLAUDE_PLUGIN_ROOT}/mcp/cortex.js" remove --target .`, show the user the plan
+it prints, and on a yes run it again with `--write`. It keeps whatever the team changed and says
+why; relay those lines as they are. `cortex check --target .` compares a delivery without changing
+anything. [What lands](../../docs/reference/what-lands.md#checking-and-removing-a-delivery) has the
+rules.

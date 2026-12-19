@@ -864,6 +864,13 @@ test("stampFile names the placeholders it left as written", () => {
   assert.match(onDisk(w), /Owner: \{\{OWNER\}\}/);
 });
 
+test("stampFile --force over a file Cortex did not write refuses a damaged edit record, writing nothing", () => {
+  const w = world({ files: { "REVIEW.md": "# Ours\n", ".cortex/edits.json": "{" }, templates: { "loop/REVIEW.md": TPL } });
+  assert.throws(() => act(w, { force: true }), (e) => e instanceof StampRefused && e.code === "edits_invalid" && /edits\.json/.test(e.message));
+  assert.equal(onDisk(w), "# Ours\n");
+  assert.equal(readStamps(w.repoRoot), null, "no stamp recorded either");
+});
+
 test("stampFile never writes over a file Cortex did not record", () => {
   const w = world({ files: { "REVIEW.md": "# Ours\n" }, templates: { "loop/REVIEW.md": TPL } });
   assert.throws(() => act(w), (e) => e instanceof StampRefused && e.code === "not_ours" && /Cortex did not write it/.test(e.message));

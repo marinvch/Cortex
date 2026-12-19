@@ -322,16 +322,18 @@ export function planRemoval(root) {
   keepWhatStaysRuns(root, actions);
 
   // A .gitignore line Cortex added stays while what it ignores stays: reverting the file would put a
-  // team-brain clone or a refusal log in front of git. The file is kept whole, never patched.
-  const ignore = actions.find((a) => a.path === ".gitignore" && a.kind === "merged" && a.action === "revert");
+  // team-brain clone or a refusal log in front of git. The file is kept whole, never patched. A
+  // .gitignore Cortex created would be deleted rather than reverted, which loses every line at once.
+  const ignore = actions.find((a) => a.path === ".gitignore" && a.kind === "merged" && (a.action === "revert" || a.action === "delete"));
   if (ignore) {
     const staying = [...keptCortex, ...actions.filter((a) => a.kind === "stamped" && a.action === "keep").map((a) => a.path)];
-    const lost = ignoreLinesLost(readRecorded(root, ".gitignore").text, ignore.text);
+    const lost = ignoreLinesLost(readRecorded(root, ".gitignore").text, ignore.action === "revert" ? ignore.text : "");
     const covered = staying.filter((p) => lost.some((n) => p === n || p.startsWith(`${n}/`)));
     if (covered.length) {
+      const undo = ignore.action === "revert" ? "reverting" : "deleting";
       ignore.action = "keep";
       delete ignore.text;
-      ignore.why = `it holds the line Cortex added to ignore ${covered.join(", ")}, which stays; reverting it would put that in front of git. ` +
+      ignore.why = `it holds the line Cortex added to ignore ${covered.join(", ")}, which stays; ${undo} it would put that in front of git. ` +
         "Once it is gone, run removal again";
     }
   }

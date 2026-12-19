@@ -38,6 +38,27 @@ test("the .gitignore line covering a directory that stays is kept with it", () =
   assert.equal(readFileSync(join(root, ".gitignore"), "utf8"), "node_modules/\n");
 });
 
+test("a .gitignore Cortex created is kept, not deleted, while a directory it ignores stays", () => {
+  const root = tempDir("cortex-deliv-");
+  ensureGitignored(root, [".cortex/team/"], "# Cortex — the team-brain clone");
+  mkdirSync(join(root, ".cortex/team/shop/.git"), { recursive: true });
+  writeFileSync(join(root, ".cortex/team/shop/x.md"), "team\n");
+  const installed = readFileSync(join(root, ".gitignore"), "utf8");
+
+  const plan = planRemoval(root);
+  const row = plan.actions.find((a) => a.path === ".gitignore");
+  assert.equal(row.action, "keep", "deleting it would put the clone in front of git");
+  assert.match(row.why, /\.cortex\/team/);
+  applyRemoval(root, plan);
+  assert.equal(readFileSync(join(root, ".gitignore"), "utf8"), installed);
+
+  rmSync(join(root, ".cortex/team"), { recursive: true, force: true });
+  const again = planRemoval(root);
+  assert.equal(again.actions.find((a) => a.path === ".gitignore").action, "delete");
+  applyRemoval(root, again);
+  assert.ok(!existsSync(join(root, ".gitignore")), "once the clone is gone the file Cortex created goes");
+});
+
 test("a link where a generated directory was is kept, planned before anything is written", () => {
   const root = tempDir("cortex-deliv-");
   const outside = tempDir("cortex-outside-");

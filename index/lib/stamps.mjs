@@ -541,7 +541,14 @@ export function stampFile({ repoRoot, templatesDir, path, template, values = {},
 
   // The records are checked before the write, so a value either would refuse costs no file.
   const next = recordStamp(before, { path, template, version, templateText, fileText: text, values });
-  if (overTeams) readEdits(repoRoot);
+  if (overTeams) {
+    try {
+      readEdits(repoRoot);
+    } catch (e) {
+      if (e?.code !== "edits_invalid") throw e;
+      throw new StampRefused("edits_invalid", `${e.message}. Stamping ${path} over a file Cortex did not write is recorded there, so nothing is written until it reads.`);
+    }
+  }
   if (action !== "unchanged") {
     mkdirSync(dirname(at), { recursive: true });
     writeFileSync(at, Buffer.from(text, "utf8"));

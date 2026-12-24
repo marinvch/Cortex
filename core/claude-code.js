@@ -25,7 +25,7 @@
 // opinion, and the point of this file is that none of it is.
 
 /** The date every rule below was last confirmed against its page. */
-export const CHECKED = "2026-12-13";
+export const CHECKED = "2026-12-24";
 
 const SKILLS = "https://code.claude.com/docs/en/skills";
 const SUBAGENTS = "https://code.claude.com/docs/en/sub-agents";
@@ -279,7 +279,7 @@ export const RULES = Object.freeze([
     value: 15000,
     source: SUBAGENTS,
     evidence:
-      "When the combined descriptions of your subagents, except the built-in ones, exceed 15,000 tokens, Claude Code shows a warning at startup with the total token count.",
+      "When the combined descriptions of your subagents other than the built-in ones exceed 15,000 tokens, Claude Code shows a warning.",
   },
 
   // --- MCP ---------------------------------------------------------------------------------------
@@ -377,7 +377,7 @@ export const RULES = Object.freeze([
     value: { command: 600, prompt: 30, agent: 60 },
     source: HOOKS,
     evidence:
-      "By default, a `command`, `http`, or `mcp_tool` hook can run for 600 seconds, a `prompt` hook for 30, and an `agent` hook for 60.",
+      "The default depends on the hook type: * **Command, HTTP, and MCP tool hooks**: 600 seconds * **Prompt hooks**: 30 seconds * **Agent hooks**: 60 seconds",
   },
 
   // Stop and TaskCompleted: where the loop's `checks` row runs the repo's fast check and its tests.
@@ -479,7 +479,7 @@ export const RULES = Object.freeze([
     value: "finding",
     source: REVIEW_CUSTOMIZE,
     evidence:
-      "Code Review reads them as project context and flags changes that violate them.",
+      "When a change clearly breaks one of their rules, Code Review can flag it at whichever severity level fits the issue.",
   },
   {
     id: "review.check-run.neutral",
@@ -727,7 +727,7 @@ export const RULES = Object.freeze([
     value: "claude -p",
     source: PERMISSIONS,
     evidence:
-      "Claude Code shows the trust dialog in interactive terminal sessions, but not in `claude -p` or SDK sessions. Trusting a parent folder doesn't count for these rules.",
+      "Claude Code shows the trust dialog in interactive terminal sessions, but not in `claude -p` or SDK sessions. Trusting a parent folder doesn't count for allow rules or additional directories.",
   },
   {
     id: "permission.trust.subagent-hooks-need-trust",
@@ -907,10 +907,10 @@ export const RULES = Object.freeze([
   },
   {
     id: "plugin.auto-update.default",
-    value: "off for every other marketplace",
+    value: "off for most other marketplaces",
     source: LOADING,
     evidence:
-      "**The default**: on for Anthropic's official marketplaces such as `claude-plugins-official`, off for `knowledge-work-plugins` and `first-party-plugins`, on for marketplaces added from claude.ai, and off for every other marketplace",
+      "**The default**: on for Anthropic's official marketplaces such as `claude-plugins-official`, off for `knowledge-work-plugins` and `first-party-plugins`, on for marketplaces added from claude.ai, and off for most other marketplaces",
   },
   {
     id: "plugin.cache.outside-files-not-copied",

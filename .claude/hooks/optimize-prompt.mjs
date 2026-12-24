@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { closeSync, openSync, readdirSync, readFileSync, readSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 /** Score at or above which the optimizer fires. Tune here after reviewing docs/prompts/. */
@@ -180,10 +180,42 @@ export function buildDirective(score) {
   ].join(' ');
 }
 
-export function evaluate(prompt, env = process.env) {
+/**
+ * Whether Claude has already answered in this session. After that a short prompt is a reply, and what
+ * it refers to is in the conversation, where this hook cannot see it. Phrase lists never caught up
+ * with that: replayed over two months of real prompts, nearly half of the Bulgarian ones fired and
+ * almost all of them were replies.
+ *
+ * Reads in chunks and stops at the first answer. Context written ahead of it can pass 600 KB, so a
+ * fixed-size read of the head would miss it. A quoted copy of the marker inside a message has its
+ * quotes escaped and does not match. No readable transcript counts as no answer, so the prompt scores.
+ */
+export function hasAnswered(transcriptPath) {
+  if (!transcriptPath) return false;
+  const marker = '"type":"assistant"';
+  let fd;
+  try {
+    fd = openSync(transcriptPath, 'r');
+    const chunk = Buffer.alloc(256 * 1024);
+    let tail = '';
+    for (let n = readSync(fd, chunk); n > 0; n = readSync(fd, chunk)) {
+      const text = tail + chunk.toString('latin1', 0, n);
+      if (text.includes(marker)) return true;
+      tail = text.slice(-marker.length);
+    }
+    return false;
+  } catch {
+    return false;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
+
+export function evaluate(prompt, env = process.env, transcriptPath = undefined) {
   if (shouldBypass(prompt, env)) return null;
   const score = scoreVagueness(prompt);
   if (score < THRESHOLD) return null;
+  if (hasAnswered(transcriptPath)) return null;
   return {
     hookSpecificOutput: {
       hookEventName: 'UserPromptSubmit',
@@ -196,7 +228,7 @@ function main() {
   try {
     let payload = {};
     try { payload = JSON.parse(readFileSync(0, 'utf-8')); } catch { /* no/invalid stdin */ }
-    const result = evaluate(payload && payload.prompt);
+    const result = evaluate(payload?.prompt, process.env, payload?.transcript_path);
     if (result) process.stdout.write(JSON.stringify(result));
   } catch { /* never disrupt the session */ }
   process.exit(0);

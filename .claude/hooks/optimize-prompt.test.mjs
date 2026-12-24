@@ -1,11 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import {
-  wordCount, shouldBypass, scoreVagueness, buildDirective, evaluate, THRESHOLD,
+  wordCount, shouldBypass, scoreVagueness, buildDirective, evaluate, hasAnswered, THRESHOLD,
   ACTION_VERB_LIST, DOMAIN_WORD_LIST,
 } from './optimize-prompt.mjs';
 
@@ -313,4 +314,53 @@ test('shouldBypass: a Bulgarian report of a problem still scores', () => {
   for (const p of ['ок графата е счупена', 'какво е това нещо', 'окото на графа е счупено']) {
     assert.equal(shouldBypass(p, {}), false, `expected "${p}" to reach scoring`);
   }
+});
+
+const USER_LINE = JSON.stringify({ type: 'user', message: { role: 'user', content: 'hello' } });
+const ANSWER_LINE = JSON.stringify({ parentUuid: 'x', message: { role: 'assistant' }, type: 'assistant' });
+
+function withTranscript(text, fn) {
+  const dir = mkdtempSync(join(tmpdir(), 'prompt-gate-'));
+  try {
+    const file = join(dir, 'session.jsonl');
+    writeFileSync(file, text);
+    return fn(file);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test('evaluate: once Claude has answered, a short prompt is a reply and does not fire', () => {
+  withTranscript(`${USER_LINE}\n${ANSWER_LINE}\n`, (file) => {
+    for (const p of ['слей го', 'виж докъде стигна копирането', 'пробвай пак ssh', 'fix it']) {
+      assert.ok(evaluate(p, {}), `"${p}" should fire as an opening prompt`);
+      assert.equal(evaluate(p, {}, file), null, `"${p}" should not fire as a reply`);
+    }
+  });
+});
+
+test('evaluate: the first prompt still fires, and so does one with no readable transcript', () => {
+  withTranscript(`${USER_LINE}\n`, (file) => assert.ok(evaluate('fix it', {}, file)));
+  withTranscript('', (file) => assert.ok(evaluate('fix it', {}, file)));
+  assert.ok(evaluate('fix it', {}, join(tmpdir(), 'no-such-dir', 'none.jsonl')));
+});
+
+test('hasAnswered: a prompt that quotes a transcript is not an answer', () => {
+  const quoted = JSON.stringify({ type: 'user', message: { role: 'user', content: ANSWER_LINE } });
+  withTranscript(`${quoted}\n`, (file) => assert.equal(hasAnswered(file), false));
+});
+
+test('hasAnswered: finds an answer past the first chunk, and one split across two', () => {
+  const at = ANSWER_LINE.indexOf('"type":"assistant"');
+  for (const before of [700_000, 256 * 1024 - at - 5]) {
+    withTranscript(`${'x'.repeat(before - 1)}\n${ANSWER_LINE}\n`, (file) => assert.equal(hasAnswered(file), true));
+  }
+});
+
+test('main via spawnSync: the transcript named in the payload decides', () => {
+  withTranscript(`${USER_LINE}\n${ANSWER_LINE}\n`, (file) => {
+    const r = runHook(JSON.stringify({ prompt: 'fix it', transcript_path: file }));
+    assert.equal(r.status, 0);
+    assert.equal(r.stdout, '');
+  });
 });

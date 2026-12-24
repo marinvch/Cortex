@@ -30,12 +30,14 @@
 // One of the scripts in index/ that write outside `.cortex/` (beside `cortex-shared-plugin.mjs`,
 // `cortex-stamps.mjs update` and `cortex-section.mjs --replace`). It writes `.claude/settings.json`, and
 // with --hook `.claude/hooks/guard-irreversible.sh` and its entry in the stamp record `.cortex/stamps.json`.
+// What it adds to settings.json is recorded in `.cortex/edits.json`, which is how removal undoes it.
 //
 // Exit codes: 1 for a bad argument, 2 for a settings file it will not write into, 3 for a guard
 // script it will not write over (the code `cortex-stamps.mjs stamp` uses for the same refusal).
 
-import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { readEdits, writeTracked } from "../core/edit-record.js";
 import { openTarget } from "./lib/open.mjs";
 import { GUARD_SCRIPT_REL, GUARD_TEMPLATE, SETTINGS_REL, guardsStatus, mergeGuards } from "./lib/guards.mjs";
 import { STAMPS_REL, TEMPLATES_DIR, runningCortex, stampFile } from "./lib/stamps.mjs";
@@ -112,6 +114,13 @@ try {
   if (e.code !== "settings_unreadable") throw e;
   refuse(`${e.message}\nNothing was written.`, 2);
 }
+// A damaged edit record would stop the settings write after the script landed, so it stops the run here.
+try {
+  readEdits(root);
+} catch (e) {
+  if (e.code !== "edits_invalid") throw e;
+  refuse(`${e.message}\nNothing was written. Fix the file, or delete it if Cortex has written into no shared file here.`, 2);
+}
 
 // 2. With --hook, the script, before the entry that runs it.
 let stamped = null;
@@ -127,15 +136,13 @@ if (args.hook) {
 }
 
 // 3. settings.json last, through a temp file renamed into place.
+// The write is recorded in .cortex/edits.json in the same act (writeTracked), so removal can take
+// exactly these entries out again (#717).
 const changed = merged.added.length > 0 || merged.hook === "added";
 if (changed) {
-  mkdirSync(dirname(abs), { recursive: true });
-  const tmp = `${abs}.cortex-tmp`;
   try {
-    writeFileSync(tmp, merged.text);
-    renameSync(tmp, abs);
+    writeTracked(root, SETTINGS_REL, merged.text, { before, by: "guards" });
   } catch (e) {
-    rmSync(tmp, { force: true });
     const after = stamped ? `\n${GUARD_SCRIPT_REL} was stamped; nothing runs it until ${SETTINGS_REL} is written.` : "\nNothing was written.";
     refuse(`could not write ${SETTINGS_REL}: ${e.message}${after}`, 2);
   }

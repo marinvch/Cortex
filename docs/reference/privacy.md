@@ -16,11 +16,16 @@ destination on your company's [approved list](#approved-destinations-on-work).
 
 - **The indexer, findings, View and every `index/` script** read the repo on disk and write only
   under its `.cortex/` (the first index run also appends three lines to `.gitignore`). They make no
-  network calls and install nothing — Cortex has no runtime dependencies. Four things there are
+  network calls and install nothing — Cortex has no runtime dependencies. Five things there are
   meant to be committed: `.cortex/memory/`; `.cortex/stamps.json`, the record of which files
-  Cortex stamped into the repo and from which release; `.cortex/sections.json`, which
-  `CLAUDE.md` sections your team edited and kept; and `.cortex/agents.json`, what you answered
-  about the agents the repo already had. These scripts write outside `.cortex/`, and
+  Cortex stamped into the repo and from which release; `.cortex/edits.json`, the text Cortex added
+  inside a file your team also writes, with hashes of the file before and after, so `cortex remove`
+  can take it out (it holds Cortex's own lines, not yours, except a `CLAUDE.md` section Cortex
+  replaced, whose earlier Cortex text it keeps, and an allow entry safe-to-run took out, which you
+  may have written word for word; a file stamped with `--force` over yours is recorded by hash
+  only); `.cortex/sections.json`, which `CLAUDE.md`
+  sections your team edited and kept; and `.cortex/agents.json`, what you answered about the agents
+  the repo already had. These scripts write outside `.cortex/`, and
   `/setup-repo` runs each only on what you confirmed:
   - `cortex-stamps.mjs stamp` writes one file you confirmed, from a template, and records it. It
     refuses to write over a file it did not record, or one edited since, unless you said to.

@@ -129,7 +129,8 @@ test("a repo with .env and package.json: the row is missing, the stamp lands, th
   const denyOnly = settingsOf(root);
   for (const d of BASE_DENY) assert.ok(denyOnly.permissions.deny.includes(d), `${d} is denied`);
   assert.equal(denyOnly.hooks, undefined, "no hook without --hook: it would stop a /ship watch");
-  assert.ok(!existsSync(join(root, GUARD_SCRIPT_REL)) && !existsSync(join(root, ".cortex")), "and no script, no stamp record");
+  assert.ok(!existsSync(join(root, GUARD_SCRIPT_REL)) && !existsSync(join(root, ".cortex", "stamps.json")), "and no script, no stamp record");
+  assert.ok(existsSync(join(root, ".cortex", "edits.json")), "the merge is recorded, so removal can undo it (#717)");
   assert.match(r.stdout, /\/ship or \/steward watch from starting/, "the output says what the hook would cost");
   assert.equal(row(loopPlan(root, null)).bucket, "present", "the deny entries serve the row; the hook is a yes/no of its own");
   assert.equal(envFinding(root), undefined, "the finding clears once the deny rules exist");

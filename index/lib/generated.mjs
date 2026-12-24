@@ -16,11 +16,11 @@
 // subdirectories rather than the parent.
 
 import { existsSync, mkdirSync } from "node:fs";
-import { ensureGitignored as ensureGitignoredIn } from "../../core/gitignore.js";
+import { GENERATED_DIRS, ensureGitignored as ensureGitignoredIn } from "../../core/gitignore.js";
 import { join, dirname, sep } from "node:path";
 
-/** The generated subdirectories. `.cortex/memory/` is absent on purpose — it is committed. */
-export const GENERATED_DIRS = [".cortex/index/", ".cortex/findings/", ".cortex/view/"];
+/** The generated subdirectories, held in `core/gitignore.js`. `.cortex/memory/` is absent on purpose — it is committed. */
+export { GENERATED_DIRS };
 
 const MARKER = "# Cortex — generated, safe to delete. .cortex/memory/ is committed on purpose.";
 

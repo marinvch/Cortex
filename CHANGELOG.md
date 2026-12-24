@@ -152,6 +152,11 @@ this project now versions independently of any package manager (see `VERSION`).
 
 ### Fixed
 
+- **The prompt gate in this checkout scores only the first message of a conversation.** Once Claude has
+  answered, a short prompt is a reply, and what it means is above it. Over two months of real prompts
+  the gate fired on 38 of 79 written in Bulgarian, almost all of them replies such as "merge it" or
+  "how far did it get". A vague opening prompt still fires. The plugin ships no hook, so installs are
+  unaffected; `/clarify-request` states the same rule for an agent applying it by hand.
 - **The vault navigator keeps notes whose file names have no ASCII letters** (#745). A note id kept
   only `[a-z0-9]`, so `първа.md` got an empty id and the note was dropped from the map, Notes and
   Gaps without a word ("0 notes"). `note_id()` in `tools/_cortex-lib.sh` and the page's `slug()` now

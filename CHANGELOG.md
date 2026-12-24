@@ -152,6 +152,10 @@ this project now versions independently of any package manager (see `VERSION`).
 
 ### Fixed
 
+- **The pinned Claude Code rules match the docs as of 2026-12-24** (#755). Five sentences had been
+  reworded: the subagent description budget, the default hook timeouts, what Code Review does with a
+  broken `CLAUDE.md` rule, folder trust in `claude -p`, and the plugin auto-update default. No limit
+  changed. The pages the daily check reported are read and recorded as seen.
 - **The vault navigator keeps notes whose file names have no ASCII letters** (#745). A note id kept
   only `[a-z0-9]`, so `първа.md` got an empty id and the note was dropped from the map, Notes and
   Gaps without a word ("0 notes"). `note_id()` in `tools/_cortex-lib.sh` and the page's `slug()` now

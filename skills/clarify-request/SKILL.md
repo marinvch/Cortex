@@ -35,6 +35,9 @@ ritual.
 
    Under 4 — act on the prompt as written, say nothing. **Bypass entirely** (no score, no
    directive) when the prompt:
+   - is not the first of the conversation, once you have answered at least once. A short prompt then
+     is a reply, and what it refers to is above it. Run this ritual there only when the user asks for
+     it, or when the conversation does not settle what they mean;
    - is empty, starts with `/`, is over 2000 characters, or is over 60 words;
    - is a steer of two words or fewer (`yes`, `ok`, `go ahead`, `stop`, …), or the same typed in
      Cyrillic (`ок`, `да`, `добре`, `давай`, `продължи`);

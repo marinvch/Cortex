@@ -152,6 +152,11 @@ this project now versions independently of any package manager (see `VERSION`).
 
 ### Fixed
 
+- **The prompt gate in this checkout scores only the first message of a conversation.** Once Claude has
+  answered, a short prompt is a reply, and what it means is above it. Over two months of real prompts
+  the gate fired on 38 of 79 written in Bulgarian, almost all of them replies such as "merge it" or
+  "how far did it get". A vague opening prompt still fires. The plugin ships no hook, so installs are
+  unaffected; `/clarify-request` states the same rule for an agent applying it by hand.
 - **The pinned Claude Code rules match the docs as of 2026-12-24** (#755). Five sentences had been
   reworded: the subagent description budget, the default hook timeouts, what Code Review does with a
   broken `CLAUDE.md` rule, folder trust in `claude -p`, and the plugin auto-update default. No limit

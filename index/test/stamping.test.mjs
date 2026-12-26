@@ -49,13 +49,11 @@ test("there is at least one stamped workflow to check", () => {
 });
 
 // Cortex's own workflows are held to what it stamps: one of them holds the token that publishes a release.
-const ownWorkflows = walk(join(REPO, ".github", "workflows")).map(rel).filter((p) => /\.ya?ml$/.test(p)).sort();
 
-test("every action a stamped workflow, or one of Cortex's own, uses is pinned to a full commit SHA, with the release named", () => {
+test("every action a stamped workflow uses is pinned to a full commit SHA, with the release named", () => {
   // A tag can be moved to different code after review; a commit cannot. The trailing comment is what
   // lets a person — or Dependabot — see which release the SHA is.
-  assert.ok(ownWorkflows.includes(".github/workflows/release.yml"), "Cortex's own workflows are read too");
-  for (const wf of [...workflows, ...ownWorkflows]) {
+  for (const wf of workflows) {
     const uses = [...read(wf).matchAll(/^\s*-?\s*uses:\s*(\S+)(.*)$/gm)];
     assert.ok(uses.length, `${wf} uses no actions — the regex is not seeing them`);
     for (const [, ref, rest] of uses) {

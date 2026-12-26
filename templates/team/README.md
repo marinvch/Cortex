@@ -12,6 +12,7 @@ offered and fills every value below it can detect; `cortex-loop.mjs . --team <ro
 | `<role>.md` | `.claude/agents/<role>.md`, for each role the developer picked |
 | `test-paths.sh` | `.claude/hooks/test-paths.sh`, executable, only with `tester.md` |
 | `playbook.md` | appended to `CLAUDE.md` |
+| `team-choice.md` | appended to `CLAUDE.md` after the playbook, only when the developer wants clear cases decided without the question (#735). Without it every task asks (ADR 0019) |
 | `team-skill.md` | `.claude/skills/team/SKILL.md` |
 
 Stamp a whole file with `node index/cortex-stamps.mjs stamp <repo> <lands at> team/<file> --values-file <json>`;

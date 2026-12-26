@@ -117,3 +117,15 @@ test("the nearest connector wins when repos are nested", () => {
   const b = resolveBrain({ cwd: inner, env: { AI_OS_ROOT: root } });
   assert.equal(b.team, "inner", "walking up must stop at the first hit");
 });
+
+test("a team or slug that names nothing leaves the brain solo instead of opening team/ itself", () => {
+  const { root, repo } = tree();
+  mkdirSync(join(repo, ".cortex"), { recursive: true });
+  for (const connector of [{ team: ".." }, { team: "--", project: "shop" }, { slug: "/" }]) {
+    writeFileSync(join(repo, ".cortex", "connector.json"), JSON.stringify(connector));
+    const b = resolveBrain({ cwd: repo, env: { AI_OS_ROOT: root } });
+    assert.equal(b.audience, "solo", JSON.stringify(connector));
+    assert.equal(b.teamClone, null);
+    assert.equal(b.source, "default", "read, and it names no team: not an unreadable file");
+  }
+});

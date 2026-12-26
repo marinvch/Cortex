@@ -25,7 +25,8 @@ export function slugify(s) {
     const ascii = lower.replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
     return ascii || (dropped ? `x-${hash()}` : "");
   }
-  const kept = lower.replace(/[^\p{L}\p{M}\p{N}]+/gu, "-").replace(/^-|-$/g, "");
+  const kept = lower.replace(/(?:[^\p{L}\p{M}\p{N}]\p{M}*)+/gu, "-").replace(/^-|-$/g, "");
+  // A mark goes with the symbol it sat on: an emoji's variation selector alone is an invisible name.
   if (!kept) return dropped ? `x-${hash()}` : "";
   if (Buffer.byteLength(kept) <= MAX_BYTES) return dropped ? `${kept}-${hash()}` : kept;
   let short = "";

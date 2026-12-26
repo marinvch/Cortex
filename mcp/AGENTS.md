@@ -133,7 +133,8 @@ the repo by commit count, and — like every other part — **dependency-free**.
   `writes`. `inbox` publishes nothing the caller typed and is still not read-only, because it pulls and
   can sync a tracker; a client may run a read-only tool without asking.
 - **`slugify` names files, so an ASCII name's slug never changes.** A name in another script keeps its
-  letters; one that loses a symbol gets a hash, so two names never share a file. An empty slug means no
+  letters; one that loses a symbol gets a hash, so two of them never share a file. Two ASCII names
+  still can (`C++`, `C#`). An empty slug means no
   name was given and the caller refuses it. `projects/.md`, where older versions put every such name,
   is read and listed and never written, moved or deleted.
 - **A root that does not exist is a hard exit too** (`MissingRootError`, `lib/brain.js`, #550). The

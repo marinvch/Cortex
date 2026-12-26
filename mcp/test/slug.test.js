@@ -25,14 +25,14 @@ test("different names in any script get different slugs, and a slug is its own s
   const names = [
     "Плащания", "Лични финанси", "Поръчки", "支付", "支付系统", "決済", "결제", "الدفع", "תשלום", "भुगतान", "भगतन",
     "การชำระเงิน", "Πληρωμές", "Café", "Cafe", "Проект", "Проект 🚀", "Проект 🔥", "🚀", "🔥", "Проект C++", "Проект C#",
-    "!!!", "???", "Mixed Име", "Mixed Нещо", "mixed", "ж".repeat(200), "ж".repeat(201),
+    "Проект ❤️", "❤️", "!!!", "???", "Mixed Име", "Mixed Нещо", "mixed", "ж".repeat(200), "ж".repeat(201),
   ];
   const slugs = names.map(slugify);
   assert.equal(new Set(slugs).size, names.length, slugs.join(" | "));
   for (const [i, s] of slugs.entries()) {
     assert.ok(s, `${names[i]} has no slug`);
     assert.equal(slugify(s), s, "the slug a listing returns reaches the same file");
-    assert.doesNotMatch(s, /[\s./\\:*?"<>|\u0000-\u001f\u200b-\u202e]/, "safe as one path segment");
+    assert.doesNotMatch(s, /[\s./\\:*?"<>|\u0000-\u001f\u200b-\u202e\ufe00-\ufe0f]/, "safe as one path segment");
     assert.ok(Buffer.byteLength(`${s}.md`) <= 255, "a file system can hold it");
   }
 });

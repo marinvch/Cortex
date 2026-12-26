@@ -4,8 +4,9 @@
 // Go's `internal/target/`, an ops repo's `out/`. The walker used to drop all of it and say nothing.
 // Git tracking alone does not settle it, as it does for `bin/`, because a published library or a
 // GitHub Action commits its `dist/` on purpose. So a tracked file there is source unless something
-// says otherwise, in the repo's own words first (`linguist-generated`), then in what a build leaves:
-// a map beside a file, a report's fixed file names, a mirror of `src/`, or marks in the file itself.
+// says otherwise, in the repo's own words first (`linguist-generated`, or a package.json that ships the
+// directory and has a script to build it), then in what a build leaves: a map or a declaration file
+// beside a script, a report's fixed file names, a mirror of `src/`, or marks in the file itself.
 //
 // A file with no such sign is indexed. That is the safe direction: an indexed bundle is a wrong row a
 // reader can see, and a dropped source file is a dependency nobody knows is missing.
@@ -44,10 +45,28 @@ export function looksGenerated(rel, text) {
   return text.length > 1000 && text.length / text.split("\n").length > 500;
 }
 
+/** Whether the package.json beside the directory both ships it and says how it is built. */
+function declaredOutput(dir, read) {
+  const cut = dir.lastIndexOf("/");
+  let pkg;
+  try {
+    pkg = JSON.parse(read(`${dir.slice(0, cut + 1)}package.json`) ?? "null");
+  } catch {
+    return false; // a manifest that does not parse says nothing
+  }
+  if (!pkg || typeof pkg !== "object") return false;
+  const name = dir.slice(cut + 1);
+  const { main, module, types, typings, browser, bin, exports: exp, files } = pkg;
+  const ships = new RegExp(`"(?:\\./)?${name}(?:/|")`).test(JSON.stringify([main, module, types, typings, browser, bin, exp, files]));
+  return ships && Object.keys(pkg.scripts ?? {}).some((s) => /^(?:pre|post)?(?:build|bundle|compile|package|pack|prepare|prepublish|dist)/i.test(s));
+}
+
 /** Whether the files' names alone show the whole directory is output. */
 function outputByName(dir, files, all) {
   const has = new Set(files);
   if (files.some((f) => TOOL_FILES.test(f.slice(dir.length)) || (f.endsWith(".map") && has.has(f.slice(0, -4))))) return true;
+  // A compiler writes `a.d.ts` beside `a.js`; a person who has the one writes the other as `.ts`.
+  if (files.some((f) => /\.d\.[cm]?ts$/.test(f) && ["js", "cjs", "mjs"].some((e) => has.has(f.replace(/\.d\.[cm]?ts$/, `.${e}`))))) return true;
   // `dist/a.js` beside `src/a.ts`. For the names a team is likelier to use itself, one shared
   // `index` is a coincidence, so there it takes two.
   const code = files.filter((f) => CODE.test(f));
@@ -78,7 +97,7 @@ export function generatedFiles(rels, { all, read, declared }) {
     groups.get(dir).push(rel);
   }
   for (const [dir, files] of groups) {
-    if (outputByName(dir, files, all)) {
+    if (outputByName(dir, files, all) || declaredOutput(dir, read)) {
       for (const f of files) out.add(f);
       continue;
     }

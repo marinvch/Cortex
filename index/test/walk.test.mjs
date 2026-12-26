@@ -192,7 +192,7 @@ test("tracked source under build, out, target, dist or coverage is indexed", () 
     "src/build/compile.js": "export const compile = () => 1;\n", "internal/target/target.go": "package target\n",
     "out/report.py": "print('hand written')\n", "coverage/plan.md": "# What we cover\n", "dist/theme.css": "a { color: red }\n",
     // The build scripts of a front-end project, beside a src/ with one namesake.
-    "build/index.js": "require('./utils');\n", "build/utils.js": "module.exports = 1;\n", "src/index.js": "1;\n",
+    "package.json": '{ "main": "src/index.js", "scripts": { "build": "node build" } }\n', "build/index.js": "require('./utils');\n", "build/utils.js": "module.exports = 1;\n", "src/index.js": "1;\n",
   };
   const root = tracked(files);
   assert.deepEqual(paths(root).sort(), Object.keys(files).sort());
@@ -209,11 +209,17 @@ test("generated output under those names is left out and counted, whatever gives
     "a minified line": { "dist/app.js": long },
     "a source map": { "dist/x.js": "export const x = 1;\n", "dist/x.js.map": "{}\n" },
     "the source it mirrors": { "dist/a.js": "export const a = 1;\n", "dist/sub/b.js": "export const b = 1;\n", "src/a.ts": "", "src/sub/b.ts": "" },
+    "a package that ships it and builds it": { "dist/lib.js": "export const a = 1;\n", "dist/lib.css": "a {}\n" },
+    "a declaration beside its script": { "out/a.js": "export const a = 1;\n", "out/a.d.ts": "export declare const a: number;\n" },
     "a coverage report": { "coverage/lcov.info": "TN:\n", "coverage/index.html": "<html></html>\n" },
     "a cargo target": { "target/CACHEDIR.TAG": "x\n", "target/debug/build.rs": "fn main() {}\n" },
   };
   for (const [name, files] of Object.entries(cases)) {
-    const root = tracked({ "README.md": "# r\n", ...files });
+    const root = tracked({
+      "README.md": "# r\n",
+      ...(/ships/.test(name) ? { "package.json": '{ "main": "./dist/lib.js", "scripts": { "build": "rollup -c" } }\n' } : {}),
+      ...files,
+    });
     const { files: kept, skipped } = listFiles(root);
     const out = Object.keys(files).filter((p) => !p.startsWith("src/"));
     assert.ok(!kept.some((f) => out.includes(f.path)), `${name}: ${kept.map((f) => f.path)}`);

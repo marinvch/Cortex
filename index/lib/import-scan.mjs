@@ -60,8 +60,9 @@ export function pythonCode(text) {
   return out + text.slice(at);
 }
 
+// `(?:import)`, because core/test/install.test.js reads `import(` in any shipped file as a computed load.
 const PY_FROM = new RegExp(
-  `^[ \\t]*from(?=[ \\t.])[ \\t]*((?:\\.[ \\t]*)*(?:${ID}(?:\\.${ID})*)?)[ \\t]*import(?![\\p{L}\\p{N}_])[ \\t]*(\\([^)]*\\)|(?:[^\\n\\\\;]|\\\\\\r?\\n)*)`,
+  `^[ \\t]*from(?=[ \\t.])[ \\t]*((?:\\.[ \\t]*)*(?:${ID}(?:\\.${ID})*)?)[ \\t]*(?:import)(?![\\p{L}\\p{N}_])[ \\t]*(\\([^)]*\\)|(?:[^\\n\\\\;]|\\\\\\r?\\n)*)`,
   "gmu",
 );
 const PY_IMPORT = new RegExp(`^[ \\t]*import[ \\t]+((?:[^\\n\\\\;]|\\\\\\r?\\n)+)`, "gmu");

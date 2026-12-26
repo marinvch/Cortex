@@ -77,7 +77,7 @@ holds the rules for that module alone — read it before editing the module.
   on a work profile must get CI's answers. Which repo is a team's is `teamServed`
   (`lib/shared-plugin.mjs`).
 - **The index is deterministic.** No LLM, no network, no clock, no randomness. Same tree, same
-  bytes. This is what makes it safe in CI and cheap on every install; `build.test.mjs` asserts two
+  bytes, on any machine: text is ordered by `byText` (`lib/order.mjs`), never `localeCompare`. This is what makes it safe in CI and cheap on every install; `build.test.mjs` asserts two
   runs agree exactly.
 - **A stamped file's state, adoption and the hash rule are `lib/stamps.mjs`'s header.** The reader
   and `stampStatus` live in `core/stamp-record.js` since #717, so `cortex check` can read them;
@@ -153,7 +153,12 @@ holds the rules for that module alone — read it before editing the module.
   repo's own `tools/` and `skills/` from its index. Do not "fix" this by reading it again.
   [ADR 0003](../docs/adr/0003-git-decides-what-belongs-to-a-repo.md) holds the argument and what it
   rules out — read it before proposing a second ignore source. Which directories are skipped by
-  name, and which losses are counted, is `lib/walk.mjs`'s (`AMBIGUOUS_SKIP_DIRS`, `listFiles`).
+  name, and which losses are counted, is `lib/walk.mjs`'s (`AMBIGUOUS_SKIP_DIRS`, `listFiles`). A
+  tracked file under `dist/`, `build/`, `out/`, `target/` or `coverage/` is source unless
+  `lib/build-output.mjs` finds that a build wrote it; its header lists the signs.
+- **A path read from git is asked for with `NAME_ARGS` and split with `zPaths`** (`lib/changed.mjs`).
+  Without `-z` a name outside ASCII comes back quoted, and without `--relative` a root below the top
+  of the checkout gets paths that match nothing. Both failures read as "nothing changed".
 - **"Stale" has exactly one definition, and it is `indexFreshness`**, in `core/index-file.js` since
   the `graph` MCP tool needed it, and re-exported by `lib/open.mjs`, which every CLI and
   `tools/cortex-preflight.mjs` still ask. `readIndex` and `INDEX_VERSION` moved with it. It briefly
@@ -164,7 +169,19 @@ holds the rules for that module alone — read it before editing the module.
 - **Import resolution is regex-based**, so dynamic and computed imports are missed. That is a
   documented limit, not a bug — it is why the orphan finding says "worth checking", never "safe to
   delete". A code language `extractImports` has no case for belongs in `UNRESOLVED_LANGUAGES`
-  (`lib/imports.mjs`).
+  (`lib/imports.mjs`). A statement one pattern cannot hold (Python, Go, Rust, PHP) is read in
+  `lib/import-scan.mjs`, whose header lists the tagged specifiers it hands the resolvers.
+- **An in-repo import that reached no file is counted, never dropped** (`stats.unresolved`, one row
+  per language, from an adapter's `inRepo`). `unfollowedLine` prints it beside every import count,
+  and a language with edges missing and none drawn is blind in that repo (`blindLanguageSet`): ask
+  that, not `UNRESOLVED_LANGUAGES`, before saying nothing depends on a file. A new resolver says
+  what it cannot follow in the same change.
+- **Validated for the forms the 3.3.0 audit found missing.** Python: 320 modules imported by
+  `from package import module` in public repos, 272 with no edge before and none after, no true edge
+  lost, 59 of 59 sampled edges right. PHP: WordPress core went from 0 edges to 1,176 and each of 1,255
+  new edges over five trees has an include line naming its target. Go: 227 new edges on a repo
+  with nested modules, 34 unreferenced files down to 1. Rust: 26 new edges on one crate, each read.
+  Java wildcards were checked on fixtures only.
 - **One slot per language: a row in `ADAPTERS` (`lib/resolvers.mjs`).** Its header holds the
   `prepare` / `resolve` contract.
 - **Rust: a file no crate root contains is rooted at its own directory** (`resolveRustImport`).

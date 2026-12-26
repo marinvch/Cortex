@@ -30,6 +30,9 @@
 # sandbox is the boundary for those on macOS, Linux and WSL2. It does not run on native Windows, where
 # a container, a VM or WSL2 is the boundary. On Windows this script needs Git Bash.
 set -uo pipefail
+# Bytes, not characters. macOS's tr and sed stop at a byte that is not valid UTF-8 and drop the rest of
+# the line, so a command holding one would be judged by its first half. [a-z] is also only a to z here.
+export LC_ALL=C
 
 refuse() {
   echo "guard-irreversible: $1" >&2
@@ -49,13 +52,13 @@ else
   # The value of the last "command" key, escaped quotes included, then the JSON escapes undone.
   cmd=$(printf '%s' "$input" | tr '\n' ' ' \
     | sed -nE 's/.*"command"[[:space:]]*:[[:space:]]*"(([^"\\]|\\.)*)".*/\1/p' | head -n 1)
-  # An escaped backslash first, parked on a byte no command holds, so `\\n` stays a backslash and an n.
-  cmd=${cmd//\\\\/$'\001'}
+  # An escaped backslash first, parked on a byte no command holds (not \001, which bash 3.2 uses itself), so `\\n` stays a backslash and an n.
+  cmd=${cmd//\\\\/$'\002'}
   cmd=${cmd//\\r/}
   cmd=${cmd//\\n/$'\n'}
   cmd=${cmd//\\t/ }
   cmd=${cmd//\\\"/\"}
-  cmd=${cmd//$'\001'/\\}
+  cmd=${cmd//$'\002'/\\}
   case "$input" in
     *'"tool_name"'*'"PowerShell"'*) tool=PowerShell ;;
     *) tool=Bash ;;
@@ -79,6 +82,8 @@ if [ "$tool" = PowerShell ]; then cmd=${cmd//\`$'\n'/ }; cmd=${cmd//\`/}; else c
 # every Bash call. Known gap: a separator inside quotes, as in `rm -r "a;b" -f`, splits the command.
 words=$(printf '%s' "$cmd" | tr '\\\r\n' '/;;' | tr "\"'(){}\`" '       ' | tr '[:upper:]' '[:lower:]' \
   | sed -E 's/(&&|\|\||[;&|])/ ; /g' | tr -s ' \t' '\n\n')
+
+[ -n "$words" ] || refuse "the command could not be split into words, so it is blocked."
 
 # A short-option cluster carrying letter $2: `-f`, `-rf`, `-xdf`. Never a long option.
 has_short() {

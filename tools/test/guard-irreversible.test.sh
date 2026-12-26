@@ -232,6 +232,11 @@ assert_contains "$rmsg" "home directory" "guard: an rm block names why the targe
 # bash 3.2 (macOS) has no mapfile, and reads "${arr[@]}" of an empty array as unset under `set -u`
 # and dies with exit 1 — which lets the call through. This bash cannot reproduce that, so the guard
 # is on the form.
+for s in "$REPO_ROOT"/templates/loop/*.sh "$REPO_ROOT"/templates/team/*.sh; do
+  assert_eq "" "$(grep -nE "^[^#]*(\\$'\\\\001'|declare -A|readarray|[$][{][A-Za-z_]+(,,|\\^\\^)|sed -i|grep -[a-zA-Z]*P|readlink -f)" "$s")" "${s##*/}: nothing bash 3.2 or macOS's own tools lack"
+done
+# macOS's tr drops what follows an invalid byte in a UTF-8 locale, so the script sets its own.
+assert_contains "$(grep -n '^export LC_ALL=C' "$SRC")" "LC_ALL=C" "guard: it reads bytes, so an invalid one cannot hide the rest of a command"
 if grep -qE '^[^#]*\bmapfile\b' "$SRC"; then
   _fail "guard: no mapfile, which bash 3.2 lacks" "read the words with a while-read loop"
 else

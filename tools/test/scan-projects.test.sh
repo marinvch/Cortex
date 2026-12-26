@@ -100,3 +100,24 @@ assert_contains "$(cat "$P/shop.md")" "Recent activity" "and the page is still r
 assert_contains "$(cat "$P/old.md" 2>/dev/null)" "old note" "a dormant repo's page with a note in it is kept"
 assert_contains "$(cat "$P/job.md" 2>/dev/null)" "job note" "and so is a work repo's"
 assert_contains "$out" "projects/job.md" "which the scan names, because it does not belong in this vault"
+
+# A page nobody but its owner wrote: no `path:` line, and text that is not a captured note.
+vault byhand; C="$WORK/byhand"; P="$C/vault/projects"
+mkrepo "$C/shop"; mkrepo "$C/quiet"
+GIT_COMMITTER_DATE='2020-01-01T00:00:00' git -C "$C/quiet" commit -q --amend --allow-empty --no-edit --date='2020-01-01T00:00:00'
+printf '# Shop\nWhy I started it.\n\n- 2026-01-02 — a captured note\n' > "$P/shop.md"
+printf '# Quiet\nEverything I know about it.\n' > "$P/quiet.md"
+cp "$P/shop.md" "$WORK/byhand/shop.before"
+out="$(bash "$C/vault/tools/cortex-scan-projects.sh" "$C" 2>&1)"
+assert_eq "$(cat "$WORK/byhand/shop.before")" "$(cat "$P/shop.md")" "a page written by hand is not written over"
+assert_contains "$(cat "$P/quiet.md" 2>/dev/null)" "Everything I know" "nor deleted when its repo goes quiet"
+assert_contains "$out" "projects/shop.md" "and the scan names the page it left alone"
+assert_contains "$(cat "$P/projects-map.md")" "[[shop]]" "which the projects map still links"
+
+# One repo, its path written two ways: the page is still its own.
+vault twoways; C="$WORK/twoways"; P="$C/vault/projects"
+mkrepo "$C/quiet"
+GIT_COMMITTER_DATE='2020-01-01T00:00:00' git -C "$C/quiet" commit -q --amend --allow-empty --no-edit --date='2020-01-01T00:00:00'
+printf -- '---\nid: quiet\npath: %s\n---\n# quiet\n' "$C/./quiet" > "$P/quiet.md"
+bash "$C/vault/tools/cortex-scan-projects.sh" "$C" >/dev/null 2>&1
+gone "$P/quiet.md" "a page naming its repo by another spelling of the path is that repo's page"

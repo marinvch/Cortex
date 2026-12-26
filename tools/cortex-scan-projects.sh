@@ -41,7 +41,7 @@ NOW_EPOCH="$(cortex_epoch)"
 WORK_DIRS="${WORK_DIRS:-Work|work|Employer|employer|Clients|clients}"
 
 SEEN=$'\n'    # slugs, one a line: macOS ships bash 3.2, which has no associative arrays
-UNNAMED=""; KEPT=""
+UNNAMED=""; KEPT=""; BYHAND=""
 MOC_PERSONAL=""; MOC_BRAIN=""; MOC_OTHER=""; MOC_DORMANT=""; COUNT=0; SKIP=0; DORMANT=0; WORKSKIP=0
 
 # ── Whose page is it? ──────────────────────────────────────────────────────
@@ -51,6 +51,17 @@ MOC_PERSONAL=""; MOC_BRAIN=""; MOC_OTHER=""; MOC_DORMANT=""; COUNT=0; SKIP=0; DO
 # The notes in a page: from the first line `capture` wrote to the end, since a note can run over lines.
 captured_notes() {
   awk '/^- [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] — / { on = 1 } on' "$1" 2>/dev/null
+}
+
+# by_hand <page> — the user wrote this page: no `path:` line, which every page Cortex registers has, and
+# text above the first captured note. A page `capture` made holds nothing but notes, and may be filled in.
+by_hand() {
+  [ -f "$1" ] && ! grep -q '^path: ' "$1" && awk '
+    NR == 1 && /^---/ { fm = 1; next }
+    fm { if (/^---/) fm = 0; next }
+    /^- [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] — / { exit }
+    /[^[:space:]]/ { text = 1; exit }
+    END { exit !text }' "$1"
 }
 
 is_work() { grep -qE "/($WORK_DIRS)/" <<<"$1"; }
@@ -63,8 +74,10 @@ drop_page() {
   page="$VAULT/projects/$slug.md"
   [ -f "$page" ] || return 0
   owner="$(sed -n 's/^path: //p' "$page" | head -1 | tr -d '\r')"
-  if [ -n "$owner" ] && [ "$owner" != "$repo" ] && [ -e "$owner/.git" ] && ! is_work "$owner"; then return 0; fi
+  if [ -n "$owner" ] && ! [ "$owner" -ef "$repo" ] && [ -e "$owner/.git" ] && ! is_work "$owner"; then return 0; fi
   if [ -n "$(captured_notes "$page")" ]; then KEPT="$KEPT projects/$slug.md"; return 0; fi
+  # A work repo's page goes whoever wrote it: the firewall is about what it names.
+  if ! is_work "$repo" && by_hand "$page"; then BYHAND="$BYHAND projects/$slug.md"; return 0; fi
   rm -f "$page"
 }
 
@@ -126,6 +139,9 @@ while IFS= read -r gitdir; do
     DORMANT=$((DORMANT+1)); continue
   fi
 
+  if by_hand "$VAULT/projects/$slug.md"; then
+    BYHAND="$BYHAND projects/$slug.md"
+  else
   notes="$(captured_notes "$VAULT/projects/$slug.md")"
   cat > "$VAULT/projects/$slug.md" <<EOF
 ---
@@ -160,6 +176,7 @@ _Auto-generated stub — regenerated on each refresh, except the notes \`capture
 Part of [[projects-map]].
 EOF
   if [ -n "$notes" ]; then printf '\n%s\n' "$notes" >> "$VAULT/projects/$slug.md"; fi
+  fi
 
   line="- [[$slug]] — $stack — _${last1}_"
   if [ "$brain" = "yes" ]; then MOC_BRAIN="$MOC_BRAIN$line"$'\n'
@@ -220,4 +237,7 @@ if [ -n "$UNNAMED" ]; then
 fi
 if [ -n "$KEPT" ]; then
   echo "  ! kept, because you captured notes there; move or delete them yourself:$KEPT"
+fi
+if [ -n "$BYHAND" ]; then
+  echo "  ! left as you wrote it, so not refreshed:$BYHAND"
 fi

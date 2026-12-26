@@ -2129,3 +2129,28 @@ test("the manifests the brief row cites are in code-unit order, whatever the mac
   assert.match(brief.why, /\(B\/package\.json, a\/package\.json\)/, "localeCompare puts a before B");
   rmSync(root, { recursive: true, force: true });
 });
+
+// --- the commands live in one place (#730) ----------------------------------------------------------
+
+test("verification.md points at the brief's commands instead of repeating them, and a safe-to-run list still lands under it", async () => {
+  const { insertSection, readSection, renderSection } = await import("../lib/safe-to-run.mjs");
+  const src = fsRead(new URL("../../templates/loop/verification.md", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  assert.doesNotMatch(src, /\{\{/, "no placeholder: a command written here is a second copy that drifts");
+  const block = src.slice(src.indexOf("## "));
+  assert.match(block, /^## Verifying your work\n/);
+  assert.match(block, /`AGENTS\.md` § Running it/);
+  assert.match(fsRead(new URL("../../templates/target-AGENTS.md", import.meta.url), "utf8"), /^## Running it\r?$/m, "the section it names is the one the brief's template writes");
+  assert.match(block, /none skipped/);
+  assert.match(block, /"Done" means these ran and passed in this session/);
+
+  const claude = "@AGENTS.md\n\n" + block;
+  const root = repo(({ put }) => put("CLAUDE.md", claude));
+  assert.equal(readLoopState(root, null).verification, true, "the row reads as served");
+  rmSync(root, { recursive: true, force: true });
+  const listed = insertSection(claude, renderSection([{ command: "npm test", kind: "test", source: "package.json" }]));
+  assert.deepEqual(readSection(listed).commands, ["npm test"]);
+  assert.ok(listed.startsWith(claude.trimEnd()), "after the block, which stays as it was");
+
+  const row = LOOP_ARTIFACTS.find((r) => r.id === "verification");
+  assert.match(row.brief, /AGENTS\.md/);
+});

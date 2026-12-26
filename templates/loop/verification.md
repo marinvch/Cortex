@@ -1,15 +1,15 @@
-<!-- Appended to the target repo's CLAUDE.md by /setup-repo.
-     Every {{PLACEHOLDER}} is a command cortex-loop.mjs DETECTED. One it did not detect is a
-     question for the user, never a blank to fill with a guess — an instruction that fails on its
-     first run is how a context file loses its reader. Delete any line whose command does not exist. -->
+<!-- Appended to the target repo's CLAUDE.md by /setup-repo. This comment is for whoever stamps it and
+     is left out. The block names no command on purpose: CLAUDE.md imports AGENTS.md, so a command
+     written here too is a second copy, and the two drift (#730). Before appending it, make sure
+     AGENTS.md § Running it holds each build, test and lint command cortex-loop.mjs DETECTED, word for
+     word. One it did not detect is a question for the user, never a guess. Where the repo's own
+     AGENTS.md lists its commands under another heading, name that heading below. -->
 
 ## Verifying your work
 
-| Check | Command | A healthy run |
-|---|---|---|
-| Build | `{{BUILD}}` | {{BUILD_OK}} |
-| Test | `{{TEST}}` | every test passes; none skipped to get there |
-| Lint | `{{LINT}}` | no warnings |
+Before you say a change is done, run each build, test and lint command listed in
+`AGENTS.md` § Running it. The build finishes with no error, every test passes with none skipped to get
+there, and lint prints no warnings.
 
 "Done" means these ran and passed in this session, with their output shown — not that the edit
 was made. A red test is information about the code; change the code until it is green, and leave

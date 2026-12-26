@@ -495,7 +495,7 @@ function detectFastCheck(root, commands) {
 
 // The safe-to-run row turns this list into `permissions.allow` entries and a `### Safe to run`
 // subsection of the verification block, both from the one array this returns (lib/safe-to-run.mjs).
-// It starts from the commands above, so the verification table and the list never disagree on what
+// It starts from the commands above, so the commands the brief lists and this list never disagree on what
 // `test` is, and adds the checks a repo defines that the table has no row for: a typecheck, a
 // format script, and the Python, Rust and Go toolchains whose config is the declaration.
 //
@@ -623,7 +623,7 @@ export function safeToRunCommands(root) {
     return { body: null, via: null };
   }
 
-  // The verification table's commands first, then the fast check when it is a typecheck.
+  // The build, test and lint commands first, then the fast check when it is a typecheck.
   const { commands } = commandsWithNotes(root);
   const fast = detectFastCheck(root, commands);
   const seed = [["test", commands.test], ["lint", commands.lint], ["build", commands.build]];
@@ -1089,8 +1089,8 @@ export const LOOP_ARTIFACTS = [
       return what ? `${what} — read from ${where}` : `manifests found (${where}) but no framework signal in them`;
     },
     brief:
-      "Under ~120 lines. Commands, conventions, architecture, and the mistakes this repo actually " +
-      "sees — detail belongs in scoped leaves. CLAUDE.md and GEMINI.md are one-line shims.",
+      "Under ~120 lines. Commands, conventions, and the mistakes this repo actually sees; nothing a " +
+      "manifest or a directory listing already shows. Detail belongs in scoped leaves. CLAUDE.md and GEMINI.md are one-line shims.",
   },
   {
     id: "verification",
@@ -1100,10 +1100,10 @@ export const LOOP_ARTIFACTS = [
     rank: 20,
     template: "verification.md",
     present: (s) => s.verification,
-    // The block names commands. Offering it on a repo where none are declared writes an instruction
+    // The block sends Claude to the commands. Offering it on a repo where none are declared writes an instruction
     // that fails the first time it runs, which is how a context file loses its reader.
     when: (s) => Boolean(s.commands.test || s.commands.build || s.commands.lint) || s.greenfield,
-    needs: ["a declared build, test or lint command — the block must name real ones"],
+    needs: ["a declared build, test or lint command — the block sends Claude to them"],
     // Three cases, not two. The first version had a detected branch and an else that said
     // "greenfield, so the commands come from the interview" — and printed it on this repository,
     // which has several hundred files and simply keeps its manifests in core/, index/ and mcp/
@@ -1117,15 +1117,16 @@ export const LOOP_ARTIFACTS = [
       // the block names something else, or nothing.
       const note = s.commandNotes?.test ? `; ${s.commandNotes.test}` : "";
       if (found.length) {
-        return `${found.map((k) => `${k}: ${s.commands[k]}`).join(" · ")} — detected, so the block can name real commands${note}`;
+        return `${found.map((k) => `${k}: ${s.commands[k]}`).join(" · ")} — detected, so there are real commands for the block to send Claude to${note}`;
       }
       if (s.greenfield) return "greenfield, so the commands come from the interview rather than a manifest";
       return `no build, test or lint command at the root — ask for them, or name the per-package ones${note}`;
     },
     brief:
-      "Name only the commands that were detected, verbatim, with what a healthy run prints. Then " +
-      "the rule that makes it a loop: run all of them before reporting done, and fix the code, " +
-      "never the test.",
+      "Write the detected commands once, verbatim, in AGENTS.md § Running it, and append the block, which " +
+      "points there and names none. It holds the rule that makes it a loop: run all of them before " +
+      "reporting done, and fix the code, never the test. If the repo keeps its commands under another " +
+      "heading, name that heading in the block.",
   },
   {
     id: "verifier",

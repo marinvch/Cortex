@@ -516,7 +516,7 @@ const flat = (name) => source(name).replace(/\s*\n\s*/g, " ");
 test("the question can be skipped only by a section the developer asked for, and only when the size is confident (#735)", () => {
   const text = flat("team-choice");
   assert.match(text, /The developer set this default/);
-  assert.match(text, /replaces step 2 of "Working as a team" when `\/change-impact --size` says it is confident/);
+  assert.match(text, /replaces step 2 of "Working as a team" when `\/change-impact --size` is confident/);
   assert.match(text, /Say in your reply which you chose, single or team, and why/, "it always says which, and why");
   assert.match(text, /not confident or cannot size the task, step 2 stands: ask/, "an unclear task still asks");
   assert.match(source("playbook"), /^2\. .*"Single agent or team\?"/m, "the step it names is the one that asks");

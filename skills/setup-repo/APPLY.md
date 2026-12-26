@@ -27,6 +27,8 @@ what drifts.
 | the plugin bundle | `node "${CLAUDE_PLUGIN_ROOT}/mcp/ai-os.js" setup-plugins --tier <tier> --scope user`, once per tier they picked. `/connect-mcp` is the same step typed by a person |
 | `.cortex/memory/` | create it, and say it is **committed** on purpose |
 | the team plugin (`team-plugin`) | `node "${CLAUDE_PLUGIN_ROOT}/index/cortex-shared-plugin.mjs" . --write`. It merges and refuses a file that does not parse; never hand-edit the JSON |
+| `risk-tiers` | the row's `brief`: `cortex-tiers.mjs --propose` drafts the rows and cites what each rests on. Show them before the confirmation; the user keeps, changes or drops each, and you add none. Only on a yes of its own, never under `[a]ll`, append the confirmed section, after the root brief is written. On a no, write no table |
+| `pr-template` | the row's `command`, as it is. It adds one section after whatever the team's pull request template holds |
 | the other agents (`other-agents`) | the row's `command`, which runs `tools/cortex-setup.mjs`; never write their files by hand. Say its `CORTEX_HOME` line (`cortexHome`) and its `manual` step, and follow its `brief`. Codex is not in the command: its `effect` holds the line each developer runs |
 
 `team-plugin` is offered only on a team's repo: the `work` profile or a team-brain connector. Its

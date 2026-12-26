@@ -18,12 +18,13 @@ mkdir -p "$P/test/unit" "$P/src/__tests__" "$P/.claude/hooks" "$P/.claude/worktr
   "$P/.claude/worktrees/wt/src" "$F/outside/test" "$F/test/proj2/src"
 printf 'x\n' > "$P/src/app.js"
 
-# Render the way /setup-repo will: one quoted glob per line in place of the placeholder.
-fill() { # globs-with-\n
+# Render the way /setup-repo will: quoted globs in place of the placeholder. On one line here, because the
+# sed macOS ships can write `\n` in a replacement as the letter n.
+fill() { # globs
   sed "s#{{TEST_GLOBS}}#$1#" "$SRC"
 }
-fill '  "*/test/*"\n  "*/__tests__/*"\n  "*.test.js"' > "$F/hook-default.sh"
-fill '  "*/test/*"\n  "*/__tests__/*"\n  "*.test.js"' | sed 's/if command -v jq >\/dev\/null 2>&1; then/if false; then/' > "$F/hook-nojq.sh"
+fill '  "*/test/*" "*/__tests__/*" "*.test.js"' > "$F/hook-default.sh"
+fill '  "*/test/*" "*/__tests__/*" "*.test.js"' | sed 's/if command -v jq >\/dev\/null 2>&1; then/if false; then/' > "$F/hook-nojq.sh"
 fill '' > "$F/hook-empty.sh"
 fill '  "*"' > "$F/hook-wide.sh"
 

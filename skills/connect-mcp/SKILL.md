@@ -15,7 +15,7 @@ the **brain** needs one. Do the half that was asked for, and offer the other in 
 
 ## The plugin bundle
 
-1. Run this — it installs the Core tier (superpowers, skill-creator, claude-md-management, claude-code-setup, feature-dev, code-review, code-simplifier, context7):
+1. Run this — it installs the Core tier (superpowers, skill-creator, claude-code-setup, context7):
    ```bash
    node "${CLAUDE_PLUGIN_ROOT}/mcp/cortex.js" setup-plugins --tier core --scope user
    ```

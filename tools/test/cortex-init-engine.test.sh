@@ -115,3 +115,34 @@ for repo in py unknown; do
 done
 assert_contains "$(cat "$WORK/py/AGENTS.md")" "Python" "py: the language comes from its manifest"
 assert_contains "$(cat "$WORK/unknown/AGENTS.md")" "Проект за складови наличности." "a Cyrillic README line reaches the brief intact"
+
+# --- the Core tier, and registering in a vault ---
+
+mkdir -p "$WORK/plugins-repo"
+printf '{ "name": "plugins-repo" }\n' > "$WORK/plugins-repo/package.json"
+out="$(cd "$WORK/plugins-repo" && HOME="$WORK/home" USERPROFILE="$WORK/home" bash "$INIT" --yes 2>&1)"
+settings="$(cat "$WORK/plugins-repo/.claude/settings.json")"
+for gone in claude-md-management feature-dev code-review code-simplifier; do
+  assert_not_contains "$settings$out" "$gone" "the Core tier no longer stamps or announces $gone"
+done
+assert_contains "$settings" "context7@claude-plugins-official" "and still stamps what the manifest holds"
+
+register() { # dir → registered in $WORK/vault
+  out="$(cd "$WORK/$1" && HOME="$WORK/home" USERPROFILE="$WORK/home" bash "$INIT" --yes --no-plugins --register-to-vault "$WORK/vault" 2>&1)"
+}
+mkdir -p "$WORK/vault" "$WORK/mixed" "$WORK/mixed-two"
+printf '{ "name": "Mixed Име" }\n' > "$WORK/mixed/package.json"
+printf '{ "name": "Друго Mixed" }\n' > "$WORK/mixed-two/package.json"
+register mixed
+if [ -e "$WORK/vault/projects/mixed.md" ]; then
+  _fail "a name outside ASCII is not cut down to another project's name" "wrote projects/mixed.md"
+else
+  _pass "a name outside ASCII is not cut down to another project's name"
+fi
+assert_contains "$(cat "$WORK/vault/projects/project.md" 2>/dev/null)" "Mixed Име" "it is registered under the fallback name, with its title whole"
+printf 'my own notes\n' >> "$WORK/vault/projects/project.md"
+register mixed-two
+assert_contains "$(cat "$WORK/vault/projects/project.md")" "my own notes" "a project note that is already there is never overwritten"
+assert_contains "$out" "already there" "and the installer says so"
+register plain
+assert_contains "$(ls "$WORK/vault/projects")" "plain.md" "an ASCII name still gets its own file"

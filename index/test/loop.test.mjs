@@ -1141,6 +1141,16 @@ test("the verifier template cannot reach the editing tools", () => {
   assert.match(src, /Change nothing/);
 });
 
+test("the verifier's reply starts with a verdict a script can read, and names the case where it could not check", () => {
+  const src = fsRead(new URL("../../templates/loop/verifier.md", import.meta.url), "utf8");
+  assert.match(src, /first word of your reply is the verdict/i);
+  for (const word of ["PASS", "FAIL", "BLOCKED"]) assert.match(src, new RegExp(`^- \\*\\*${word}\\*\\*`, "m"), `${word} is defined`);
+  // BLOCKED exists so that a check that never ran cannot read as a pass.
+  assert.match(src, /never PASS/);
+  // /verify is Claude Code's own; Claude cannot start it, so the text must not tell the agent to.
+  assert.match(src, /`\/verify`[^.]*(you|developer|person) types?|only a person can start/i);
+});
+
 test("every template a row or the /setup-repo skill names exists on disk", () => {
   // `/setup-repo` applies from templates/loop/ in step 7, after the user has already said yes. A
   // renamed template would surface there — mid-apply, with half the chain written — rather than here.

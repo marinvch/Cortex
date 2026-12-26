@@ -1359,7 +1359,7 @@ export const LOOP_ARTIFACTS = [
     effect:
       "Claude Code refuses these commands in Bash and PowerShell, and its file tools refuse to read .env files (not .env.example), in every " +
       "later session that reads this repo's .claude/settings.json. A Claude Tag session, a cloud project thread and an organisation's " +
-      "managed-only policy do not: docs/reference/what-lands.md § Where the guards hold lists them. " +
+      "managed-only policy do not; Cortex's docs/reference/what-lands.md, Where the guards hold, lists them. " +
       "The rules refuse rm -rf and Remove-Item only of /, ~, ., .. and .git written plainly, so rm -rf node_modules still runs, and so does a delete " +
       "of any other path, spelled any way, unless you take the hook. The hook is a " +
       "separate yes/no: it refuses the same actions however they are spelled, and a command that only mentions one, and " +

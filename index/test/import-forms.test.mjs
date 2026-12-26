@@ -79,6 +79,13 @@ test("a relative import that climbs out of the indexed root matches nothing insi
   }, []);
 });
 
+test("a Go replace or a PHP root constant that points above the indexed root matches nothing in it", () => {
+  graph({
+    "go.mod": "module example.com/m\n\nreplace example.com/q => ../q\n", "a.go": 'package m\nimport "example.com/q/k"\n', "q/k/k.go": "package k\n",
+    "boot.php": "<?php\ndefine('ABOVE', dirname(__DIR__) . '/');\nrequire ABOVE . 'inc/a.php';\n", "inc/a.php": "<?php\n",
+  }, []);
+});
+
 test("identifiers are not only ASCII", () => {
   graph({
     "магазин/__init__.py": "", "магазин/плащане.py": "", "main.py": "from магазин import плащане\n",
@@ -185,6 +192,40 @@ test("rust: a module may be called ext, path or anything else a tag could be", (
     ["src/lib.rs -> src/ext.rs", "src/lib.rs -> src/path.rs", "src/path.rs -> src/ext.rs"]);
 });
 
+test("rust: std's own crates, and a registry crate, are not the workspace member of that name", () => {
+  const lib = (name) => ({ [`crates/${name}/Cargo.toml`]: `[package]\nname = "${name}"\n`, [`crates/${name}/src/lib.rs`]: "" });
+  graph({
+    ...lib("core"), ...lib("log"), ...lib("util"),
+    "crates/a/Cargo.toml": '[package]\nname = "a"\n\n[dependencies]\nlog = "0.4"\nutil = { path = "../util" }\n',
+    "crates/a/src/lib.rs": "use core::fmt;\nuse log::info;\nuse util::X;\n",
+    // Declared, `core` is the member: a dependency's name wins over std's.
+    "crates/b/Cargo.toml": '[package]\nname = "b"\n\n[dependencies.core]\npath = "../core"\n',
+    "crates/b/src/lib.rs": "use core::Thing;\n",
+    // Said once for the workspace, and taken from there.
+    "Cargo.toml": '[workspace]\nmembers = ["crates/*"]\n\n[workspace.dependencies]\nlog = { version = "0.4", features = ["std"] }\nutil = { path = "crates/util" }\n',
+    "crates/c/Cargo.toml": '[package]\nname = "c"\n\n[dev-dependencies]\nlog.workspace = true\nutil = { workspace = true }\n',
+    "crates/c/src/lib.rs": "use log::info;\nuse util::X;\n",
+  }, ["crates/a/src/lib.rs -> crates/util/src/lib.rs", "crates/b/src/lib.rs -> crates/core/src/lib.rs", "crates/c/src/lib.rs -> crates/util/src/lib.rs"]);
+});
+
+test("rust: a module the file declares wins over a crate of that name, and is followed inside", () => {
+  graph({
+    "src/main.rs": "use util::deep::X;\nmod util;\n", "src/util.rs": "pub mod deep;\n", "src/util/deep.rs": "",
+    "util/Cargo.toml": '[package]\nname = "util"\n', "util/src/lib.rs": "",
+  }, ["src/main.rs -> src/util.rs", "src/main.rs -> src/util/deep.rs", "src/util.rs -> src/util/deep.rs"]);
+});
+
+test("one hostile file costs its own imports, never the index", () => {
+  const n = 30_000;
+  const started = Date.now();
+  const edges = edgesOf({
+    "src/lib.rs": `mod a;\nuse ${"{".repeat(n)}a${"}".repeat(n)};\n`, "src/a.rs": "use a ".repeat(n),
+    "b.py": `from ${" ".repeat(n * 8)}`, "c.py": `from .${" ".repeat(n * 8)}`, "d.php": "use x{\n".repeat(n),
+  });
+  assert.deepEqual(edges, ["src/lib.rs -> src/a.rs"]);
+  assert.ok(Date.now() - started < 15_000, "and is read in time that grows with its size");
+});
+
 // --- PHP ---------------------------------------------------------------------------------------------
 
 test("php: require and include, bare and anchored to the file", () => {
@@ -216,6 +257,21 @@ test("php: grouped and comma-separated use, and PSR-0's namespace in the path", 
     "src/A.php": "<?php\nnamespace App;\nuse App\\M\\{B, Sub\\C as See, function f};\nuse App\\D, App\\E as F;\nuse Old\\Thing;\n$f = function () use ($x) {};\n",
     "src/M/B.php": "<?php\n", "src/M/Sub/C.php": "<?php\n", "src/D.php": "<?php\n", "src/E.php": "<?php\n", "legacy/Old/Thing.php": "<?php\n",
   }, ["src/A.php -> legacy/Old/Thing.php", "src/A.php -> src/D.php", "src/A.php -> src/E.php", "src/A.php -> src/M/B.php", "src/A.php -> src/M/Sub/C.php"]);
+});
+
+test("php: a root constant holding a bare directory, and one declared with const", () => {
+  graph({
+    "boot.php": "<?php\ndefine('ROOT', __DIR__);\ndefine('UP', dirname(__FILE__));\nconst BASE = __DIR__ . '/lib/';\nconst OTHER = 1, NAME = 'x';\n",
+    // `ROOT . 'inc/d.php'` has no separator, so PHP reads a path beside the directory, not inside it.
+    "web/x.php": "<?php\nrequire ROOT . '/inc/a.php';\nrequire UP . '/inc/b.php';\nrequire BASE . 'c.php';\nrequire ROOT . 'inc/d.php';\n",
+    "inc/a.php": "<?php\n", "inc/b.php": "<?php\n", "inc/d.php": "<?php\n", "lib/c.php": "<?php\n",
+  }, ["web/x.php -> inc/a.php", "web/x.php -> inc/b.php", "web/x.php -> lib/c.php"]);
+});
+
+test("php: a class constant is not a path constant", () => {
+  graph({
+    "a/K.php": "<?php\nclass K {\n  const ROOT = __DIR__ . '/';\n}\n", "x.php": "<?php\nrequire ROOT . 'b.php';\n", "a/b.php": "<?php\n",
+  }, []);
 });
 
 // --- what is still not resolved is said ------------------------------------------------------------------

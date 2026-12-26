@@ -47,6 +47,7 @@ import {
   goDirectives,
   parseJsonc,
   normalizeRel,
+  joinRel,
   tsAliasTable,
   mergeAliasTables,
   resolveTsAlias,
@@ -259,7 +260,7 @@ const goAdapter = {
     for (const dir of longestFirst(dirs)) {
       const text = [under(dir, "go.mod"), under(dir, "vendor.mod")].map(readText).find((t) => goModulePath(t));
       if (!text) continue;
-      const replaces = goDirectives(text).replaces.map((r) => ({ name: r.name, dir: normalizeRel(dir, r.path) }));
+      const replaces = goDirectives(text).replaces.map((r) => ({ name: r.name, dir: joinRel(under(dir, "go.mod"), r.path) }));
       modules.push({ dir, name: goModulePath(text), replaces });
     }
     const work = goDirectives(readText("go.work"));
@@ -267,8 +268,8 @@ const goAdapter = {
       moduleName: modules.find((m) => m.dir === "")?.name ?? null,
       modules,
       byDir: modules.length ? byDir : new Map(),
-      workDirs: new Set(work.uses.map((u) => normalizeRel("", u))),
-      workReplaces: work.replaces.map((r) => ({ name: r.name, dir: normalizeRel("", r.path) })),
+      workDirs: new Set(work.uses.map((u) => joinRel("", u))),
+      workReplaces: work.replaces.map((r) => ({ name: r.name, dir: joinRel("", r.path) })),
     };
   },
   // Already an array: the one language whose specifier names many files.
@@ -322,6 +323,43 @@ export function rustCrates(files, fileSet, readText) {
   return crates;
 }
 
+// What `use core::fmt` means in a crate that does not depend on a crate called `core`.
+const RUST_STD = new Set(["std", "core", "alloc", "proc_macro", "test"]);
+
+/**
+ * `(path, name) → boolean`: whether the crate `path` belongs to means something else by `name` than
+ * the workspace member called that. Its Cargo.toml says so: the name is a registry version there, or it
+ * is one of std's own crates and is not declared at all.
+ */
+export function rustForeign(files, readText) {
+  const manifests = files.filter((f) => /(^|\/)Cargo\.toml$/.test(f.path)).map((f) => {
+    const deps = new Map(); // name → what is said of it
+    const shared = new Map(); // the same under [workspace.dependencies]
+    for (const part of (readText(f.path) ?? "").split(/^[ \t]*\[/m)) {
+      const head = /^([^\]\n]*)\]/.exec(part)?.[1].trim() ?? "";
+      const at = /^(workspace\.)?(?:target\..+\.)?(?:(?:dev|build)-)?dependencies(?:\.["']?([\w-]+)["']?)?$/.exec(head);
+      if (!at) continue;
+      const body = part.slice(part.indexOf("]") + 1);
+      const rows = at[2] ? [[at[2], body]] : [...body.matchAll(/^[ \t]*["']?([\w-]+)["']?([ \t]*[.=].*)$/gm)].map((m) => [m[1], m[2]]);
+      for (const [name, said] of rows) {
+        const into = at[1] ? shared : deps;
+        into.set(name.replace(/-/g, "_"), `${into.get(name.replace(/-/g, "_")) ?? ""}\n${said}`);
+      }
+    }
+    return { dir: dirOfPath(f.path), deps, shared };
+  }).sort((a, b) => b.dir.length - a.dir.length);
+  const local = (said) => /\bpath\s*=/.test(said);
+  return (path, name) => {
+    const above = manifests.filter((m) => m.dir === "" || path.startsWith(`${m.dir}/`));
+    const said = above[0]?.deps.get(name);
+    if (said === undefined) return RUST_STD.has(name);
+    if (local(said)) return false;
+    if (!/\bworkspace\s*=\s*true/.test(said)) return true;
+    const root = above.find((m) => m.shared.has(name));
+    return root ? !local(root.shared.get(name)) : false;
+  };
+}
+
 const rustAdapter = {
   id: "rust",
   langs: ["rust"],
@@ -337,9 +375,13 @@ const rustAdapter = {
       files.filter((f) => /(^|\/)(lib|main)\.rs$/.test(f.path)).map((f) => dirOfPath(f.path)),
     ),
     crates: rustCrates(files, fileSet, readText),
+    foreign: rustForeign(files, readText),
   }),
-  resolve: (spec, from, { fileSet, crateRoots, crates }) =>
-    one(resolveRustImport(spec, from.path, fileSet, crateRoots, crates)),
+  resolve(spec, from, { fileSet, crateRoots, crates, foreign }) {
+    const crate = spec.startsWith("::") ? spec.split("::")[1] : null;
+    if (crate && (!crates.has(crate) || foreign(from.path, crate))) return [];
+    return one(resolveRustImport(spec, from.path, fileSet, crateRoots, crates));
+  },
   // `mod x;` must be a file, and `crate::` and `super::` never leave the crate. `self::x` is usually
   // an item of the file itself, and `::name` a dependency.
   inRepo: (spec) => spec !== "crate" && !/^(?:::|self(?:::|$))/.test(spec),
@@ -389,10 +431,12 @@ export function phpConstants(files, readText) {
   for (const f of files) {
     if (!f.path.endsWith(".php")) continue;
     const text = readText(f.path);
-    if (!text?.includes("define")) continue;
+    if (!text || !/\b(?:define|const)\b/.test(text)) continue;
     for (const [name, spec] of phpDefines(text)) {
       if (!found.has(name)) found.set(name, new Set());
-      found.get(name).add(spec?.startsWith("dir:") ? `root:${normalizeRel(dirOfPath(f.path), spec.slice(4)) || "."}${/\/$|^(?:\.\.\/)*$/.test(spec.slice(4)) ? "/" : ""}` : spec?.slice(4) ?? null);
+      const path = spec?.slice(4) ?? null;
+      const slash = path === "" || path?.endsWith("/") ? "/" : "";
+      found.get(name).add(spec?.startsWith("dir:") ? `root:${joinRel(f.path, path) || "."}${slash}` : path);
     }
   }
   const out = new Map();

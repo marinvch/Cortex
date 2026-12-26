@@ -61,9 +61,10 @@ export function pythonCode(text) {
   return out + text.slice(at);
 }
 
+// No two runs of blanks sit side by side in these: one long blank run would then take minutes.
 // `(?:import)`, because core/test/install.test.js reads `import(` in any shipped file as a computed load.
 const PY_FROM = new RegExp(
-  `^[ \\t]*from(?=[ \\t.])[ \\t]*((?:\\.[ \\t]*)*(?:${ID}(?:\\.${ID})*)?)[ \\t]*(?:import)(?![\\p{L}\\p{N}_])[ \\t]*(\\([^)]*\\)|(?:[^\\n\\\\;]|\\\\\\r?\\n)*)`,
+  `^[ \\t]*from(?=[ \\t.])[ \\t]*((?:\\.[ \\t]*)*${ID}(?:\\.${ID})*|\\.(?:[ \\t]*\\.)*)[ \\t]*(?:import)(?![\\p{L}\\p{N}_])[ \\t]*(\\([^)]*\\)|(?:[^\\n\\\\;]|\\\\\\r?\\n)*)`,
   "gmu",
 );
 const PY_IMPORT = new RegExp(`^[ \\t]*import[ \\t]+((?:[^\\n\\\\;]|\\\\\\r?\\n)+)`, "gmu");
@@ -187,8 +188,9 @@ function useLeaves(tree, prefix = []) {
   return topLevelParts(tree.slice(brace + 1, tree.lastIndexOf("}"))).flatMap((part) => useLeaves(part, path));
 }
 
+// A `use` is bounded, so a file of them with no `;` is not read once per word, nor nested past the stack.
 const RUST_TOKEN = new RegExp(
-  `#\\[\\s*path\\s*=\\s*"([^"]+)"\\s*\\]|(?<![\\p{L}\\p{N}_#$])mod\\s+(?:r#)?(${ID})\\s*([;{])|(?<![\\p{L}\\p{N}_#$])use\\s+([^;]+);|[{}]`,
+  `#\\[\\s*path\\s*=\\s*"([^"]+)"\\s*\\]|(?<![\\p{L}\\p{N}_#$])mod\\s+(?:r#)?(${ID})\\s*([;{])|(?<![\\p{L}\\p{N}_#$])use\\s+([^;]{1,4000});|[{}]`,
   "gu",
 );
 
@@ -199,10 +201,15 @@ const RUST_TOKEN = new RegExp(
  * every Rust file ends with such a module and `use super::*;`, so reading it as the parent would
  * draw one false edge per file. The scan therefore tracks which inline modules are open, and a
  * `super` leaves those first.
+ *
+ * `use util::X` beside a `mod util` is that module, written `self::util::X` here. Only a first segment
+ * the file does not declare can be a crate.
  */
 export function rustImports(text) {
   const out = [];
   const inline = []; // { name, depth } for each open `mod name {`
+  const declared = new Set();
+  const named = []; // { within, leaf }: a first segment that is a module here or a crate
   let depth = 0;
   let pathAttr = null;
   for (const m of rustCode(text).matchAll(RUST_TOKEN)) {
@@ -211,6 +218,7 @@ export function rustImports(text) {
       continue;
     }
     if (m[2] !== undefined) {
+      if (pathAttr === null) declared.add([...inline.map((x) => x.name), m[2]].join("::"));
       if (m[3] === "{") inline.push({ name: m[2], depth: ++depth });
       else if (pathAttr === null) out.push([...inline.map((x) => x.name), m[2]].join("::"));
       else if (!inline.length) out.push(`path:${pathAttr}`);
@@ -220,7 +228,7 @@ export function rustImports(text) {
         const [first] = leaf;
         if (!first || !/^[\p{L}_]/u.test(first)) continue; // `$crate::…` in a macro body
         if (first === "crate") out.push(leaf.join("::"));
-        else if (first !== "self" && first !== "super") out.push(`::${leaf.join("::")}`);
+        else if (first !== "self" && first !== "super") named.push({ within: inline.map((x) => x.name), leaf });
         else {
           const within = inline.map((x) => x.name);
           const rest = [...leaf];
@@ -236,13 +244,17 @@ export function rustImports(text) {
     }
     pathAttr = null;
   }
+  for (const { within, leaf } of named) {
+    const local = declared.has([...within, leaf[0]].join("::"));
+    out.push(local ? ["self", ...within, ...leaf].join("::") : `::${leaf.join("::")}`);
+  }
   return out;
 }
 
 // --- PHP -----------------------------------------------------------------------------------------
 
 const PHP_ID = "[\\p{L}_][\\p{L}\\p{M}\\p{N}_]*";
-const PHP_USE = /^[ \t]*use\s+([^;{(]*)(\{[^}]*\})?/gmu;
+const PHP_USE = /^[ \t]*use\s+([^;{(]{0,4000})(\{[^}]{0,4000}\})?/gmu;
 const PHP_USE_ITEM = new RegExp(`^(?:function\\s+|const\\s+)?\\\\?(${PHP_ID}(?:\\\\${PHP_ID})*)(?:\\s+as\\s+${PHP_ID})?$`, "u");
 const PHP_INCLUDE = /(?<![\w$>:\\'"-])(?:require|include)(?:_once)?(?=[\s('"])/g;
 
@@ -275,12 +287,14 @@ function phpAnchor(expr) {
 
 /**
  * One path expression as a specifier: an anchor, literals, DIRECTORY_SEPARATOR and constants joined
- * by `.`. Anything else, a variable or a call, makes the whole path computed.
+ * by `.`. Anything else, a variable or a call, makes the whole path computed. With `bare`, an anchor
+ * alone is a value too: `dir:.` for `__DIR__`, `dir:..` for the directory above, with no slash at the end.
  */
-function phpPathSpec(expr) {
+function phpPathSpec(expr, { bare = false } = {}) {
   let s = expr.replace(/^[\s(]+/, "");
   const anchor = phpAnchor(s);
   if (anchor) s = s.slice(anchor.length);
+  if (bare && anchor && !s) return `dir:${Array(anchor.up).fill("..").join("/") || "."}`;
   let path = "";
   let parts = 0;
   for (;;) {
@@ -301,13 +315,16 @@ function phpPathSpec(expr) {
 
 /**
  * The path constants a PHP file defines, as `[name, specifier]`. An application of the older kind
- * defines its root once, `define('ABSPATH', __DIR__ . '/')`, and starts every include with it.
+ * defines its root once, `define('ABSPATH', __DIR__ . '/')`, and starts every include with it. A
+ * `const` counts at the start of a line only: an indented one belongs to a class.
  */
 export function phpDefines(text) {
   const out = [];
   for (const m of text.matchAll(/(?<![\w$>:])define\s*\(\s*['"]([A-Z_][A-Z0-9_]*)['"]\s*,([^;]{1,200});/g)) {
-    const spec = phpPathSpec(m[2].replace(/\)\s*$/, ""));
-    out.push([m[1], spec]);
+    out.push([m[1], phpPathSpec(m[2].replace(/\)\s*$/, ""), { bare: true })]);
+  }
+  for (const m of text.matchAll(/^(?:<\?php[ \t]+)?const[ \t]+([A-Z_][A-Z0-9_]*)\s*=\s*([^;]{1,200});/gm)) {
+    out.push([m[1], phpPathSpec(m[2], { bare: true })]);
   }
   return out;
 }

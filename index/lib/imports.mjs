@@ -250,7 +250,7 @@ function normalize(parts) {
  * answer, so it matches no file: dropping it, which this did, turned `../../shared/x` in an app
  * indexed on its own into an edge to that app's own `shared/x`.
  */
-function joinRel(fromPath, spec) {
+export function joinRel(fromPath, spec) {
   const out = [];
   for (const p of [...fromPath.split("/").slice(0, -1), ...spec.split("/")]) {
     if (p === "." || p === "") continue;

@@ -338,6 +338,22 @@ Gemini CLI and Codex, with placeholders where a path goes). Each release attache
 `tools/test/cortex-pack.test.sh` pins each pack's contents, builds twice and compares, and fails
 each point of the portable definition on a fixture.
 
+## `cortex-plugin-build.mjs` — the plugin without the rest of the repository
+
+An install copies the whole repository, because the marketplace entry's source is `./`. This assembles
+only what an installed plugin uses, for an organisation that reviews and hosts its own copy.
+
+```bash
+node tools/cortex-plugin-build.mjs --out ../cortex-plugin   # a new or empty folder outside this repo
+node tools/cortex-plugin-build.mjs --check                  # build in memory and judge it; writes nothing
+node tools/cortex-plugin-build.mjs --list                   # the files it would hold
+```
+
+It copies the files git tracks, as they are on disk, so build from a clean checkout of a release. The
+header says what goes in. It refuses to write a build with 512 files or more, with a file of 256 KiB or
+more, or with a skill, agent or script naming a path that is not in it. Add a script a ritual runs and it
+ships by itself; a new maintainer-only script belongs in its `MAINTAINER` list.
+
 ## `cortex-site-facts.mjs` — the facts a public page states, read from source
 
 The public site restated Cortex's facts by hand and drifted from v0.15 to v2.38 unnoticed (#415).

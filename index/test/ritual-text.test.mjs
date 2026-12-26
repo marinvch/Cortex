@@ -7,7 +7,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { tempDir } from "./tmp.mjs";
@@ -261,4 +261,56 @@ test("a named file still holds what the site's page list says it holds", () => {
   const pages = read("skills", "sync-website", "PAGES.md");
   assert.match(pages, /`skills\/setup-repo\/APPLY\.md` \(the loop artifacts table\)/);
   assert.match(skill("setup-repo", "APPLY.md"), /\| Template \| Lands at \|/);
+});
+
+// ── third wave: the closing step, and what the open issues ask a ritual to say ─────────────────────
+
+const CLOSE = join(REPO, "skills", "setup-repo", "close.mjs");
+const close = (dir, ...args) => spawnSync(process.execPath, [CLOSE, dir, ...args], { encoding: "utf8" });
+
+test("/setup-repo's closing check fails while a question is neither answered nor open, and its own lines settle it", () => {
+  const dir = repo(), brief = join(dir, "AGENTS.md");
+  // What an unattended session really wrote: a section, and none of the five questions in it.
+  writeFileSync(brief, "# shop\n\n## Open questions\n\nNo build or lint command was detected.\n\n## Off limits\n\nTried before.\n");
+  const first = close(dir, "--brief", "AGENTS.md");
+  assert.equal(first.status, 1, first.stderr);
+  const lines = first.stdout.match(/^- .* \(asked \d{4}-\d\d-\d\d\)$/gm);
+  assert.equal(lines?.length, 5, first.stdout);
+  for (const label of ["Off limits", "To build and test", "Tried before", "Easy to break", "May I run these once now"]) assert.ok(first.stdout.includes(label), label);
+  assert.doesNotMatch(first.stdout, /First big task/, "an unfinished install does not move on");
+
+  const some = close(dir, "--brief", "AGENTS.md", "--answered", "1,4", "--json");
+  assert.deepEqual(JSON.parse(some.stdout).missing, [2, 3, 5]);
+
+  writeFileSync(brief, `# shop\r\n\r\n## Open questions\r\n\r\n${lines.join("\r\n")}\r\n`);
+  const again = close(dir, "--brief", "AGENTS.md");
+  assert.equal(again.status, 0, again.stdout);
+  assert.match(again.stdout, /First big task/);
+
+  writeFileSync(brief, "# shop\n");
+  assert.equal(close(dir, "--brief", "AGENTS.md").status, 1, "no section at all");
+  assert.equal(close(dir, "--brief", "NOPE.md").status, 2, "a brief that is not there is not a pass");
+  assert.equal(close(dir, "--answered", "9x").status, 2);
+  const doc = skill("setup-repo", "CLOSE.md");
+  assert.match(doc, /setup-repo\/close\.mjs" \. --brief AGENTS\.md/, "the closing step runs it");
+  assert.match(flat(doc), /Exit 1 means the install is not finished/);
+});
+
+test("/setup-repo ends with a first big task, the detected install command, and writes nothing for it", () => {
+  const dir = repo();
+  const before = () => readdirSync(dir).sort().join();
+  assert.match(close(dir).stdout, /no install command was detected/);
+  writeFileSync(join(dir, "package.json"), "{}");
+  assert.match(close(dir).stdout, /`npm install`/);
+  writeFileSync(join(dir, "pnpm-lock.yaml"), "");
+  mkdirSync(join(dir, ".claude"));
+  writeFileSync(join(dir, ".claude", "settings.json"), JSON.stringify({ permissions: { deny: ["Bash(git push --force *)"] } }));
+  const was = before();
+  const r = close(dir);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /bigger than you usually would/);
+  assert.match(r.stdout, /`pnpm install --frozen-lockfile`.*pnpm-lock\.yaml/, "the command, and the file it was read from");
+  assert.match(r.stdout, /deny rules .* travel with the repo/);
+  assert.match(r.stdout, /each stall/);
+  assert.equal(before(), was, "nothing is written");
 });

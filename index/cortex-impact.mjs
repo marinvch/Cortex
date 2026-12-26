@@ -48,6 +48,7 @@ import { branchChanges, changedFiles, failureLines, normalizeChangedPath } from 
 import { buildCoverage } from "./lib/coverage.mjs";
 import { callerFiles, callersOf, findDefinition, hasSymbols, nearSymbols, splitSymbolId } from "../core/symbol-calls.js";
 import { decodeText, readTextFile } from "../core/read-text.js";
+import { unknownExtensions } from "./lib/langs.mjs";
 
 // Bare arguments here are FILE PATHS, so the root comes from `--root` — a command that took both
 // positionally could not tell one from the other, and the one it guessed wrong is the one that
@@ -221,6 +222,12 @@ if (!r.affected.length) {
     console.log(`\nCortex cannot resolve ${blind.join(", ")} imports, so it has no graph for these files.`);
     console.log(`This is not "nothing depends on them" — it is "Cortex did not look". Find the`);
     console.log(`dependents another way before treating this as a safe change.`);
+    process.exit(0);
+  }
+  const unknown = unknownExtensions(r.changed.map((c) => byPath.get(c)));
+  if (unknown.length) {
+    console.log(`\nCortex does not know what ${unknown.join(", ")} files are, so it read no imports in them or to them.`);
+    console.log(`This is not "nothing depends on them" — it is "Cortex did not look".`);
     process.exit(0);
   }
   console.log(`\nNothing in the index imports these.`);

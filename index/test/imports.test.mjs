@@ -218,8 +218,9 @@ test("every code language either has an import extractor or is listed blind", ()
     cpp: '#include "a.hpp"\n',
   };
   for (const lang of CODE_LANGUAGES) {
-    assert.ok(lang in sample, `${lang} is code but has no sample import here — add one`);
-    const seen = extractImports(sample[lang], lang).length > 0;
+    // One declared blind needs no sample: legacy-langs.test.mjs checks that it has no extractor.
+    assert.ok(lang in sample || UNRESOLVED_LANGUAGES.has(lang), `${lang} is code but has no sample import here — add one`);
+    const seen = extractImports(sample[lang] ?? "", lang).length > 0;
     assert.ok(seen || UNRESOLVED_LANGUAGES.has(lang), `${lang} has no import extractor and is not listed blind`);
   }
 });

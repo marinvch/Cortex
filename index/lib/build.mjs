@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { gitReader, NAME_ARGS, zPaths } from "./changed.mjs";
 import { listFiles, MAX_INDEXED_BYTES } from "./walk.mjs";
 import { repoText } from "./repo-text.mjs";
-import { detectLanguage, categoryOf, isTestPath, isEntryPath, isEntrySource } from "./langs.mjs";
+import { detectLanguage, categoryOf, isTestPath, isEntryPath, isEntrySource, languageOf, needsTextForLanguage } from "./langs.mjs";
 import { extractImports, extractReexports, plainImport } from "./imports.mjs";
 import { importResolver } from "./resolvers.mjs";
 import { inferAreas } from "./layers.mjs";
@@ -88,6 +88,14 @@ export function buildIndex(root, opts = {}) {
   // through one source with one cap. The cap is the walker's own ceiling, so the builder can never
   // read less than the file list it is building from without saying so.
   const text = repoText(root, { index: { files }, cap: opts.maxBytes ?? MAX_INDEXED_BYTES });
+
+  // The few files whose extension does not settle the language are read for it (lib/langs.mjs).
+  for (const f of files) {
+    if (!needsTextForLanguage(f.path)) continue;
+    f.lang = languageOf(f.path, text.read(f.path));
+    f.category = categoryOf(f.lang);
+    f.isTest = isTestPath(f.path, f.lang);
+  }
 
   // One `git check-attr` for the whole tree. Per-file calls cost more than the rest of the index.
   const marked = vendoredPaths(root, files.map((f) => f.path));

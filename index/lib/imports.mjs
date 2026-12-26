@@ -676,8 +676,15 @@ export function resolveImport(spec, fromPath, fileSet, lang) {
 // edge at all, and on spring-petclinic-kotlin 22 of its 24 code files were called unreferenced
 // (#465). C#, Swift, Scala, Elixir, C and C++ had the same gap and are listed with it. Each stays
 // here until it has an extractor and a resolver — the report then says it is blind, and
-// imports.test.mjs fails if a code language has neither.
-export const UNRESOLVED_LANGUAGES = new Set(["kotlin", "csharp", "swift", "scala", "elixir", "c", "cpp"]);
+// imports.test.mjs fails if a code language has neither. The rest are the languages of older systems
+// and of ecosystems Cortex has no resolver for: counted as "other", a COBOL repo's report looked
+// complete. `langs.mjs` calls every name here code, so a blind language is always said aloud.
+export const UNRESOLVED_LANGUAGES = new Set([
+  "kotlin", "csharp", "swift", "scala", "elixir", "c", "cpp",
+  "abap", "ada", "apex", "asp", "assembly", "clojure", "cobol", "coldfusion", "crystal", "dart", "erlang", "fortran", "foxpro",
+  "fsharp", "groovy", "haskell", "jcl", "julia", "lisp", "lua", "matlab", "nim", "objective-c", "ocaml", "pascal", "perl",
+  "pl1", "plsql", "powerbuilder", "r", "rexx", "rpg", "sas", "solidity", "tcl", "tsql", "visual-basic", "zig",
+]);
 
 /** An import as a person reads it: the resolver's own tags off. */
 export const plainImport = (spec) => String(spec).replace(/^(?:(?:dynamic|inc|dir|path):|::)/, "");

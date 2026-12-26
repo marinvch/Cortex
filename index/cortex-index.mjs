@@ -16,6 +16,7 @@ import { unfollowedLine } from "./lib/imports.mjs";
 import { ensureGeneratedFileDir } from "./lib/generated.mjs";
 import { defaultIndexPath, generatedNotice, openTarget } from "./lib/open.mjs";
 import { unreadCount, unreadLines } from "./lib/walk.mjs";
+import { unknownTypesLine } from "./lib/langs.mjs";
 
 // This command WRITES the index, so it never reads one — `index: "none"`. Everything else about
 // opening a target (the flag allowlist, the root check, the default path) is lib/open.mjs's.
@@ -76,6 +77,7 @@ if (args.json) {
       // The import count above is a floor, and this is by how much, where the source says so.
       (unfollowedLine(index) ? `${unfollowedLine(index)}\n` : "") +
       `Languages: ${top}\n` +
+      (unknownTypesLine(index) ? `${unknownTypesLine(index)} — no imports or tests were read in them\n` : "") +
       `Areas: ${index.areas.length}\n` +
       // Areas are directories; layers come from the import graph. Both are printed because a reader
       // shown only one will assume it is the other — which is exactly what the old field name did.

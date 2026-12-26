@@ -32,6 +32,7 @@ import { commitPaths, pull, pushHead, revBefore, showAt, teamCloneDir, touchedSi
 import { openVault } from "./vault.js";
 import { slugify } from "./slug.js";
 import { ensureTeamClone } from "./team.js";
+import { byText, parseJson } from "./text.js";
 
 export const CONTRACT_FORMAT = 1;
 const SOURCES = new Set(["openapi", "routes", "none"]);
@@ -114,7 +115,7 @@ function method(v, what) {
   return m;
 }
 
-const byEndpoint = (a, b) => a.path.localeCompare(b.path) || a.method.localeCompare(b.method) || String(a.host ?? "").localeCompare(String(b.host ?? ""));
+const byEndpoint = (a, b) => byText(a.path, b.path) || byText(a.method, b.method) || byText(String(a.host ?? ""), String(b.host ?? ""));
 
 /**
  * Parse a contract's text into its one canonical shape, or throw `ContractRefused`. Only the keys
@@ -124,7 +125,7 @@ const byEndpoint = (a, b) => a.path.localeCompare(b.path) || a.method.localeComp
 export function parseContract(input) {
   let doc;
   try {
-    doc = JSON.parse(String(input));
+    doc = parseJson(String(input));
   } catch (e) {
     refuse(`not valid JSON (${String(e.message).split("\n")[0]})`);
   }
@@ -164,11 +165,11 @@ export function parseContract(input) {
     const kind = text(r.kind, `${w}.kind`);
     if (!EVENT_KINDS.has(kind)) refuse(`${w}.kind must be publish or consume`);
     return { kind, name: text(r.name, `${w}.name`), ...files(r, w) };
-  }).sort((a, b) => a.name.localeCompare(b.name) || a.kind.localeCompare(b.kind));
+  }).sort((a, b) => byText(a.name, b.name) || byText(a.kind, b.kind));
 
   const unread = rows(doc.unread, "unread")
     .map((r, i) => ({ what: text(r.what, `unread[${i}].what`), why: text(r.why, `unread[${i}].why`) }))
-    .sort((a, b) => a.what.localeCompare(b.what) || a.why.localeCompare(b.why));
+    .sort((a, b) => byText(a.what, b.what) || byText(a.why, b.why));
 
   const out = { format: CONTRACT_FORMAT, project: null, source, serves, calls, bases, events, unread };
   const reason = text(doc.reason, "reason", { optional: true });
@@ -287,7 +288,7 @@ export function readContracts(clone) {
       out.push({ slug: e.name, error: err.message });
     }
   }
-  return out.sort((a, b) => a.slug.localeCompare(b.slug));
+  return out.sort((a, b) => byText(a.slug, b.slug));
 }
 
 /** `GET /items/` → `{ method: "GET", path: "/items" }`; a bare path has method null. */
@@ -437,7 +438,7 @@ export function diffServes(before, after) {
     }
   }
   for (const [k, r] of was) if (!now.has(k)) removed.push(brief(r));
-  const order = (a, b) => a.path.localeCompare(b.path) || a.method.localeCompare(b.method);
+  const order = (a, b) => byText(a.path, b.path) || byText(a.method, b.method);
   return { added: added.sort(order), removed: removed.sort(order), changed: changed.sort(order) };
 }
 
@@ -476,7 +477,7 @@ export function contractDrift(clone, since) {
     if (!after) row.withdrawn = true;
     out.push(row);
   }
-  out.sort((a, b) => a.project.localeCompare(b.project));
+  out.sort((a, b) => byText(a.project, b.project));
   if (out.length > DRIFT_PROJECTS) truncated = true;
   return { projects: out.slice(0, DRIFT_PROJECTS), truncated };
 }
@@ -503,7 +504,7 @@ export function contractFrom(brain, args = {}) {
 export function publishFrom(brain, { input, project = null, team = null }) {
   let fromFile = null;
   try {
-    fromFile = JSON.parse(String(input))?.project ?? null;
+    fromFile = parseJson(String(input))?.project ?? null;
   } catch {
     fromFile = null; // parseContract below says what is wrong with it
   }

@@ -27,6 +27,7 @@ the repo by commit count, and — like every other part — **dependency-free**.
 | `cortex project remove` | delete one project file with `git rm`, commit, push | a vault, a team |
 | `cortex digest` | append a git digest to a file. Deprecated, removed in 4.0.0 | nothing |
 | `cortex catch-up` | notes and history since a date | a repo or a vault |
+| `cortex recall <words>` | the `recall` tool's search, for a machine whose policy starts no local MCP server; `--project`, `--limit`, `--json`. Read-only | a repo or a vault |
 | `cortex graph <op>` | the `graph` tool's answer: `stats`, `node`, `neighbors`, `cluster`, `hubs`, `bridges`, `path`, and `callers`, `callees`, `defines` from `index.symbols` (`core/symbol-calls.js`); `--json`. Exit 2 on a missing or stale index, or no symbols for those three. Read-only | a repo, its index |
 | `cortex graph story\|stories-for\|risk` | the story ops, from the team-brain; exit 2 when no links are published or this repo's are behind HEAD | a root, a team |
 | `cortex check` | compare what Cortex stamped and merged into `--target` (default the cwd) with what this release delivers; prints `matches` (exit 0) or the differences (exit 1), and exit 1 too for stamps with no `.cortex/edits.json`, whose merged lines are not recorded; exit 2 with no record. Read-only | a checkout |
@@ -57,6 +58,12 @@ the repo by commit count, and — like every other part — **dependency-free**.
   `.cortex/memory/` here. `recall` in repo mode needs no rule of its own: it searches every `.md`
   under `.cortex/` through the Vault, and the path of a hit names the author. More authors mean
   more text for the same `days`; the transport cap below is what stops it, and it says so.
+- **`recall`'s order is held by questions, not by its weights.** `lib/recall.js` scores with BM25 plus
+  the title and the path, and `test/recall-queries.js` holds notes and questions in English and
+  Bulgarian: the note that answers must be in the first three. Change a weight and run it. When recall
+  gets a question wrong, add the question. A match is still any run of letters, so a change to the
+  score must not lose a hit. It reads through `vault.texts`, which asks the guard once per folder:
+  `vault.read` for each of 3,000 notes was most of the time a search took.
 - **`remember` passes no author; `core/memory.js` finds it** (`CORTEX_AUTHOR`, then git
   `user.name` in the repo). The result is `{ path, day, author, layout }`. `layout` is `"author"`
   for `<date>/<author>.md` and `"day"` when no name was usable and the entry went to `<date>.md`;
@@ -132,6 +139,10 @@ the repo by commit count, and — like every other part — **dependency-free**.
   call reach the team-brain's remote or a tracker. `annotationsFor` makes MCP's four hints from it and
   `writes`. `inbox` publishes nothing the caller typed and is still not read-only, because it pulls and
   can sync a tracker; a client may run a read-only tool without asking.
+- **Text is ordered by `byText` and a person's JSON is read by `parseJson`** (`lib/text.js`). Never
+  `localeCompare`: it asks the machine's collation, and a contract is sorted here and in `index/` and
+  must come out in the same bytes. Never a bare `JSON.parse` on a file a person can save: Windows
+  editors put a byte-order mark first, and a connector with one read as a repo with no team.
 - **`slugify` names files, so an ASCII name's slug never changes.** A name in another script keeps its
   letters; one that loses a symbol gets a hash, so two of them never share a file. Two ASCII names
   still can (`C++`, `C#`). An empty slug means no
@@ -146,7 +157,7 @@ the repo by commit count, and — like every other part — **dependency-free**.
   holds a non-blank value. Guessing a vault path would write someone's
   notes into the wrong place. `lib/resolve.js` upholds this — it throws `NoRootError` rather than
   falling back, and the three-mode spec's fallback chain was rejected on exactly these grounds
-  ([ADR 0008](../docs/adr/0008-three-audiences-one-seam.md)). **Two CLI commands degrade instead,
+  ([ADR 0008](../docs/adr/0008-three-audiences-one-seam.md)). **Three CLI commands degrade instead,
   `cortex catch-up` first.** It writes nothing, and with no root it reads only the git repository the cwd
   sits in — that repo's committed `.cortex/memory/` and its log — never a vault, and says in
   `skipped` which half it did not read. That is what a plugin install has: no vault, only the repo
@@ -156,7 +167,8 @@ the repo by commit count, and — like every other part — **dependency-free**.
   the root for this reason — a misspelt `CORTEX_PROFILE` still fails at entry. A second command
   wanting the same exemption must also write nothing; anything that writes stays a hard exit.
   `cortex graph` is the second: it reads one index and writes nothing, and with no root it reads
-  the git work tree the cwd sits in (`graphRepo`, `lib/graph.js`).
+  the git work tree the cwd sits in (`graphRepo`, `lib/graph.js`). `cortex recall` is the third: it
+  searches that repo's `.cortex/` and nothing else in it (`lib/recall-from.js`).
 - **`capture`'s `team` argument is an override, not the switch.** The team comes from
   `lib/resolve.js` — a repo with a `.cortex/connector.json` writes to the team brain without the
   caller knowing it is on a team. Requiring the agent to pass `team` was the seam leaking. Do not
@@ -178,7 +190,8 @@ the repo by commit count, and — like every other part — **dependency-free**.
   - **`to` is a role some member holds or a project in `projects/`, else refused** with both lists.
     A name that is both is the role. Never accept an addressee nobody is placed to see.
   - **The caller's handle is the memory author** (`core/author.js`, asked in the product repo in
-    repo mode). A caller not in `members` still reads the asks for the connector's project, and
+    repo mode). A name outside ASCII had another slug up to 3.3.0, so `onRoster` takes a person back to the
+    old one when only that is on the roster. A caller not in `members` still reads the asks for the connector's project, and
     `inbox` returns a `notice` naming `CORTEX_AUTHOR`. Do not refuse them.
   - **`ask`, `inbox` and `answer` are `mode: ANY` and need a team**: on a solo brain they throw
     `no_team`, naming `/join-team`. The clone is the brain's `teamClone`, cloned on first use from
@@ -207,6 +220,11 @@ the repo by commit count, and — like every other part — **dependency-free**.
     `policy.outwardSync` is false — calling a tracker is publishing. `trackers.test.js` runs the
     asks path with `fetch` replaced by a function that throws (R19). `fetch` is looked up at call
     time, so that test exercises the real path.
+  - **A request that got no answer says why on a company network** (`lib/network.js`, used by
+    `tools/cortex-parsers.mjs` too). Node ignores `HTTPS_PROXY` unless `NODE_USE_ENV_PROXY=1`, and does
+    not know a company's certificate. It names the variable and never its value, which can hold a login,
+    and it never suggests turning certificate checks off. What this Node can do is read off its own
+    flags, not off a version number.
   - **Idempotent by construction.** The link (`{ kind, state: "pending" }`) is written to the ask
     file before `create` is called, and `find` searches the tracker for the ask's marker
     (`[ask:<id>]` in a GitHub title, `correlation_id` in ServiceNow, a label in Jira) before

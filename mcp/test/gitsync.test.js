@@ -134,6 +134,15 @@ test("a conflict aborts: no rebase in progress, HEAD as it was, the commit intac
   assert.equal(git(clone, "status", "--porcelain").trim(), "");
 });
 
+test("a conflict names a file outside ASCII as it is written, not as git quotes it", () => {
+  const { clone, mate } = pair();
+  commitFile(mate, "бележка.md", "their answer\n");
+  git(mate, "push", "-q");
+  commitFile(clone, "бележка.md", "my answer\n");
+  const res = pull(clone, HOME);
+  assert.match(res.error, /both changed бележка\.md\./);
+});
+
 test("the same conflict on a push reports it and keeps the commit", () => {
   const { clone, mate } = pair();
   commitFile(mate, "ask.md", "their answer\n");

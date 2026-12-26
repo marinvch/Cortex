@@ -89,7 +89,7 @@ function replayLocalCommits(cloneDir) {
     return { ok: true, replayed: ahead };
   } catch (e) {
     let paths = "";
-    try { paths = git(cloneDir, ["diff", "--name-only", "--diff-filter=U"]).trim().split("\n").filter(Boolean).join(", "); } catch { /* reported without them */ }
+    try { paths = git(cloneDir, ["diff", "--name-only", "--diff-filter=U", "-z"]).split("\0").filter(Boolean).join(", "); } catch { /* reported without them */ }
     try { git(cloneDir, ["rebase", "--abort"]); } catch { /* it stopped before it started */ }
     if (!paths) return { ok: false, error: `diverged: could not replay the local commits in ${cloneDir}: ${String(e.stderr || e.message).trim()}` };
     return { ok: false, error: `diverged_conflict: a local commit and a teammate's both changed ${paths}. Yours is kept in ${cloneDir} and was not pushed. Run \`git pull --rebase\` there and settle it with /resolve-conflicts.` };

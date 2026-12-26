@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 
 // Who is writing memory. core/memory.js writes one file per author per day, `<date>/<author>.md`,
 // and this module answers what `<author>` is: a slug of CORTEX_AUTHOR when that is set, otherwise a
@@ -22,32 +23,64 @@ const MAX_SLUG = 40;
 // said to refuse it, which was not tested, so the names are excluded.
 const DEVICE_NAME = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/;
 
+const HASH = 8;
+
+// What an ASCII file name can hold of a name. All of an ASCII name's slug, and what was every name's.
+const asciiPart = (name, max) =>
+  name
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "") // combining marks, so an accented letter keeps its letter
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, max)
+    .replace(/-+$/, ""); // the cut can land on a dash
+
+const usable = (slug) => (slug && !DEVICE_NAME.test(slug) ? slug : null);
+
+// The name without what is only spelling: case, normal form, width, spaces, punctuation, invisible marks.
+const spelled = (name) =>
+  name
+    .normalize("NFKC")
+    .replace(/\p{Cf}/gu, "")
+    .toLowerCase()
+    .normalize("NFC")
+    .replace(/[\p{P}\p{Z}\p{C}]+/gu, " ")
+    .trim();
+
 /**
  * The slug of a name, or `null` when the name gives none.
  *
  * A slug is `a-z`, `0-9` and `-`, starts with a letter or a digit, and is at most 40 characters:
  * the pattern `list()` in core/memory.js reads an author file by. It holds no `.`, `/` or `\`, so
  * it can neither leave the day directory nor be read as a date.
+ *
+ * An ASCII name's slug never changes. A name with any other letter or symbol in it ends in a hash of the
+ * whole name, because an ASCII slug cannot hold what tells it from the next one: two people whose names
+ * shared a Latin initial shared a file, and names in Cyrillic or Chinese had none. The hash is the same
+ * on every machine the person writes from. Not transliterated: that is a table per language, and two
+ * names can still meet in it. Someone who wants a readable file name sets CORTEX_AUTHOR.
  */
 export function authorSlug(name) {
   if (typeof name !== "string") return null;
-  const slug = name
-    .normalize("NFKD")
-    .replace(/\p{M}/gu, "") // combining marks, so an accented letter keeps its letter
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, MAX_SLUG)
-    .replace(/-+$/, ""); // the cut can land on a dash
-  if (!slug || DEVICE_NAME.test(slug)) return null;
-  return slug;
+  const id = spelled(name);
+  if (/^[\x00-\x7f]*$/.test(id)) return usable(asciiPart(name, MAX_SLUG));
+  const hash = createHash("sha256").update(id).digest("hex").slice(0, HASH);
+  return `${asciiPart(name, MAX_SLUG - HASH - 1) || "author"}-${hash}`;
+}
+
+// The slug an older Cortex gave this name, when it was another one. Memory needs it nowhere, since a
+// file is read by its path. A team's roster does: people are in it by that handle.
+function formerly(name, slug) {
+  const was = usable(asciiPart(name, MAX_SLUG));
+  return was && was !== slug ? { was } : {};
 }
 
 export class InvalidAuthorError extends Error {
   constructor(source) {
     super(
       `${source} is set, and no author name can be made from it. ` +
-        "An author is written as a-z, 0-9 and -, at most 40 characters, and is not a Windows device name " +
+        "A name needs a letter or a digit, and may not be a Windows device name " +
         "(con, nul, com1, ...). Set CORTEX_AUTHOR to a short handle such as dev-a. Nothing was written.",
     );
     this.name = "InvalidAuthorError";
@@ -74,6 +107,7 @@ function gitUserName(cwd) {
 /**
  * resolveAuthor({ env, cwd, git })
  *   -> { slug, source: "CORTEX_AUTHOR" | "git" }
+ *      with `was` when an older Cortex gave this name another slug
  *   -> { slug: null, why }     no usable name; `why` is a sentence for a person and names the fix
  *   throws InvalidAuthorError  CORTEX_AUTHOR is set and gives no slug
  *
@@ -87,7 +121,7 @@ export function resolveAuthor({ env = {}, cwd, git = gitUserName } = {}) {
     // plausible name and sign their entries with it.
     const slug = /^\s*<.*>\s*$/.test(String(declared)) ? null : authorSlug(String(declared));
     if (slug === null) throw new InvalidAuthorError("CORTEX_AUTHOR");
-    return { slug, source: "CORTEX_AUTHOR" };
+    return { slug, source: "CORTEX_AUTHOR", ...formerly(String(declared), slug) };
   }
 
   let name = null;
@@ -103,8 +137,8 @@ export function resolveAuthor({ env = {}, cwd, git = gitUserName } = {}) {
   if (slug === null) {
     return {
       slug: null,
-      why: "the git user.name has no ASCII letter or digit to make a file name from, and CORTEX_AUTHOR is not set",
+      why: "the git user.name has no letter or digit to make a file name from, and CORTEX_AUTHOR is not set",
     };
   }
-  return { slug, source: "git" };
+  return { slug, source: "git", ...formerly(name, slug) };
 }

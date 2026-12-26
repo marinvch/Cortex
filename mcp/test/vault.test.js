@@ -218,3 +218,21 @@ test("remove refuses a file symlink, wherever it points", (t) => {
   assert.equal(readFileSync(join(base, "secret.md"), "utf8"), "outside the root\n");
   assert.equal(readFileSync(join(root, "projects", "real.md"), "utf8"), "inside\n");
 });
+
+test("texts gives the files list names, with the text read gives, and applies the same refusals", () => {
+  const root = tempDir("vault-texts-");
+  const outside = tempDir("vault-texts-out-");
+  writeFileSync(join(outside, "secret.md"), "secret");
+  mkdirSync(join(root, "a", "b"), { recursive: true });
+  mkdirSync(join(root, "vendor"));
+  for (const [f, t] of [["top.md", "1"], ["a/x.md", "2"], ["a/b/y.md", "3"], ["a/z.md", "4"], ["a/n.txt", "5"], ["vendor/v.md", "6"]]) writeFileSync(join(root, f), t);
+  writeFileSync(join(root, ".cortexignore"), "vendor/\n");
+  try { symlinkSync(outside, join(root, "link"), "junction"); } catch { /* no links on this host */ }
+  const vault = openVault(root);
+  const got = [...vault.texts("", { ext: ".md" })];
+  assert.deepEqual(got.map((g) => g.rel), vault.list("", { ext: ".md" }));
+  assert.deepEqual(got.map((g) => g.text), got.map((g) => vault.read(g.rel)));
+  assert.deepEqual(got.map((g) => g.text).sort(), ["1", "2", "3", "4"]);
+  assert.deepEqual([...vault.texts("a", { ext: ".md", keep: (r) => r.endsWith("x.md") })], [{ rel: "a/x.md", text: "2" }]);
+  assert.throws(() => [...vault.texts("..")], OutsideRootError);
+});

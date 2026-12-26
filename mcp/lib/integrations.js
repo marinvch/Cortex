@@ -28,6 +28,7 @@ import { TEAM_JSON } from "./team.js";
 import { githubAdapter, CREDENTIALS as GITHUB_CREDS } from "./trackers/github.js";
 import { servicenowAdapter, CREDENTIALS as SERVICENOW_CREDS } from "./trackers/servicenow.js";
 import { jiraAdapter, CREDENTIALS as JIRA_CREDS } from "./trackers/jira.js";
+import { parseJson } from "./text.js";
 
 export const KINDS = Object.freeze(["github", "servicenow", "jira"]);
 /** The trackers a team plans sprints in; one of them is primary by default when selected. */
@@ -201,7 +202,7 @@ export function readTeamDoc(clone) {
   const vault = openVault(clone);
   if (!vault.isFile(TEAM_JSON)) return {};
   try {
-    const doc = JSON.parse(vault.read(TEAM_JSON));
+    const doc = parseJson(vault.read(TEAM_JSON));
     if (!doc || typeof doc !== "object" || Array.isArray(doc)) throw new Error("not an object");
     return doc;
   } catch (e) {

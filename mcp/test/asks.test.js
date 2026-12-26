@@ -377,6 +377,11 @@ test("placing a caller: a member gets their roles and projects plus this repo's;
   const members = [{ handle: "dev-be", roles: ["backend"], projects: ["svc-b"] }];
   const me = placeCaller({ slug: "dev-be" }, members, "svc-c");
   assert.deepEqual([me.placed, me.roles, me.projects, me.notice], [true, ["backend"], ["svc-b", "svc-c"], undefined]);
+  // A name outside ASCII used to be cut down to `dev-be`; the person is still on the roster by it.
+  const renamed = placeCaller({ slug: "dev-be-0a1b2c3d", was: "dev-be" }, members, "svc-c");
+  assert.deepEqual([renamed.handle, renamed.placed, renamed.roles], ["dev-be", true, me.roles]);
+  const newly = placeCaller({ slug: "dev-x-0a1b2c3d", was: "dev-x" }, members, "svc-c");
+  assert.equal(newly.handle, "dev-x-0a1b2c3d", "and nobody else is given the old one");
   const nobody = placeCaller({ slug: null, why: "git has no user.name here and CORTEX_AUTHOR is not set" }, members, "svc-c");
   assert.deepEqual([nobody.placed, nobody.roles, nobody.projects], [false, [], ["svc-c"]]);
   assert.match(nobody.notice, /CORTEX_AUTHOR/);
@@ -386,7 +391,7 @@ test("every team command is reachable from the CLI, and `help` lists each one (R
   const bare = { ...process.env, CORTEX_ROOT: "", AI_OS_ROOT: "" };
   const r = spawnSync(process.execPath, [CLI, "help"], { encoding: "utf8", env: bare });
   assert.equal(r.status, 0, r.stderr);
-  for (const cmd of ["team init", "team add", "team member", "ask --to", "inbox", "answer --id", "contract publish|show|who-calls|list", "catch-up"]) {
+  for (const cmd of ["team init", "team add", "team member", "ask --to", "inbox", "answer --id", "contract publish|show|who-calls|list", "catch-up", "recall <words>"]) {
     assert.ok(r.stdout.includes(cmd), `help names ${cmd}`);
   }
   for (const flag of ["--help", "-h"]) assert.equal(spawnSync(process.execPath, [CLI, flag], { encoding: "utf8", env: bare }).status, 0, flag);

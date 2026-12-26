@@ -26,6 +26,7 @@ import { commitPaths, pull, pushHead, teamCloneDir } from "./gitsync.js";
 import { openVault } from "./vault.js";
 import { slugify } from "./slug.js";
 import { ensureTeamClone } from "./team.js";
+import { parseJson } from "./text.js";
 
 export const STORY_LINKS_FORMAT = 1;
 const STR_MAX = 300;
@@ -95,7 +96,7 @@ const byCodeUnit = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 export function parseStoryLinks(input) {
   let doc;
   try {
-    doc = JSON.parse(String(input));
+    doc = parseJson(String(input));
   } catch (e) {
     refuse(`not valid JSON (${String(e.message).split("\n")[0]})`);
   }
@@ -227,7 +228,7 @@ export function readStoryLinks(clone) {
 export function publishStoryLinksFrom(brain, { input, project = null, team = null }) {
   let fromFile = null;
   try {
-    fromFile = JSON.parse(String(input))?.project ?? null;
+    fromFile = parseJson(String(input))?.project ?? null;
   } catch {
     fromFile = null; // parseStoryLinks says what is wrong with it
   }

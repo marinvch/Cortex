@@ -23,6 +23,7 @@
 
 import {
   appendFileSync,
+  constants,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -32,7 +33,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 import { resolveInRoot } from "../../core/paths.js";
 import { makeIgnoreFilter } from "./cortexignore.js";
 
@@ -154,6 +155,33 @@ export function openVault(root) {
       const rel = raw === "" || raw === "." ? "" : raw;
       abs(rel || "."); // resolve the scope itself, so `list("..")` throws rather than walks
       return walk(rel, ext, []);
+    },
+
+    /**
+     * `{ rel, text }` for every file `list` names and `keep(rel)` accepts, one at a time; one that cannot
+     * be read is left out. The same files `read` would give, resolved a folder at a time: the guard walks
+     * every folder above a path, and asking it for each of three thousand notes was most of a search.
+     *
+     * It is still the guard that answers for each folder, and `list` names only regular files in folders
+     * that are not links, so the last step cannot leave. Where the system can refuse a link at open, it
+     * does, in case one was put there since.
+     */
+    *texts(scope = "", { ext = null, keep = () => true } = {}) {
+      let folder = null;
+      let base = null;
+      for (const rel of this.list(scope, { ext })) {
+        if (!keep(rel)) continue;
+        const cut = rel.lastIndexOf("/");
+        const dir = cut === -1 ? "." : rel.slice(0, cut);
+        let text;
+        try {
+          if (dir !== folder) { base = abs(dir); folder = dir; }
+          text = readFileSync(join(base, rel.slice(cut + 1)), { encoding: "utf8", flag: constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) });
+        } catch {
+          continue;
+        }
+        yield { rel, text };
+      }
     },
 
     write(rel, text) {

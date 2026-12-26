@@ -7,6 +7,7 @@
 // path (R19).
 
 import { assertDestination } from "../../../core/destinations.js";
+import { explain } from "../network.js";
 
 /** A tracker call that failed: unreachable, timed out, or answered with a status that is not 2xx. */
 export class TrackerError extends Error {
@@ -118,8 +119,9 @@ export async function request(kind, io, method, url, { headers = {}, body } = {}
   const signal = AbortSignal.timeout(timeoutMs); // one clock for the whole chain
   const redirected = (why) => new TrackerError(kind, `${method} ${path} answered ${why}`, { retryable: false });
   const failed = (e) => {
-    const why = e?.name === "TimeoutError" || e?.name === "AbortError" ? `timed out after ${timeoutMs} ms` : `unreachable (${e?.cause?.code ?? e?.code ?? e?.name ?? "error"})`;
-    throw new TrackerError(kind, `${method} ${path} ${why}`);
+    // `at` and not `url`: after a redirect, the host that did not answer is the next one.
+    const { why } = explain(e, at, { env: io.env ?? process.env, timeoutMs });
+    throw new TrackerError(kind, `${method} ${path}: ${why}`);
   };
   let at = url;
   let verb = method;

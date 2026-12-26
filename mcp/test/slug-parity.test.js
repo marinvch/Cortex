@@ -9,17 +9,18 @@
 //
 // This test is the seam that keeps the four honest. Same shape as manifest-parity.test.js.
 //
-// slugify() fixtures stay ASCII on purpose: `tr 'A-Z' 'a-z'` is byte-wise and would diverge from
-// String.toLowerCase() on non-ASCII input. The note id is the exception (#745): it keeps non-ASCII
+// slugify()'s FIXTURES are ASCII, which every copy answers by itself; HARD holds the names the shell
+// asks slug.js about. The note id is the exception (#745): it keeps non-ASCII
 // characters and folds only ASCII, on purpose, so it is the same bytes in the shell, in the page and
 // in mcp/lib/slug.js noteId(). UNICODE below holds the three to that.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { copyFileSync, readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { slugify, noteId } from "../lib/slug.js";
+import { tempDir } from "./tmp.js";
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const LIB = join(REPO_ROOT, "tools", "_cortex-lib.sh");
@@ -79,6 +80,24 @@ test("tools/_cortex-lib.sh slugify() matches mcp/lib/slug.js", (t) => {
   if (!bashAvailable()) return t.skip("bash not available");
   const got = runBash(`. ${shq(LIB)}; slugify "$IN"`);
   assert.deepEqual(got, FIXTURES.map(slugify));
+});
+
+// Names slugify() used to answer wrongly in the shell, by dropping what it could not read. It asks
+// slug.js for these now, or answers nothing.
+const HARD = ["Лични Финанси", "Mixed Име", "Café", "日本語", "Проект 🚀", "🚀", "***", "...", "", "İstanbul", "a/б\\c", "x".repeat(20) + "Ж".repeat(90)];
+
+test("slugify() in the shell names a project outside ASCII as slug.js does", (t) => {
+  if (!bashAvailable()) return t.skip("bash not available");
+  assert.deepEqual(runBash(`. ${shq(LIB)}; slugify "$IN"`, HARD), HARD.map(slugify));
+  assert.deepEqual(runBash(`. ${shq(LIB)}; export LC_ALL=C; slugify "$IN"`, HARD), HARD.map(slugify), "in any locale");
+});
+
+test("slugify() in the shell answers nothing, never a guess, when it cannot ask slug.js", (t) => {
+  if (!bashAvailable()) return t.skip("bash not available");
+  const dir = tempDir("lib-alone-");
+  copyFileSync(LIB, join(dir, "_cortex-lib.sh"));
+  const lib = shq(join(dir, "_cortex-lib.sh").replaceAll("\\", "/"));
+  assert.deepEqual(runBash(`. ${lib}; slugify "$IN"`, ["Mixed Име", "Café", "***", "my.app"]), ["", "", "", "my-app"]);
 });
 
 test("tools/_cortex-lib.sh note_id() is slugify() with a .md extension dropped first", (t) => {

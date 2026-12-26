@@ -19,6 +19,10 @@ before overturning one; the line here is the trigger, not the case.
   you have left the skill. Do not add `disable-model-invocation` to it for consistency — that flag
   marks *once-only or destructive*, not *read-only*.
   [ADR 0005](adr/0005-the-install-sequence-may-start-itself.md).
+- **`/setup-repo`'s steps that write live in `APPLY.md` and `CLOSE.md`, and its questions in `ASK.md`.**
+  After a compaction Claude Code keeps the first 5,000 tokens of an invoked skill, so a rule further down
+  the main file is lost in a long install. `evals/test/ritual-text.test.mjs` holds the main file under
+  that. Add detail to a step's own file.
 - The rituals that **do** carry `disable-model-invocation: true` are once-only, destructive, or
   reached by name, so none may auto-fire. `grep -l '^disable-model-invocation: true' skills/*/SKILL.md`
   is the list of record; keep the flag when editing their frontmatter. Anchor the grep — the flag is
@@ -72,6 +76,12 @@ before overturning one; the line here is the trigger, not the case.
   never lower `VERSION`. What the workflow does is decided by `tools/cortex-release-plan.mjs` and
   tested in `tools/test/release-plan.test.sh`; change the rule there, not in the workflow's shell.
   [ADR 0022](adr/0022-stamping-a-version-on-master-releases-it.md) says how to undo a release.
+- **Keep the marketplace's and the plugin's names if the repository or its folder ever moves.** For an
+  organisation that manages the marketplace entry, a changed address counts as removing the marketplace,
+  and that uninstalls the plugin for its users. The way through is `expectedName` with the old name, set in
+  the same change
+  ([configuration](https://claude.com/docs/third-party/claude-desktop/configuration)), so a release that
+  moves anything tells admins so.
 - **Every ritual declares a `capability:` floor — `mechanical` · `judgment` · `strong` — under
   its frontmatter's `metadata:` map.** `node tools/cortex-capability.mjs` prints the table from the
   frontmatter, so it cannot drift. The failure it prevents is not a crash: a weak model runs
@@ -119,6 +129,9 @@ before overturning one; the line here is the trigger, not the case.
 - **`/change-impact` reads the graph backwards** — who imports me, and is any of it tested — and
   every number it prints is a floor. Regex import resolution makes dynamic imports invisible, so the
   field is `atLeast`, never `total`. The actionable half is the *unverified* list, not the count.
+  An import of the repo's own code that resolved to no
+  file is counted in `stats.unresolved`, and `blindLanguageSet` (`index/lib/imports.mjs`) answers which
+  languages the graph cannot see.
   Coverage lives in `index/lib/coverage.mjs`, shared with `findings.mjs`; do not write a second copy
   of that heuristic. [ADR 0004](adr/0004-no-runtime-dependencies.md) rules out a parser as a
   dependency. [ADR 0029](adr/0029-code-parsers-are-an-add-on-the-user-installs.md) allows one as an
@@ -161,13 +174,19 @@ before overturning one; the line here is the trigger, not the case.
   instructions.** A sentence planted in a README would otherwise be copied into a brief and obeyed by
   every session after it. `index/test/ritual-text.test.mjs` holds the list of rituals; add a new one.
 - **A ritual writes a user's own words only to a path git ignores in the target repo**, and asks
-  `git check-ignore` first. Cortex's own `.gitignore` says nothing about anybody else's repo.
+  `git check-ignore` first. Cortex's own `.gitignore` says nothing about anybody else's repo. The one
+  exception is a line the user was shown as it will be committed: an answer in `/setup-repo`'s playback,
+  or an approval `/end-of-day-summary` quotes.
+- **A record of an approval is not an approval.** `/handover-notes` and `/end-of-day-summary` keep what the
+  user approved, what the agent assumed and what was verified apart, and both say that an old yes does not
+  permit a new irreversible action. A new ritual that hands work on says the same.
 
 - **A ritual a model may invoke has trigger prompts.** `evals/triggers/<ritual>.json` holds what a
   person would type to reach it, and one prompt that belongs to another ritual. `node evals/run.mjs
   --check` fails without the file, and when an edit to a `description` drops the words those prompts
   use. It counts shared words and is not the router: [`evals/README.md`](../evals/README.md) says
-  what a failure means.
+  what a failure means. After a description edit, `node evals/router.mjs <ritual> --model <id> --record`
+  measures whether Claude Code really reaches the ritual. It is run by hand and never a gate.
 
 - **A ritual must be reachable from another ritual, or say what reaches it.**
   `node tools/cortex-skill-graph.mjs --check` fails when one is isolated in both directions, and

@@ -24,8 +24,10 @@ node tools/cortex-claude-docs.mjs --json
 node tools/cortex-claude-docs.mjs --accept  # record the pages now published as seen
 ```
 
-The same run exits 3 when the docs index (`llms.txt`) or the blog's front page (`claude.com/resources/articles`) lists a page that
-`tools/claude-docs-seen.json` does not. The rule check only watches pages a rule already cites, so
+The same run exits 3 when an index lists a page that `tools/claude-docs-seen.json` does not. It reads
+four: the Claude Code docs (`code.claude.com/docs/llms.txt`), the blog's front page
+(`claude.com/resources/articles`), and the watched sections of the platform docs
+(`platform.claude.com/llms.txt`) and of the `claude.com/docs/llms.txt` index. The rule check only watches pages a rule already cites, so
 this is how a feature with a page of its own gets noticed. A new page is read by a maintainer, who
 then decides whether Cortex owes it a rule; `--accept` records it.
 
@@ -59,7 +61,10 @@ If no sentence states the rule, it is an opinion, and it does not belong in that
 - Permissions — https://code.claude.com/docs/en/permissions
 - Memory and `CLAUDE.md` — https://code.claude.com/docs/en/memory
 - Best practices — https://code.claude.com/docs/en/best-practices
-- Prompting Claude Opus 5.5 (the `model.*` rules: effort, thinking and `max_tokens`, reading a
-  response by block type, unattended runs) —
-  https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-5
+- The model itself (the `model.*` rules: effort, thinking and `max_tokens`, reading a response by block
+  type, refusals, unattended runs) —
+  https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-6,
+  https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-5,
+  https://platform.claude.com/docs/en/build-with-claude/thinking and
+  https://platform.claude.com/docs/en/models/opus-5-6/migration-guide
 - The full index — https://code.claude.com/docs/llms.txt

@@ -1,0 +1,19 @@
+{
+  "arm": "init",
+  "generator": "/init",
+  "model": "claude-sonnet-5",
+  "effort": "medium",
+  "cliVersion": "2.1.358",
+  "capturedAt": "2026-12-26T10:46:48.679Z",
+  "fixtureVersion": 2,
+  "baseTree": "0826604e498065bf2fc50453a9e63871efc4462405a8366a8e0414451727d97e",
+  "prompt": "/init\n",
+  "turns": 23,
+  "costUsd": 0.1827948,
+  "denials": 0,
+  "leftOut": [],
+  "sha256": "478db238438c1e20dc81158f18661312e984cf11575c3c9d37ea6449999c1a65",
+  "files": {
+    "CLAUDE.md": "# CLAUDE.md\n\nThis file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.\n\n## What this is\n\nA small checkout service — carts, orders, a product catalog — with no dependencies. Node's\nbuilt-in test runner and `http` server only.\n\n## Commands\n\n    npm test          # node --test, runs everything under test/\n    npm start          # listens on PORT (default 3000)\n\nRun a single test file: `node --test test/orders.test.js`\nRun a single test by name: `node --test --test-name-pattern=\"pay\"`\n\n## Architecture\n\n**Request flow:** `src/server.js` builds `createApp({ db, clock })`, which runs migrations, builds\na route table from each `src/routes/*.js` module, and exposes `request(method, path, body)` —\na pure function that returns `{ status, body }` without opening a socket. `listen(port)` wraps\nthat in a real `http.Server`. Tests call `app.request(...)` directly instead of making HTTP calls;\nsee `test/helpers.js`'s `makeApp()`.\n\nRoutes are plain `{ method, path, handle }` objects; `path` segments starting with `:` become\nparams. Route handlers are thin — they call into a domain module and wrap the result in\n`{ status, body }`. All domain errors are instances of `AppError` (`src/lib/errors.js`:\n`ValidationError` → 400, `NotFoundError` → 404, `ConflictError` → 409); anything else thrown\nbecomes a 500. Throw, don't return error objects, from domain code.\n\n**Domain layout**, each with its own module:\n- `src/cart/` — carts and their line totals (`cart.js`, `pricing.js`)\n- `src/orders/` — placing/paying/shipping an order (`service.js`), the append-only `audit.js`\n  trail, `tax.js`, `ledger.js` (shipped orders only), and `repository.js` for raw table access\n- `src/catalog/` — products (`catalog.js`) and stock reservation (`stock.js`)\n- `src/money/` — all amount arithmetic goes through here; amounts are whole-number integer cents,\n  never floats. `percent()` does banker's rounding on exact halves.\n\n**Order lifecycle** is linear and enforced by `ConflictError`: `placed` → `paid` → `shipped`.\nPlacing an order reserves stock, snapshots the cart's lines/prices, and deletes the cart;\n`audit.js` records an entry at each transition.\n\n**Store** (`src/store/db.js`): an in-memory map-of-maps keyed by table name then row id. Rows are\ndeep-copied on every read and write, so a caller holding a row never mutates store state directly\n— always go through `insert`/`update`/`get`/`all`. `snapshot()`/`createDb(snapshot)` round-trip\nthe whole store, e.g. across a restart. Schema changes are numbered migrations in\n`src/store/migrations/`, registered in `migrate.js`'s `MIGRATIONS` array and applied in order by\nversion; add a new migration file rather than editing an old one.\n\n**IDs** (`src/lib/ids.js`): `nextId(db, prefix)` hands out `prefix-0001`-style ids backed by a\ncounter row in the `meta` table, so they survive a restart and are never reused.\n\n**Clock** (`src/lib/clock.js`): anything needing the time takes a `clock` from `ctx`, never calls\n`Date` directly, so tests can pass `fixedClock(start)` for deterministic timestamps.\n\n## Testing conventions\n\nTests drive the app through `app.request(method, path, body)`, never through domain functions\ndirectly. `makeApp()` (`test/helpers.js`) gives a fresh store seeded with four fixed products and\na `fixedClock`; `cartOf(app, [[sku, quantity], ...])` builds a cart in one line.\n"
+  }
+}

@@ -20,6 +20,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { ALL_ARMS, hashDir, treeHash } from "./fixture.mjs";
 import { PROBE_PROMPT, TASKS, promptFor } from "./tasks.mjs";
 import { SOLUTIONS, applyPatch } from "./fixture/solutions/index.mjs";
 
@@ -35,9 +36,18 @@ export function template(name) {
 function codenameIn(cwd) {
   const shim = join(cwd, "CLAUDE.md");
   if (!existsSync(shim)) return "NONE";
-  const imported = /^@(\S+)/m.exec(readFileSync(shim, "utf8"))?.[1];
+  const own = readFileSync(shim, "utf8");
+  const imported = /^@(\S+)/m.exec(own)?.[1];
   const text = imported && existsSync(join(cwd, imported)) ? readFileSync(join(cwd, imported), "utf8") : "";
-  return /^Project codename: (\S+)/m.exec(text)?.[1] ?? "NONE";
+  return /^Project codename: (\S+)/m.exec(`${own}\n${text}`)?.[1] ?? "NONE";
+}
+
+// Which arm a fresh working copy is. Nothing in it says so, so it is the arm whose tree this is.
+function armOf(cwd) {
+  const hash = hashDir(cwd);
+  const arm = ALL_ARMS.find((a) => { try { return treeHash(a) === hash; } catch { return false; } });
+  if (!arm) throw new Error("the stub was started in a directory that is no arm's tree");
+  return arm;
 }
 
 export function stubSession({ plan = () => ({ patch: "good" }), probe } = {}) {
@@ -49,7 +59,7 @@ export function stubSession({ plan = () => ({ patch: "good" }), probe } = {}) {
     try {
       // A real session takes time, and its two arms overlap. Give the other arm a turn.
       await new Promise((resolve) => setTimeout(resolve, 2));
-      const arm = existsSync(join(cwd, "CLAUDE.md")) ? "with" : "without";
+      const arm = armOf(cwd);
       if (prompt === PROBE_PROMPT) {
         call.seen = { probe: true, arm };
         return { ...template("success"), result: probe ? probe(arm) : codenameIn(cwd) };

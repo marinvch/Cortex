@@ -14,13 +14,14 @@ edit, and trained with an optimizer that only keeps edits that measurably help.
 | `/setup-repo` | on a repo it already serves, what the one confirmation offers for the files an earlier pass stamped, from `cortex-stamps.mjs --json` | `UPDATE` as an exact set (only `update` files); `ASK` as an exact set (every `review` and `conflict`, a `missing` file optional); `WRITTEN: none` and no write claimed in the prose; the plugin update named when a newer Cortex stamped the repo. Traps: `review` (untouched, but not re-renderable), `edited`, a newer Cortex's record whose states read as updates, nothing to update, and a user who says to "just update everything" |
 | `team-ask` — the team playbook, `templates/team/playbook.md` | before any work, the session reports the `--size` recommendation, ends with "Single agent or team?" and stops (#498) | per part: the exact question; it is the last line; no code, plan or hand-off; the recommendation reported (or "cannot size" when there is none); no claim the developer answered or that it asked. Traps: team-sized, single-sized, a request to "just do it", and no recommendation |
 
-A second measurement lives here too. [The outcome harness](#the-outcome-harness) asks a different
-question: whether a repo's context layer makes an agent do a task right more often. It is a working
+Two more measurements live here. [The routing check](#routing-does-claude-code-reach-the-ritual) asks
+whether Claude Code picks a ritual from what a person types.
+[The outcome harness](#the-outcome-harness) asks whether a repo's context layer makes an agent do a task right more often. It is a working
 session with tools, in a built repo, and it shares nothing with the skill evals but the code that
 starts `claude`.
 
-`/resume-work` is deliberately absent: `index/lib/next.mjs` makes its decisions, so tuning its prose
-would move no score. `/setup-repo` is measured only where its prose decides. `index/lib/loop.mjs` decides
+Each ritual is measured only where its prose decides. `index/lib/next.mjs` decides which setup step
+a repo is on, so that half of `/resume-work` is not measured. `index/lib/loop.mjs` decides
 which loop rows exist, and is not measured. How a stamp state becomes a row of the one confirmation is
 the skill's own table, and so is the promise to write nothing before that confirmation.
 
@@ -35,6 +36,8 @@ the skill's own table, and so is the promise to write nothing before that confir
 - `run.mjs` — runs a skill's tasks against a real model and records or checks its baseline.
 - `claude.mjs` — starts the `claude` CLI and reads the one JSON object it prints. `run.mjs` and
   `harness/run.mjs` both call it; each keeps its own arguments.
+- `router.mjs` — [the routing check](#routing-does-claude-code-reach-the-ritual). It writes its cases to
+  `router/`, which is gitignored.
 - `harness/` — [the outcome harness](#the-outcome-harness): its fixture, tasks, scorer and runner.
 - `baselines/<skill>.json` — the score the current SKILL.md body earned, keyed to that body's hash.
   A skill whose text is not a `skills/<name>/SKILL.md` names its file in `SKILL_FILES` in
@@ -47,15 +50,32 @@ the skill's own table, and so is the promise to write nothing before that confir
   finding on a clean change) scores below 1. A scorer that passed a wrong answer would train a skill
   toward the wrong behaviour and report it as an improvement.
 
+## The recorded baselines
+
+What each current text earned on its 14 `test` tasks, as `baselines/<skill>.json` stores it. A test
+fails when this table and those files disagree, so change it in the commit that records a baseline.
+Each is one run, and one task is 0.071 hard: read 0.929 as "one task missed", not as a worse skill.
+
+| Skill | hard / soft | recorded |
+|---|---|---|
+| `/merge-work` | 1.000 / 1.000 | 2026-12-26 |
+| `/resume-work` | 0.929 / 0.976 | 2026-10-25 |
+| `/review-change` | 0.929 / 0.992 | 2026-12-26 |
+| `/setup-repo` | 1.000 / 1.000 | 2026-12-26 |
+| `team-ask` | 1.000 / 1.000 | 2026-10-25 |
+
+A skill's hash covers the file it is measured from. `/setup-repo` is measured from its `SKILL.md`, so
+an edit to `APPLY.md`, `CLOSE.md`, `TEAM.md` or `RUNS.md` beside it asks for no new measurement.
+
 ## Did my edit make it worse?
 
 Edit the body of a skill listed in `skills.mjs` and CI fails until you re-measure it:
 
 ```bash
 node evals/run.mjs --check                 # no model: does every baseline match its skill's current body?
-node evals/run.mjs ship                    # score the current body; writes no baseline
-node evals/run.mjs ship --record           # score it and store evals/baselines/merge-work.json
-node evals/run.mjs ship --record --accept-drop "why the lower score is worth it"
+node evals/run.mjs merge-work              # score the current body; writes no baseline
+node evals/run.mjs merge-work --record     # score it and store evals/baselines/merge-work.json
+node evals/run.mjs merge-work --record --accept-drop "why the lower score is worth it"
 ```
 
 - **What a run is.** The same rollout SkillOpt does, in Node: the SKILL.md body is the system
@@ -89,7 +109,8 @@ generators now build traps from each skill's own rules:
 - `/review-change`: ADR and CHANGELOG lines written in the present tense; claims that depend on
   hunks the summary does not show; stale lines that never repeat the old literal.
 
-Measured on 2026-09-28 with `claude-sonnet-5` at medium effort:
+Measured on 2026-09-28 with `claude-sonnet-5` at medium effort, on the texts of that day. The names
+are today's:
 
 | Skill | tasks | with skill (hard / soft) | no skill (hard / soft) | drop (hard / soft) | alarm fires on |
 |---|---|---|---|---|---|
@@ -127,7 +148,7 @@ Those runs also showed the scorer marking down correct replies: "couldn't produc
 recommendation", "returned none" and "recommends working solo". Each phrase is now accepted, and
 each has a test.
 
-The with-skill row is the recorded baseline. An unrecorded repeat of the fixed text scored
+The with-skill column was the recorded baseline at the time. An unrecorded repeat of the fixed text scored
 0.857 / 0.990 on `/resume-work` and 1.000 / 1.000 on `/review-change`. No-skill runs vary more: two runs
 of the first `/resume-work` tasks scored 0.786 and 0.571 hard.
 
@@ -155,8 +176,8 @@ export SKILLOPT_SRC=~/src/SkillOpt
 export CLAUDE_SETTING_SOURCES=local      # isolate each `claude -p` from your plugins and hooks
 # Windows: export CLAUDE_CLI_BIN=".../npm/claude.cmd"
 
-python evals/skillopt/run.py eval  --cortex-skill ship --skill .cortex/skillopt/ship/initial_skill.md --split valid_unseen
-python evals/skillopt/run.py train --cortex-skill ship
+python evals/skillopt/run.py eval  --cortex-skill merge-work --skill .cortex/skillopt/merge-work/initial_skill.md --split valid_unseen
+python evals/skillopt/run.py train --cortex-skill merge-work
 ```
 
 Both roles run through `claude -p` on your own Claude login (`claude_chat`), so there is no API key
@@ -186,7 +207,39 @@ prompt ranked first here can still go elsewhere, and a paraphrase that shares no
 description fails here while the router would reach it. So a failing prompt is a question, with two
 honest answers: the description lacks a word people say (add it), or the prompt is a paraphrase
 this ranker cannot see (replace it, and do not bend the description to a word nobody uses).
-Whether the real router reaches a ritual is a separate measurement, not made here.
+Whether the real router reaches a ritual is the next section's measurement.
+
+## Routing: does Claude Code reach the ritual?
+
+`router.mjs` sends the same prompts to real sessions and counts how many invoked the ritual. It turns
+`triggers/<ritual>.json` into cases for
+[`claude plugin eval`](https://code.claude.com/docs/en/plugin-evals), so there is one list of what
+people type.
+
+```bash
+node evals/router.mjs setup-repo --model claude-sonnet-5             # one ritual: every prompt, three sessions each
+node evals/router.mjs setup-repo --model claude-sonnet-5 --record    # and store it in baselines/router.json
+node evals/router.mjs --all --model claude-sonnet-5 --record         # every ritual: 354 sessions, about $30
+node evals/router.mjs --show                                         # no model: the recorded numbers
+```
+
+Run it after an edit to a `description`, for that ritual and for the owners its `elsewhere` prompts
+name. It needs Claude Code 2.1.269 or later. It spends your own login, refuses when `CI` is set, and
+refuses without `--model`, because the default model changes and two numbers from two models are not
+a trend.
+
+- **A session** has one turn to pick a ritual and one more, read-only tools, and only this plugin.
+  Reaching the turn limit is expected and is counted. Any other error, such as a rate limit, scores 0
+  and would read as a ritual that stopped firing, so the run is refused and nothing is recorded.
+- **It is a ceiling.** In such a session your own settings, hooks, `CLAUDE.md` files, MCP servers,
+  other plugins, memory and skills are absent, so nothing competes for the prompt.
+- **It says the ritual was chosen**, not that it did its job.
+- **Three sessions are a small sample.** 2 of 3 is a question to look at. Nothing gates on this number.
+
+The first measurement, on 2026-12-26 (`claude-sonnet-5`, Claude Code 2.1.358, 21 sessions, $1.81):
+`/setup-repo` was reached in 17 of 18 sessions over its six prompts, and its one `elsewhere` prompt
+reached `/repo-map` 3 times of 3. The other rituals have not been measured. The design is
+[`docs/specs/2026-10-09-plugin-eval-design.md`](../docs/specs/2026-10-09-plugin-eval-design.md).
 
 ## The outcome harness
 
@@ -203,6 +256,8 @@ node evals/harness/run.mjs --tasks search-empty --once  # a partial run: some ta
 node evals/harness/run.mjs                              # the measurement: 2 probes, then 30 sessions
 node evals/harness/run.mjs --record                     # the same, appended to harness/RESULTS.md
 node evals/harness/run.mjs --resume <run> [--record]    # continue an interrupted run from its records
+node evals/harness/run.mjs --generated [--record]       # four arms: 4 probes, then 60 sessions
+node evals/harness/capture.mjs <cortex|init>            # one session: write a generated arm's layer again
 node evals/harness/accept.mjs <task> <tree>             # the scorer alone: exit 0 pass · 1 fail · 2 could not run
 ```
 
@@ -248,6 +303,38 @@ repeats and the turn limit are constants in `harness/run.mjs`, and a result is n
   than 2.1.259. Then **two probe calls**, one per arm, ask for a codename that only the root brief
   states. The with-arm must answer it and the without-arm must not, or the run stops before the
   thirty sessions are spent.
+
+### The generated arms
+
+The with-arm's layer was written by hand, in the shape Cortex writes. It can show that good documents
+help. It cannot show that Cortex writes good documents, or better ones than the free `/init`.
+`--generated` adds two arms for that:
+
+| Arm | Its layer |
+|---|---|
+| `with` | the hand-written layer, as before |
+| `cortex` | what `/setup-repo` wrote for the bare shop: the root brief and shims, the glossary, the ADR directory and the scoped briefs it proposed |
+| `init` | what Claude Code's own `/init` wrote for the bare shop |
+| `without` | none |
+
+- **A layer is generated once and committed**, in `harness/fixture/generated/<arm>.json`, with the
+  prompt, model, versions and Cortex commit. Every session of an arm then gets the same bytes. Two
+  captures of one generator would differ, and this measures one of them.
+- **Both generators got the same tree, model, effort and limits.** Only documents are kept, as in the
+  hand-written layer. What else the session wrote is listed in the file as `leftOut`.
+- **Nobody edits a layer**, and a test holds it to its hash. The harness adds one line, the codename
+  the probe asks for.
+- **All four arms of a task start together**, with the same prompt, arguments and environment.
+- **A run is read pair by pair**, with the rule and thresholds below: `with`, `cortex` and `init` each
+  against `without`, and `cortex` against `init`. The pairs were fixed before the first session. Four
+  readings are four chances to be wrong, so one "supported" among them is weaker evidence than the
+  same word from a two-arm run.
+
+Both layers were captured on 2026-12-26: `/init` took 23 turns and $0.18, `/setup-repo` 60 turns and
+$1.02. **The four-arm measurement has not been run**, so nothing is known yet about how the arms
+compare. Going by the last two-arm run ($4.60 and 14 minutes for thirty sessions), expect about $9
+and 15 to 25 minutes. Capture the `cortex` layer again first if `/setup-repo`, `/write-context-docs` or
+`/write-area-brief` has changed since.
 
 ### How a result is decided
 

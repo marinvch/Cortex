@@ -52,6 +52,18 @@ test("the manifest is internally coherent", () => {
   }
 });
 
+// Core is what Cortex recommends to every user of every repo, so it may not work against Cortex. As
+// read on 2026-12-26, these four either repeat a command Claude Code bundles (`/code-review`,
+// `/simplify`: code.claude.com/docs/en/commands) or read and write CLAUDE.md with no mention of
+// AGENTS.md, so in a repo Cortex set up they miss the brief and put new rules in the one-line shim.
+// Leaving the tier uninstalls nothing: `setup-plugins` only ever adds.
+const NOT_CORE = ["claude-md-management", "code-review", "feature-dev", "code-simplifier"];
+
+test("the bundle holds no plugin that repeats a bundled command or bypasses AGENTS.md", () => {
+  const names = Object.values(manifest.tiers).flat().map((e) => e.split("@")[0]);
+  assert.deepEqual(names.filter((n) => NOT_CORE.includes(n)), []);
+});
+
 test("every plugin declared against the official marketplace really exists there", async (t) => {
   const catalog = await fetchCatalog();
   if (!catalog) {

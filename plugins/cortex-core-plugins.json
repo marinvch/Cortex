@@ -23,11 +23,7 @@
     "core": [
       "superpowers",
       "skill-creator",
-      "claude-md-management",
       "claude-code-setup",
-      "feature-dev",
-      "code-review",
-      "code-simplifier",
       "context7"
     ],
     "dev-tools": [

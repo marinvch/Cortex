@@ -333,7 +333,8 @@ help. It cannot show that Cortex writes good documents, or better ones than the 
 Both layers were captured on 2026-12-26: `/init` took 23 turns and $0.18, `/setup-repo` 62 turns and
 $1.05. That `/setup-repo` session did not follow the ritual in one place: with nobody there to answer,
 `ASK.md` says to run no command and to list its questions as open. The brief it wrote says both commands
-ran, and lists none. The layer is kept as captured. **The four-arm measurement has not been run**, so nothing is known yet about how the arms
+ran, and lists none. `/write-context-docs` now says so at the step that writes those lines, and no session has
+been captured since, so this layer is one edit older than the ritual. **The four-arm measurement has not been run**, so nothing is known yet about how the arms
 compare. Going by the last two-arm run ($4.60 and 14 minutes for thirty sessions), expect about $9
 and 15 to 25 minutes. Capture the `cortex` layer again first if `/setup-repo`, `/write-context-docs` or
 `/write-area-brief` has changed since.

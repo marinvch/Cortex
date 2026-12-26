@@ -34,6 +34,7 @@ therefore live in their own files. **Read each one when its step starts, even if
 | Read | When |
 |---|---|
 | [RUNS.md](RUNS.md) | before step 1: a **report only** request ("just index this", "show me the findings"), a run **invoked with a row** (`/setup-repo evals`, `bands`, `team`), an **unattended** run (`claude -p`), or a repo with `.cortex/connector.json` ([by job](RUNS.md#by-job)) |
+| [ASK.md](ASK.md) | step 5, when this pass will write the root brief, or one has an *Open questions* section |
 | [TEAM.md](TEAM.md) | step 5, when the `team` row is in the worklist |
 | [APPLY.md](APPLY.md) | the start of step 7, after the confirmation and before the first write |
 | [CLOSE.md](CLOSE.md) | the start of step 8, before saying what was written |
@@ -110,6 +111,9 @@ its `targets` and `findings`. Merge it with the loop worklist into **one** list 
 first that nothing is written until the end, and record yes, no or **later** for each, with the *why*
 attached. One `brief` entry is one question naming its candidates. An empty worklist, or a user who
 declines everything, is a complete run.
+
+**Ask what the code cannot answer**, by [ASK.md](ASK.md): five questions at most, once, and "don't know"
+is an answer. It also takes candidate commands from CI, and runs test and build only on a yes.
 
 - **`scaffold`** (the context layer), **`brief`** (scoped `AGENTS.md` leaves) and **`memory`** (a
   committed `.cortex/memory/`): ask as they come.
@@ -200,6 +204,10 @@ Cortex will write, in one pass:
 
 **A row that changes more than its files says so.** A row with an `effect` gets that sentence under
 its paths, as the Team row above shows. A yes to something the user was not told is not consent.
+
+**A row with a hook says that it needs Git Bash on Windows.** The hooks are bash scripts and are committed.
+On a PC without Git Bash, a hook that guards edits or commands blocks every one of them. If this session
+is on Windows and has no Bash tool, Git Bash is missing: show the hook rows unticked, with that reason.
 
 Name the ADR directory the scaffold will use: `docs/adr/`, or `adr/` when `docs/` is a published site.
 

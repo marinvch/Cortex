@@ -93,6 +93,10 @@ From `${CLAUDE_PLUGIN_ROOT}/templates/`:
   the line. What survives is what the code does not say: a fact the manifest gets wrong, a directory
   whose name misleads, a reason, a trap. The commands are the one exception, and they stay in
   *Running it* only: another file that needs them points there.
+  **What `/setup-repo` asked goes in word for word**: the lines the user saw in its playback, in the
+  sections it named, and each unanswered question under *Open questions* with its date. Under the
+  commands, say which ran at setup, passed or failed, and when. Run on its own, this ritual writes
+  `not verified` for a command it did not run. Delete *Open questions* when nothing is open.
 - **`CLAUDE.md` and `GEMINI.md`**: each is written as one line, `@AGENTS.md`. Never restate the
   brief in them, because a copy drifts. `/setup-repo` later appends up to two blocks to `CLAUDE.md`:
   `## Verifying your work` and, on a team, `## Working as a team`. They are Claude-specific, and

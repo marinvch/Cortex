@@ -65,7 +65,7 @@ Each is one run, and one task is 0.071 hard: read 0.929 as "one task missed", no
 | `team-ask` | 1.000 / 1.000 | 2026-10-25 |
 
 A skill's hash covers the file it is measured from. `/setup-repo` is measured from its `SKILL.md`, so
-an edit to `APPLY.md`, `CLOSE.md`, `TEAM.md` or `RUNS.md` beside it asks for no new measurement.
+an edit to `ASK.md`, `APPLY.md`, `CLOSE.md`, `TEAM.md` or `RUNS.md` beside it asks for no new measurement.
 
 ## Did my edit make it worse?
 

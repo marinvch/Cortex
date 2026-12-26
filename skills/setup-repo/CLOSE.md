@@ -39,6 +39,9 @@ remind them about.
   a person on the critical path of every parallel session, the bottleneck this loop removes.
 - **The indexer resolves imports by convention**, so dynamically loaded files look like orphans.
   Present orphans as "worth checking", never "safe to delete".
+- **Test a new hook in a session opened on the checkout that holds it.** A worktree session started from
+  the desktop app reads settings and hooks from the main checkout, so it runs the old ones
+  ([worktrees](https://code.claude.com/docs/en/worktrees#worktree-sessions-from-the-desktop-app)).
 - **On a monorepo**, offer to run against one package when the tree is very large. Commands are
   detected at the root, so manifests one level down report none — say so rather than invent them.
 

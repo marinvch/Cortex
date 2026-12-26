@@ -77,6 +77,9 @@ run `/setup-repo` interactively once and answer **Yes, and allow Claude to edit 
 .claude folder for this session**. `bypassPermissions` also writes them, and the docs confine it to
 isolated containers and VMs — it is never Cortex's default.
 
+**The questions in [ASK.md](ASK.md) are skipped.** They go into the brief as *Open questions*, test and build
+are not run, and the commands are marked `not verified`, unless the prompt answered them.
+
 **A refused write does not stop the run.** Everything outside `.claude/` still lands and the install
 reads as finished, which is why step 8 ([CLOSE.md](CLOSE.md)) reads the result off disk. Every row still `missing` with a
 non-empty `protectedWrites` is named, with the sentence *Claude Code's protected-path check refused

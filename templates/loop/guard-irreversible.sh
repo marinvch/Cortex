@@ -30,7 +30,7 @@
 # sandbox is the boundary for those on macOS, Linux and WSL2. It does not run on native Windows, where
 # a container, a VM or WSL2 is the boundary. On Windows this script needs Git Bash.
 set -uo pipefail
-# Bytes, not characters. macOS's tr and sed stop at a byte that is not valid UTF-8 and drop the rest of
+# Bytes, not characters. macOS's tr and sed can stop at a byte that is not valid UTF-8 and drop the rest of
 # the line, so a command holding one would be judged by its first half. [a-z] is also only a to z here.
 export LC_ALL=C
 

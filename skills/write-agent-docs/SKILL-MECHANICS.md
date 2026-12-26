@@ -30,6 +30,15 @@ material several skills need: they invoke it. Two user-invoked skills cannot sha
 because neither can start the other. Put what they share in a plain file outside the skill system
 and point both at it.
 
+## Dollar signs in a body
+
+Claude Code replaces `$ARGUMENTS`, `$0`, `$1` and the like in a skill body with what was typed after
+the skill's name. An awk field or a price is the same text to it: `awk '{print $2}'` loses its `$2` as
+soon as the skill is called with three arguments. Put a backslash before a dollar sign that comes before a digit
+and is not an argument: `\$2`, `\$1.00`. One backslash, directly before it; two escape nothing.
+The page describes this for the skill's own content, not for a supporting file the agent opens later
+([skills](https://code.claude.com/docs/en/skills#available-string-substitutions)).
+
 ## Splitting by invocation
 
 `SKILL.md` covers splitting by sequence. The other reason to split part of a skill into its own

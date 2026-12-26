@@ -114,7 +114,8 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
           BLOCKING: ${{ vars.CORTEX_REVIEW_BLOCKING }}
         run: |
-          set -uo pipefail
+          # GitHub starts a step with `bash -e`, which would end this one at the first exit code it reads.
+          set +e -uo pipefail
           summary="${GITHUB_STEP_SUMMARY:-/dev/null}"
           index="$RUNNER_TEMP/cortex-index.json"
           # Advisory unless the repo opted in. A tool that fails every PR while nobody asked it to
@@ -182,7 +183,7 @@ jobs:
         env:
           CORTEX: ${{ runner.temp }}/cortex
         run: |
-          set -uo pipefail
+          set +e -uo pipefail
           index="$RUNNER_TEMP/cortex-index.json"
           if ! node "$CORTEX/index/cortex-index.mjs" . --out "$index" > "$RUNNER_TEMP/index.log" 2>&1; then
             cat "$RUNNER_TEMP/index.log"

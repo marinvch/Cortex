@@ -245,7 +245,7 @@ assert_contains "$blocked_msg" "Change the source it is generated from" \
 
 fmt_src="$REPO_ROOT/templates/loop/format-changed.sh"
 # A stub "formatter" that appends a marker, so the test can see exactly which files it touched.
-stub_case='  *.go) printf "formatted\\n" >> "$path" ;;\n  *.bad) false ;;'
+stub_case='  *.go) printf "formatted\\n" >> "$path" ;; *.bad) false ;;'
 sed "s#{{FORMAT_CASES}}#$stub_case#" "$fmt_src" > "$WORK/fmt-default.sh"
 sed "s#{{FORMAT_CASES}}#$stub_case#;s/if command -v jq >\/dev\/null 2>&1; then/if false; then/" "$fmt_src" > "$WORK/fmt-nojq.sh"
 sed "s#{{FORMAT_CASES}}##" "$fmt_src" > "$WORK/fmt-empty.sh"
@@ -483,12 +483,14 @@ printf '# Brief\n\nThe entry point is `src/a.js` and it stays pure.\n' > "$revie
 git -C "$review_repo" add -A && git -C "$review_repo" commit -q -m base
 review_base="$(git -C "$review_repo" rev-parse HEAD)"
 
+# `bash -e`, because that is how GitHub runs a step that names no shell. Without it here, a step that
+# reads `$?` after a command that may fail passed every test and died on GitHub before it reported.
 review() { # base blocking → "<output>\nexit=<n>", run from the repo root the way the job runs it
   (
     cd "$review_repo" || exit 1
     rm -f "$WORK/review-summary.md"
     CORTEX="$REPO_ROOT" BASE="$1" BLOCKING="$2" RUNNER_TEMP="$WORK/review-tmp" \
-      GITHUB_STEP_SUMMARY="$WORK/review-summary.md" bash "$WORK/review-run.sh" 2>&1
+      GITHUB_STEP_SUMMARY="$WORK/review-summary.md" bash -e "$WORK/review-run.sh" 2>&1
     echo "exit=$?"
   )
 }
@@ -542,12 +544,15 @@ done
 out="$(review "" "true")"
 assert_contains "$out" "Not a pull request" "review workflow: without a base there is nothing to review"
 assert_contains "$out" "exit=0" "and that is not a failure"
+# An empty change set is exit 2 from cortex-review: nothing to report, not a failure.
+out="$(review "$(git -C "$review_repo" rev-parse HEAD)" "true")"
+assert_contains "$out" "exit=0" "review workflow: a PR with an empty diff passes"
 # The monthly step reads the whole repo, with no change set.
 monthly() {
   (
     cd "$review_repo" || exit 1
     rm -f "$WORK/review-summary.md"
-    CORTEX="$REPO_ROOT" RUNNER_TEMP="$WORK/review-tmp" GITHUB_STEP_SUMMARY="$WORK/review-summary.md" bash "$WORK/review-run.sh.monthly" 2>&1
+    CORTEX="$REPO_ROOT" RUNNER_TEMP="$WORK/review-tmp" GITHUB_STEP_SUMMARY="$WORK/review-summary.md" bash -e "$WORK/review-run.sh.monthly" 2>&1
     echo "exit=$?"
   )
 }

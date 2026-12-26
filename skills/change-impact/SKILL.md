@@ -50,12 +50,12 @@ Needs `.cortex/index/index.json`, which git ignores, so **a new worktree or clon
 saying so, build it from the repo root and run the command again:
 
 ```bash
-if git check-ignore -q .cortex/index/index.json; then node "${CLAUDE_PLUGIN_ROOT}/index/cortex-index.mjs" .; else echo "Cortex is not set up here: ask first" >&2; false; fi
+if git check-ignore -v .cortex/index/index.json | cut -f1 | grep -q '^\.gitignore:[^!]*\.cortex'; then node "${CLAUDE_PLUGIN_ROOT}/index/cortex-index.mjs" .; else echo "Cortex is not set up here: ask first" >&2; false; fi
 ```
 
-Git ignoring that path means Cortex was set up here, and the build adds only ignored files. When the
-command refuses, `.cortex/` would be new to this repo: if `.cortex/` does not exist, ask before
-writing it. **Do not** guess a radius without an index.
+A `.cortex` line in the repo's own `.gitignore` means Cortex was set up here, and the build writes only
+generated files. A broader rule such as `.*` proves nothing. When the command refuses, `.cortex/` may be
+new to this repo: if it does not exist, ask before writing it. **Do not** guess a radius without an index.
 
 To see how two files are connected before you change one, the `graph` MCP tool's `path` op (or
 `node "${CLAUDE_PLUGIN_ROOT}/mcp/cortex.js" graph path <from> <to>`) gives the shortest import route.

@@ -226,6 +226,32 @@ test("and they create nothing in a repo that never had Cortex", () => {
   }
 });
 
+test("nor where another rule hides every dotfile or JSON file, or only this machine ignores .cortex/", () => {
+  // ".*" and "*.json" both ignore .cortex/index/index.json in a repo that never had Cortex, and the
+  // build then creates .cortex/ and edits .gitignore. So the line has to name .cortex, in .gitignore.
+  for (const name of ["change-impact", "review-change"]) {
+    for (const [file, rule] of [[".gitignore", ".*"], [".gitignore", "*.json"], [".git/info/exclude", ".cortex/"]]) {
+      const dir = repo(), gitignore = join(dir, ".gitignore");
+      writeFileSync(join(dir, file), rule + "\n");
+      const text = () => (existsSync(gitignore) ? readFileSync(gitignore, "utf8") : null);
+      const before = text();
+      const r = inBash(dir, buildBlock(name));
+      assert.notEqual(r.status, 0, `/${name} with ${rule} in ${file}`);
+      assert.ok(!existsSync(join(dir, ".cortex")), `/${name} with ${rule} in ${file} creates nothing`);
+      assert.equal(text(), before);
+    }
+  }
+});
+
+test("/write-context-docs claims a run only where there was a yes to it", () => {
+  // A captured unattended session wrote "both ran clean at setup" with no yes to run anything.
+  const src = flat(skill("write-context-docs"));
+  assert.match(src, /only when the user said yes to running it/i);
+  assert.match(src, /unattended[^.]*every command[^.]*not verified/i);
+  assert.match(src, /do not run it to find out/i);
+  assert.match(flat(read("templates", "target-AGENTS.md")), /only with the user's yes/);
+});
+
 test("the ADR template a team gets talks about their repo, not about Cortex's", () => {
   const src = read("templates", "adr.md");
   assert.doesNotMatch(src, /vault|Cortex/);

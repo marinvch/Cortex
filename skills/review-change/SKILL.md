@@ -66,11 +66,11 @@ node "${CLAUDE_PLUGIN_ROOT}/index/cortex-review.mjs" --citations --fix        # 
 the repo root, then run the command again:
 
 ```bash
-if git check-ignore -q .cortex/index/index.json; then node "${CLAUDE_PLUGIN_ROOT}/index/cortex-index.mjs" .; else echo "Cortex is not set up here: ask first" >&2; false; fi
+if git check-ignore -v .cortex/index/index.json | cut -f1 | grep -q '^\.gitignore:[^!]*\.cortex'; then node "${CLAUDE_PLUGIN_ROOT}/index/cortex-index.mjs" .; else echo "Cortex is not set up here: ask first" >&2; false; fi
 ```
 
-If the command refuses, Cortex was not set up here. When `.cortex/` does not exist, creating it is the
-user's call, so ask first.
+If the command refuses, the repo's own `.gitignore` has no `.cortex` line, so nothing shows that Cortex was
+set up here. When `.cortex/` does not exist, creating it is the user's call, so ask first.
 
 Deterministic and read-only. It finds and cites; it never judges. It gives you:
 

@@ -23,7 +23,7 @@
 {{lint command}}
 ```
 
-{{Which of these ran at setup: the command, passed or failed, and the date; "not verified" for the rest.}}
+{{Which of these ran at setup, only with the user's yes: the command, passed or failed, and the date; "not verified" for the rest.}}
 
 If a command needs a service running, credentials, or a seeded database, say so here — a build
 that silently needs a `.env` is the most common way an agent wastes a session. Say it here too when

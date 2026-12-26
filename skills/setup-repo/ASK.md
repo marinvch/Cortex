@@ -28,7 +28,7 @@ question the repo already answers in writing, and cite where.
 5. **May I run these once now?** List the exact test and build commands from above and what each may
    touch, such as a build folder or a test database. The default is no.
 
-**Unattended, ask none of them.** Run nothing, and record all as open and every command as
+**Unattended, ask none of them.** Run neither test nor build, and record all as open and every command as
 `not verified`, unless the prompt itself answered one.
 
 ## Run test and build, only on a yes to question 5

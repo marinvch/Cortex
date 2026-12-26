@@ -109,6 +109,8 @@ test("many files of a type Cortex does not know are named, with what was not jud
   const index = buildIndex(root);
   assert.deepEqual(unknownTypes(index.files), { files: 10, types: [{ ext: ".nsp", files: 7 }, { ext: "no extension", files: 3 }] });
   assert.equal(unknownTypesLine(index), "10 files are of a type Cortex does not know: .nsp 7, no extension 3");
+  const six = { files: ["u", "v", "w", "x", "y", "z"].map((e) => ({ path: `a.${e}${e}${e}`, lang: "other" })) };
+  assert.match(unknownTypesLine(six), / and 1 more type$/);
   const f = analyse(index, root).find((x) => /does not know/.test(x.title));
   assert.equal(f.kind, "structure");
   assert.equal(f.offer, null);

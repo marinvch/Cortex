@@ -144,7 +144,7 @@ export function unknownTypesLine(index) {
   const u = unknownTypes(index.files);
   if (!u) return null;
   const shown = u.types.slice(0, 5).map((t) => `${t.ext} ${t.files}`).join(", ");
-  return `${u.files} files are of a type Cortex does not know: ${shown}${u.types.length > 5 ? ` and ${u.types.length - 5} more types` : ""}`;
+  return `${u.files} files are of a type Cortex does not know: ${shown}${u.types.length > 5 ? ` and ${u.types.length - 5} more type${u.types.length === 6 ? "" : "s"}` : ""}`;
 }
 
 export function categoryOf(lang) {

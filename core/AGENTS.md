@@ -9,7 +9,8 @@ here, which is why the directory is small and stays small.
   `test/architecture.test.js`; if you need something from a leaf, the dependency is backwards.
 - **Every caller-supplied path goes through `resolveInRoot`.** It realpaths the nearest *existing*
   ancestor, so a symlink escape is caught even for a file that does not exist yet. `projects.js`
-  once skipped this and `getProjectContext(root, "../../secret")` read any file on disk.
+  once skipped this and `getProjectContext(root, "../../secret")` read any file on disk. A dangling
+  link reads as a missing file, so the guard follows it and judges the target.
 - **`rootFromEnv` in `paths.js` is the one place the root's two names are put in order.**
   `CORTEX_ROOT`, then `AI_OS_ROOT` (the name before #552, still read, never warned about); an empty
   value is unset; neither set is `root: null` and nothing is guessed. It reads the strings it is
@@ -20,10 +21,16 @@ here, which is why the directory is small and stays small.
 - **`scrub.js` refuses; it never sanitises.** `assertWritable` throws `RefusedWriteError` and the
   write does not happen. Silently rewriting a developer's note to remove a secret is a worse
   failure than declining it with a reason.
+- **A scan rule judges the value, never the whole match.** A rule with a `value` group passes that
+  group alone to its `is`, so a `${HOST}` beside a real password excuses nothing. A new shape needs a
+  line in `test/scrub.test.js` that is caught once and, when it reads an assignment, one in
+  `test/scrub-clean.test.js` that stays clean: that file is the budget for false alarms, and it holds
+  no exemption marker.
 - **No error message may echo a secret.** `redact()` exists for this; `RefusedWriteError` names
   the *kind* of secret and its line, never the value.
 - **`gate.js` is the publish gate, and both callers go through it** — `append()` here and
-  `assertPublishable` in `mcp/lib/tools.js`. Three checks, in order: a credential (`scrub.js`), the
+  `assertPublishable` in `mcp/lib/tools.js`. Both use `assertPublishedFields`, which gates every
+  named value it is handed and lists none, so a new field cannot be left out. Three checks, in order: a credential (`scrub.js`), the
   employer denylist (`denylist.js`, only where `policy.refuses === "employer"`), personal data
   (`scanPersonal`, by `CORTEX_PII`, else `policy.pii`). Add a fourth check here, never at one caller. Every refusal is a
   `RefusedWriteError` subclass with its own `code` (`employer_denylist`, `personal_data`), so a

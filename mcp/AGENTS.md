@@ -107,14 +107,16 @@ the repo by commit count, and — like every other part — **dependency-free**.
   and hand back a path, and a warning on every tool is a warning on none.
 - **A tool that publishes is gated by its declaration, not by its caller.** `writes: LOCAL |
   PUBLISHED` is the third field on a row in `lib/tools.js`, and `assertPublishable()` in
-  `server.js`'s dispatch applies `core/scrub.js` to the `content` of every `PUBLISHED` one — the
-  same shape as `mode`/`assertAvailable()` beside it. `remember` was gated inside `core/memory.js`
+  `server.js`'s dispatch applies the publish gate to every argument of every `PUBLISHED` one, declared
+  in the schema or not — the same shape as `mode`/`assertAvailable()` beside it. `remember` was gated inside `core/memory.js`
   because `.cortex/memory/` is committed; `capture` on a team commits and **pushes** a note to a
   remote other people pull and was not, because `assertWritable` had exactly one caller and being
   the second was a thing you had to remember. That is the shape [ADR 0007](../docs/adr/0007-the-vault-is-the-only-door.md)
   rejected for path safety. `assertWellFormed()` refuses a row that omits `writes`, **and** a
-  `PUBLISHED` row that does not take its payload in `content` — otherwise the gate reads a field
-  that is not the one being written. A **personal, non-team** capture is gated too: where a capture
+  `PUBLISHED` row that does not take its payload in `content`. The gate read `content` and a per-row
+  list until 3.3.0, and `capture` published its project and tags unscanned; do not bring a list back.
+  A value the server fills in (the connector's project) goes through `published()` in `server.js`
+  before the gate. A **personal, non-team** capture is gated too: where a capture
   lands is decided at runtime by a connector found by walking up from the cwd, so the call site
   cannot know whether it publishes, and a gate conditional on that is off exactly when nobody can
   see that it is off. `tools.test.js` drives the property off the table and `mode.test.js` proves
@@ -126,6 +128,15 @@ the repo by commit count, and — like every other part — **dependency-free**.
   drops it hides a personal-data warning from the model that should tell the person.
   `contract.js` and `project-files.js` write published files outside the table and call the same
   gate themselves, passing its warnings back on their results.
+- **Annotations are derived, not written.** `remote: NEVER | TEAM` is the fourth field on a row: can a
+  call reach the team-brain's remote or a tracker. `annotationsFor` makes MCP's four hints from it and
+  `writes`. `inbox` publishes nothing the caller typed and is still not read-only, because it pulls and
+  can sync a tracker; a client may run a read-only tool without asking.
+- **`slugify` names files, so an ASCII name's slug never changes.** A name in another script keeps its
+  letters; one that loses a symbol gets a hash, so two of them never share a file. Two ASCII names
+  still can (`C++`, `C#`). An empty slug means no
+  name was given and the caller refuses it. `projects/.md`, where older versions put every such name,
+  is read and listed and never written, moved or deleted.
 - **A root that does not exist is a hard exit too** (`MissingRootError`, `lib/brain.js`, #550). The
   server used to start on it and fail in the first tool an agent called, with a raw `ENOENT`. In repo
   mode the directory that must exist is the repo, not `.cortex/`: the first write creates that. This
@@ -174,9 +185,8 @@ the repo by commit count, and — like every other part — **dependency-free**.
     the connector's `teamBrainRepo` (`ensureTeamClone`, `lib/team.js`). In repo mode that is inside
     the product repo, so `.cortex/team/` is added to its `.gitignore` first, on every call, through
     `core/gitignore.js` — `index/lib/generated.mjs` uses the same writer.
-  - **The gate covers every field written into the pushed file.** A row's `alsoPublishes` names
-    arguments besides `content` that `assertPublishable` scans — an ask's `title` and `links`.
-    `assertWellFormed` refuses a name the schema does not take. The CLI calls `assertPublishable`
+  - **The gate covers every field written into the pushed file**, because `assertPublishable` scans
+    every argument. The CLI calls `assertPublishable`
     with the tool's name before it calls `lib/`, so both adapters pass the same gate.
   - **A member's `job` is one of `core/job.js`'s seven words and never refuses anything.** It
     decides what the rituals offer first. A reader keeps a member whose job is wrong, reports it in
@@ -335,7 +345,8 @@ the repo by commit count, and — like every other part — **dependency-free**.
   in the shape a git failure already had, and `commitAndPush` keeps its commit. `cloneTeamBrain`
   takes the same option and throws before anything is created; `initTeamBrain` checks its push.
   `request` in `lib/trackers/http.js` checks the URL as `https` and never calls `fetch` on a
-  refusal; `io.policy` comes from `syncAsks`. The env is `brain.env`, the environment `openBrain`
+  refusal. It follows a redirect itself, with the same check on every hop, and sends the caller's
+  headers to the first origin only; `io.policy` comes from `syncAsks`. The env is `brain.env`, the environment `openBrain`
   was handed, so a lib function given the brain has both halves. A new outward call is the same
   bug as a new publish path that skips `outwardSync`: route it through the check, and add it to
   `test/destinations.test.js`, which runs git with `GIT_ALLOW_PROTOCOL=file` so a call that slips

@@ -153,3 +153,28 @@ test("initTeamBrain refuses to push when outward sync is sealed", () => {
   const refs = execFileSync("git", ["for-each-ref"], { cwd: remote }).toString().trim();
   assert.equal(refs, "", "nothing may reach the remote on a sealed profile");
 });
+
+test("initTeamBrain gates everything the seed publishes, before anything is cloned", () => {
+  const token = "gh" + "p_" + "B".repeat(36);
+  const site = "https://acme.atlassian.net";
+  for (const [field, given] of [
+    ["name", { name: token }],
+    ["projects", { projects: ["shop", token] }],
+    ["integrations", { integrations: { integrations: [{ kind: "jira", site, project: token }], primary: null, routes: {} } }],
+  ]) {
+    const root = tempDir("vault-");
+    assert.throws(
+      () => initTeamBrain(root, { name: "acme", repo: "ssh://git.invalid/acme.git", policy: HOME, ...given }),
+      (e) => e.code === "refused_write" && e.field === field && !e.message.includes(token),
+      field,
+    );
+    assert.equal(existsSync(join(root, "team")), false, "nothing was cloned");
+  }
+});
+
+test("initTeamBrain passes on what the gate had to say", () => {
+  const env = { ...process.env, CORTEX_PII: "warn" };
+  const res = initTeamBrain(tempDir("vault-"), { name: "acme ops@acme-corp.io", repo: bareRemote(), policy: HOME, env });
+  assert.equal(res.pushed, true);
+  assert.equal(res.warnings.length, 1);
+});

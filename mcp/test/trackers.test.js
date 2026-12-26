@@ -625,3 +625,15 @@ test("the CLI wires sync, its dry run and its status, and integrations list", ()
   assert.equal(bad.status, 1);
   assert.match(bad.stderr, /integrations\.jira needs 'project'/);
 });
+
+test("an integration's fields pass the publish gate before team.json is written", async () => {
+  const ci = ciCheckout(brainRemote({}));
+  const before = readFileSync(join(ci, "team.json"), "utf8");
+  const home = tempDir("trk-home-");
+  mkdirSync(join(home, ".cortex"), { recursive: true });
+  writeFileSync(join(home, ".cortex", "employer-denylist"), "org: Example Corp\n");
+  const brain = { ...ciBrain(), policy: policyFor("home"), env: { HOME: home, USERPROFILE: home } };
+  const entry = { kind: "servicenow", instance: "https://acme.service-now.com", groups: { backend: "Example Corp Support" } };
+  assert.throws(() => integrationsFrom(brain, "add", { clone: ci, entry }), (e) => e.code === "employer_denylist" && e.field === "groups");
+  assert.equal(readFileSync(join(ci, "team.json"), "utf8"), before);
+});

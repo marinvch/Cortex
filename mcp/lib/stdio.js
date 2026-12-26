@@ -9,10 +9,13 @@
 // The protocol surface Cortex needs is small enough to own: initialize, tools/list, tools/call,
 // ping. See docs/adr/0004-no-runtime-dependencies.md.
 
+import { StringDecoder } from "node:string_decoder";
+
 const PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 const PREFERRED = PROTOCOL_VERSIONS[0];
 
 const PARSE_ERROR = -32700;
+const INVALID_REQUEST = -32600;
 const METHOD_NOT_FOUND = -32601;
 
 /**
@@ -110,7 +113,8 @@ export function serve({ name, version, tools, call, instructions = null, maxResu
       case "tools/list":
         return respond(msg.id, { tools });
       case "tools/call": {
-        const { name: tool, arguments: args = {} } = msg.params ?? {};
+        const { name: tool } = msg.params ?? {};
+        const args = msg.params?.arguments ?? {};
         try {
           const data = await call(tool, args);
           const text = capResult(JSON.stringify(data, null, 2) ?? "null", maxResultChars);
@@ -126,6 +130,9 @@ export function serve({ name, version, tools, call, instructions = null, maxResu
     }
   }
 
+  // A read can also end inside a character: the decoder holds the first bytes until the rest arrive.
+  // Decoding each read alone put replacement characters into committed notes.
+  const utf8 = new StringDecoder("utf8");
   // Messages are newline-delimited, but a read can split one or carry several.
   let buffer = "";
   // Handling is async while input is not: without a queue, two messages arriving together can
@@ -133,7 +140,7 @@ export function serve({ name, version, tools, call, instructions = null, maxResu
   let queue = Promise.resolve();
 
   input.on("data", (chunk) => {
-    buffer += chunk.toString();
+    buffer += typeof chunk === "string" ? chunk : utf8.write(chunk);
     const lines = buffer.split("\n");
     buffer = lines.pop(); // the tail is a partial message until its newline arrives
     for (const line of lines) {
@@ -143,6 +150,12 @@ export function serve({ name, version, tools, call, instructions = null, maxResu
         msg = JSON.parse(line);
       } catch {
         failWith(null, PARSE_ERROR, "invalid JSON");
+        continue;
+      }
+      // `null`, a number or a batch is JSON and not a request. A batch is refused rather than half
+      // answered: the current protocol version removed it.
+      if (msg === null || typeof msg !== "object" || Array.isArray(msg)) {
+        failWith(null, INVALID_REQUEST, "a message is one JSON-RPC object");
         continue;
       }
       const isNotification = msg.id === undefined || msg.id === null;

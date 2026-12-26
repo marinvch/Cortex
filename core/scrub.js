@@ -15,24 +15,14 @@ export class RefusedWriteError extends Error {
   }
 }
 
-// Ordered most-specific first so a match reports the useful name rather than a generic one.
-const RULES = [
-  { kind: "private key", re: /-----BEGIN (?:RSA |EC |OPENSSH |PGP |DSA )?PRIVATE KEY-----/g },
-  { kind: "AWS access key id", re: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g },
-  { kind: "GitHub token", re: /\bgh[pousr]_[A-Za-z0-9]{16,}\b/g },
-  { kind: "Slack token", re: /\bxox[abposr]-[A-Za-z0-9-]{10,}\b/g },
-  { kind: "Google API key", re: /\bAIza[0-9A-Za-z_-]{35}\b/g },
-  { kind: "Stripe key", re: /\b[sr]k_(?:live|test)_[0-9A-Za-z]{16,}\b/g },
-  { kind: "OpenAI key", re: /\bsk-(?:proj-)?[A-Za-z0-9_-]{20,}\b/g },
-  { kind: "Anthropic key", re: /\bsk-ant-[A-Za-z0-9_-]{20,}\b/g },
-  { kind: "JWT", re: /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g },
-  { kind: "connection string with password", re: /\b[a-z][a-z0-9+.-]*:\/\/[^\s:/@]+:[^\s:/@]+@[^\s/]+/gi },
-  // The key word may be embedded in a longer identifier (AUTH_TOKEN, dbPassword), so the
-  // boundary is the assignment rather than a word break — `\btoken` never matches AUTH_TOKEN.
-  { kind: "assigned secret", re: /[A-Za-z0-9_]*(?:api[_-]?key|secret|password|passwd|token|credential)[A-Za-z0-9_]*\s*[:=]\s*['"][^'"\n]{8,}['"]/gi },
-  { kind: "private SSH key path", re: /\b~?\/?[\w./-]*\/\.ssh\/id_(?:rsa|ed25519|ecdsa)\b/g },
-  { kind: "bearer token", re: /\bBearer\s+[A-Za-z0-9._-]{20,}\b/g },
-];
+// --- judging a value -------------------------------------------------------------------------------
+//
+// A provider's token is recognised by its own shape. Everything else is recognised by the NAME it is
+// assigned to, and there the value decides: `password = getPassword()` and `token: string` are code,
+// `your-key-here` is a placeholder, and `DB_PASSWORD=...` in an env file is the leak. So a rule that
+// reads an assignment captures the value and asks one of the functions below about the value ALONE.
+// Judging the whole match is what let a `${HOST}` in a connection string excuse the real password
+// beside it.
 
 /**
  * A matched value that is a PLACEHOLDER or a REFERENCE is not a credential — it is a name standing
@@ -54,17 +44,57 @@ const RULES = [
  *
  * A tool that cries wolf on four of six respected repositories teaches people to skip the section,
  * and then it fails on the one that matters.
+ *
+ * Each of these is anchored at both ends: the value IS a placeholder. One that only begins like a
+ * placeholder is judged by what follows, in `isPlaceholder`.
  */
-const PLACEHOLDER = [
-  /\$\{[^}]*\}/,           // ${VAR} — shell, Maven, JS template
-  /\{\{[^}]*\}\}/,         // {{var}} — Handlebars, Jinja
-  /\{\}/,                  // {} — Python str.format, Rust format!
-  /^\$[\w.-]+\$/,          // $next-version$ — Maven antrun, IDE templates
-  /^<[^>]*>$/,             // <your-key-here>
-  /^%[sdv]$/,              // printf
-  /process\.env\b|os\.environ|System\.getenv|ENV\[/,  // a read of the real value, not the value
-  /^(?:changeme|change[-_]?me|xxx+|y{3,}|placeholder|example|dummy|redacted|todo|none|null|undefined|test|fake|sample|your[-_].*|my[-_]secret|\*+|\.{3,})/i,
+const REFERENCE = [
+  /^\$[\w.-]+\$$/, // $next-version$ — Maven antrun, IDE templates
+  /^<[^>]*>$/, // <your-key-here>
+  /^%[sdv]$/, // printf
+  /^\$[A-Z][A-Z0-9_]*$/, // "$GH_TOKEN" — a shell variable, quoted
+  /^%[A-Z][A-Z0-9_]*%$/, // %GH_TOKEN% — the same in a batch file
+  /^(?:process\.env\b|import\.meta\.env\b|os\.environ|System\.getenv|ENV\[)/, // a read of the real value
+  /(?:\.{3,}|\u2026)$/, // "sk-ant-..." — cut short for the reader
+  /['"]\s*\+|\+\s*['"]/, // "://" + user + ":" + pass + "@" — code building a value
 ];
+
+// ${VAR}, {{var}}, {} — template holes. What is left once they are gone decides.
+const TEMPLATE = /\$\{\{[^}]*\}\}|\$\{[^}]*\}|\{\{[^}]*\}\}|\{\}/g;
+
+const PLACEHOLDER_WORD =
+  /^(?:change[-_ ]?me|x{3,}|y{3,}|placeholder|example|dummy|redacted|todo|none|null|undefined|testing|test|fake|sample|replace[-_ ]?(?:me|with|this)|insert[-_ ]|enter[-_ ]|your[-_ ]|my[-_]secret$|my[-_]api[-_](?:key|token)$|\*+|\.{3,})/i;
+
+// `KEY=my_api_key` unquoted is a hint to the reader. Quoted, `"my-jwt-secret"` is what code really signs with.
+// An API key is issued and never chosen, so `"my_api_key"` is a hint in quotes too.
+const MY_WORD = /^my[-_](?:[a-z]+[-_])?(?:secret|key|token|password)$/i;
+
+// `abc123` and `1234567890` are what people type to stand for a random value.
+const FILLER = /xyz123(?:abc)?|abc123(?:xyz|def(?:456)?)?|123abc|abcdef(?:gh)?|0?123456(?:789?0?)?/gi;
+
+// Names that carry a digit and mean nothing secret, so `base64Token` is not read as random. The short
+// ones count only where a word ends, or `S3cret` would lose the part that gives it away.
+const TECH_NAME =
+  /oauth2|base(?:16|32|58|64)|sha\d+|md5|utf(?:8|16)|x509|pkcs\d+|(?:aes|rsa|hs|rs|es|ps)\d{3,4}|ed25519|k8s|i18n|l10n|e2e|u?int\d+|float\d+|bytes\d+|log4j|http2|ipv[46]|x(?:64|86)|(?:arm|amd|win)(?:32|64)|b2[bc]|web3|(?<![A-Za-z0-9])(?:s3|ec2|v\d+)(?![a-z0-9])/gi;
+
+// A letter with a case, in any script: Cyrillic and Greek passwords are read as Latin ones are. A script
+// without case is left out, because a label in one runs on without spaces and may hold a digit.
+const hasLetter = (v) => /[\p{Lu}\p{Ll}]/u.test(v);
+const hasDigit = (v) => /\d/.test(v);
+
+/** Letters and digits, once the names above and the filler are out of it. */
+function mixed(value) {
+  const v = value.replace(TECH_NAME, "-").replace(FILLER, "-");
+  return hasLetter(v) && hasDigit(v);
+}
+
+/** Letters and digits woven together, a letter, a digit and a symbol, or random-looking case. */
+function looksRandom(value) {
+  const v = value.replace(TECH_NAME, "-").replace(FILLER, "-");
+  if (/[\p{Lu}\p{Ll}]\d+[\p{Lu}\p{Ll}]|\d[\p{Lu}\p{Ll}]+\d/u.test(v)) return true;
+  if (hasLetter(v) && hasDigit(v) && /[!@#$%^&*+=?~|]/.test(v)) return true;
+  return /(?:[a-z]{1,2}[A-Z]{1,2}){4,}/.test(v);
+}
 
 /**
  * A value that only names environment variables, such as a constant telling the user which ones to
@@ -83,13 +113,185 @@ function namesVariables(value) {
   return words.some((w) => ENV_NAME.test(w)) && words.every((w) => ENV_NAME.test(w) || JOINING_WORDS.has(w));
 }
 
-/** Does this match consist only of a placeholder standing in for a credential? */
-function isPlaceholder(match) {
-  // The value is what sits inside the quotes; for a connection string it is the whole match.
-  const quoted = match.match(/['"]([^'"\n]*)['"]/);
-  const value = quoted ? quoted[1] : match;
-  return PLACEHOLDER.some((re) => re.test(value)) || (quoted !== null && namesVariables(value));
+/**
+ * Is this value a placeholder standing in for a credential?
+ *
+ * Beginning like one is not enough. The rule used to test the start of the value alone, so a real
+ * password beginning with `test` or `none` was waved through, and so was any value with a `${VAR}`
+ * somewhere in it. What follows the word, or is left around the template, must not look random.
+ */
+function isPlaceholder(value) {
+  if (REFERENCE.some((re) => re.test(value))) return true;
+  const rest = value.replace(TEMPLATE, "");
+  if (rest !== value) return namesAPlace(rest) || !looksRandom(rest);
+  const m = PLACEHOLDER_WORD.exec(value);
+  return m !== null && !looksRandom(value.slice(m[0].length));
 }
+
+/** An address, a path, a version, a date: a value with digits in it that is plainly something else. */
+function namesAPlace(v) {
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(v) || /^(?:~|\.{0,2})[\\/]/.test(v) || /^[A-Za-z]:[\\/]/.test(v)) return true;
+  if (/^(?:arn|op|vault|ssm|env|file|urn):/i.test(v)) return true;
+  if (/^[v^~<>=]*\d+(?:\.\d+)+/.test(v) || /^\d{4}-\d\d(?:-|$)/.test(v)) return true;
+  if (/^[\w.-]+@[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}$/i.test(v)) return true;
+  // A slash is a path, unless the value is long and mixed enough to be base64.
+  if (!v.includes("/") || /[!@#$%^&*+=]/.test(v)) return false;
+  return !(v.length >= 30 && /[a-z]/.test(v) && /[A-Z]/.test(v) && hasDigit(v) && !/\.\w{1,5}$/.test(v));
+}
+
+// `getPassword(`, `tokens[`, `Vec<`, `response.data.token`, `Auth::token`: an expression.
+const CALL = /^[\w$.!?:>-]*[\w$][([{<]/;
+const MEMBER = /^[A-Za-z_$][\w$]*(?:(?:\?\.|\.|::|->)[A-Za-z_$][\w$]*)+[!?]?$/;
+// `$token`, `@param`, `!vault`, `*alias`: a reference in a shell, a template or YAML.
+const SIGIL = /^[$%@!*&]+[A-Za-z_][\w.:-]*$/;
+const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
+
+/**
+ * Is an UNQUOTED value a literal credential? It could as well be an expression, so the bar is higher
+ * the more the line looks like code.
+ *
+ * @param {string} value
+ * @param {{ line: "env"|"config"|"inline", password: boolean }} at
+ *   `env`     `NAME=value` in capitals with no spaces: the value is literally what is written
+ *   `config`  `name: value` alone on its line: YAML, ini, properties, or a line of code
+ *   `inline`  anywhere else, prose included
+ */
+function literalSecret(value, { line, password }) {
+  if (value.length < 8 || isPlaceholder(value) || MY_WORD.test(value) || namesVariables(value) || namesAPlace(value)) return false;
+  if (CALL.test(value)) return false;
+  const random = looksRandom(value);
+  if (line !== "env" && MEMBER.test(value)) return false;
+  if (SIGIL.test(value) && !random) return false;
+  if (/^\d+$/.test(value)) return password && line !== "inline";
+  if (random) return true;
+  if (line === "inline") return false;
+  if (line === "env") return mixed(value) || /^[A-Za-z]{12,}$/.test(value);
+  if (IDENTIFIER.test(value)) return password && /\d{3,}$/.test(value);
+  return mixed(value);
+}
+
+/** Is the quoted value of a quoted key — JSON, a Python dict — a literal credential and not a label? */
+function literalString(value) {
+  if (/\s/.test(value)) return false; // "Forgot your password?", in any language
+  if (/[^\x21-\x7e]/.test(value)) return looksRandom(value); // a one-word label, unless digits run through it
+  if (value.length < 8 || isPlaceholder(value) || namesVariables(value) || namesAPlace(value) || MEMBER.test(value)) return false;
+  return mixed(value) || /[!@#$%^&*+=?~|]/.test(value) || /^[a-z]{14,}$/.test(value);
+}
+
+/** The base64 of `user:password`, which is what an `Authorization: Basic` header carries. */
+function basicCredential(value) {
+  const text = Buffer.from(value, "base64").toString("latin1");
+  const colon = text.indexOf(":");
+  return colon >= 0 && /^[\x20-\x7e]+$/.test(text) && !isPlaceholder(text.slice(colon + 1));
+}
+
+// --- the rules -------------------------------------------------------------------------------------
+
+// The name a credential is assigned to. It must END the identifier, give or take a suffix that still
+// means the value itself: `secret_key_base` is a secret, `token_url` and `passwordFile` are not.
+const KEY_NAME =
+  "(?:pass(?:word|wd|phrase)|pwd|[_-]pass|secret|token|credentials?|(?:api|access|private|secret|encryption|signing|auth|account|master)[_-]?key)" +
+  "(?:[_-]?(?:key|value|base|prod(?:uction)?|dev|staging|live|old|new|\\d+))*";
+const PASSWORD_NAME = /pass(?:word|wd|phrase)?|pwd/i;
+const ASSIGN = "(?::=|=>|[:=](?![=>]))";
+// Memory is Markdown, and `**Password:** …` or `__token__: …` is how a note labels a value.
+const EMPHASIS = "[*_]{0,3}";
+// An opening quote, escaped or not, the value, and the same quote again.
+const QUOTED = (open) => `(?<${open}>\\\\*["'\`])(?<value>(?:(?!\\k<${open}>)(?:\\\\.|[^\\n\\\\])){8,}?)\\k<${open}>`;
+
+// Ordered most-specific first so a match reports the useful name rather than a generic one: a match
+// that overlaps an earlier one is the same secret, and is not reported twice.
+//
+// `value`    a rule with a `value` group is judged on that group by `is`, never on the whole match.
+const RULES = [
+  { kind: "private key", re: /-----BEGIN (?:[A-Z0-9]+ ){0,3}PRIVATE KEY(?: BLOCK)?-----/g },
+  { kind: "AWS access key id", re: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g },
+  { kind: "GitHub token", re: /\b(?:gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{22,})\b/g },
+  { kind: "GitLab token", re: /\bgl(?:pat|oas|dt|rt|cbt|ptt|ft|imt|agent|soat|ffct)-[A-Za-z0-9_.-]{20,}/g },
+  { kind: "npm token", re: /\bnpm_[A-Za-z0-9]{36,}\b/g },
+  { kind: "PyPI token", re: /\bpypi-[A-Za-z0-9_-]{50,}/g },
+  { kind: "Slack token", re: /\b(?:xox[abceoprs](?:\.xox[bp])?|xapp)-[A-Za-z0-9-]{10,}\b/g },
+  { kind: "Slack webhook", re: /\bhooks\.slack\.com\/(?:services|workflows|triggers)\/[A-Za-z0-9]{6,}\/[A-Za-z0-9/]{12,}/g },
+  { kind: "Google API key", re: /\bAIza[0-9A-Za-z_-]{35}\b/g },
+  { kind: "Google OAuth secret", re: /\b(?:GOCSPX-[A-Za-z0-9_-]{20,}|ya29\.[A-Za-z0-9_-]{20,})/g },
+  { kind: "Stripe key", re: /\b(?:[sr]k_(?:live|test)|whsec)_[0-9A-Za-z+/]{16,}/g },
+  { kind: "SendGrid key", re: /\bSG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}/g },
+  { kind: "Hugging Face token", re: /\bhf_[A-Za-z0-9]{30,}\b/g },
+  { kind: "DigitalOcean token", re: /\bdo[opr]_v1_[a-f0-9]{40,}\b/g },
+  { kind: "Shopify token", re: /\bshp(?:at|ca|pa|ss)_[a-fA-F0-9]{32,}\b/g },
+  { kind: "Docker token", re: /\bdckr_(?:pat|oat)_[A-Za-z0-9_-]{20,}/g },
+  { kind: "Atlassian token", re: /\bATATT3[A-Za-z0-9_=-]{40,}/g },
+  { kind: "Vault token", re: /\bhv[sb]\.[A-Za-z0-9_-]{24,}/g },
+  { kind: "age key", re: /\bAGE-SECRET-KEY-1[0-9A-Z]{40,}\b/g },
+  { kind: "Telegram bot token", re: /\b\d{8,10}:AA[A-Za-z0-9_-]{32,34}(?![A-Za-z0-9_-])/g },
+  { kind: "Anthropic key", re: /\bsk-ant-[A-Za-z0-9_-]{20,}\b/g },
+  { kind: "OpenAI key", re: /\bsk-(?:proj-)?[A-Za-z0-9_-]{20,}\b/g },
+  { kind: "JWT", re: /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g },
+  // The user may be empty (redis, `://:pass@`). The host may be a template and the password real.
+  {
+    kind: "connection string with password",
+    re: /\b[a-z][a-z0-9+.-]{0,30}:\/\/[^\s:/@]*:(?<value>[^\s/@]+)@[^\s/]+/gi,
+    // USER:PASSWORD@HOST in capitals is the shape of an address, not one.
+    is: (v) => !isPlaceholder(v) && !/^[A-Z_]*(?:PASS(?:WORD|WD)?|PWD|SECRET|TOKEN)$/.test(v),
+  },
+  // The key word may be embedded in a longer identifier (AUTH_TOKEN, dbPassword), so the
+  // boundary is the assignment rather than a word break — `\btoken` never matches AUTH_TOKEN.
+  {
+    kind: "assigned secret",
+    re: new RegExp(
+      `(?<![A-Za-z0-9_])[A-Za-z0-9_]*(?:api[_-]?key|secret|password|passwd|token|credential)[A-Za-z0-9_]*\\s*[:=]\\s*${QUOTED("q")}`,
+      "gi",
+    ),
+    // A backtick is as often a code span in prose as a quote, so it is held to the stricter test.
+    is: (v, g) => (g.q.endsWith("`") ? literalString(v) : !isPlaceholder(v) && !namesVariables(v)),
+  },
+  // "password": "…", headers['x-api-key'] = '…', DB_PASS := "…", const token: string = "…"
+  {
+    kind: "assigned secret",
+    re: new RegExp(
+      `(?<![\\w-])[\\w.-]{0,60}?${KEY_NAME}\\\\*["'\`]?\\]?(?:\\s*:\\s*[A-Za-z_][\\w.]{0,40}(?=\\s*=))?${EMPHASIS}\\s*${ASSIGN}${EMPHASIS}\\s*${QUOTED("q")}`,
+      "gi",
+    ),
+    is: literalString,
+  },
+  // A line of a config file: `DB_PASSWORD=…`, `export X_TOKEN=…`, `password: …`, `db.password = …`.
+  {
+    kind: "assigned secret",
+    re: new RegExp(
+      `^[ \\t]*(?:[-*+][ \\t]+)?(?:(?:export|set|setx|ENV|ARG)[ \\t]+)?["']?(?<name>[\\w./:@-]{0,120}?${KEY_NAME})["']?` +
+        `(?<sep>[ \\t]*[:=](?![=>])[ \\t]*)(?<value>[^\\s'"\`#]\\S{7,})[ \\t]*(?:[#;].*)?\\r?$`,
+      "gim",
+    ),
+    is: (v, g) => {
+      const code = /[;,){]$/.test(v); // a statement or a list item, so the line is code
+      const env = !code && g.sep === "=" && /^[A-Z0-9_]+$/.test(g.name);
+      return literalSecret(v.replace(/[;,]$/, ""), { line: env ? "env" : code ? "inline" : "config", password: PASSWORD_NAME.test(g.name) });
+    },
+  },
+  // The same assignment anywhere else: a sentence, a command line, a query string.
+  {
+    kind: "assigned secret",
+    re: new RegExp(
+      `(?<![\\w-])[\\w.-]{0,60}?${KEY_NAME}["'\`]?${EMPHASIS}[ \\t]*${ASSIGN}${EMPHASIS}[ \\t]*(?<value>[^\\s'"\`,;()\\[\\]{}<>&]{8,400})(?![^\\s'"\`,;)\\]}>&])`,
+      "gi",
+    ),
+    is: (v) => literalSecret(v.replace(/[.:!?]+$/, ""), { line: "inline", password: false }),
+  },
+  // Maven settings.xml, .NET config.
+  {
+    kind: "assigned secret",
+    re: new RegExp(`<[\\w.-]{0,60}?${KEY_NAME}>\\s*(?<value>[^<\\s]{8,})\\s*</`, "gi"),
+    is: literalString,
+  },
+  { kind: "basic auth credential", re: /\bBasic[ \t]+(?<value>[A-Za-z0-9+/]{12,}={0,2})(?![A-Za-z0-9+/=])/g, is: basicCredential },
+  // The same base64 where Docker's config.json and an .npmrc keep it.
+  { kind: "basic auth credential", re: /(?<![A-Za-z0-9])auth["']?\s*[:=]\s*["']?(?<value>[A-Za-z0-9+/]{12,}={0,2})(?![A-Za-z0-9+/=_.(-])/g, is: basicCredential },
+  { kind: "private SSH key path", re: /\b~?\/?[\w./-]{0,200}\/\.ssh\/id_(?:rsa|ed25519|ecdsa)\b/g },
+  { kind: "bearer token", re: /\bBearer\s+(?<value>[A-Za-z0-9._-]{20,})\b/g, is: (v) => !isPlaceholder(v) },
+];
+
+// `ghp_XXXXXXXXXXXXXXXX` or `xapp-your-app-token` in a doc names the shape of a token and is not one.
+const MASKED = /[_.-][xX*]{8,}$|^[a-z]+-your(?:-[a-z]+)+$/;
 
 /**
  * Scan text for material that must never reach committed memory.
@@ -98,17 +300,29 @@ function isPlaceholder(match) {
 export function scan(text) {
   const src = String(text ?? "");
   const findings = [];
-  for (const { kind, re } of RULES) {
+  const spans = [];
+  for (const { kind, re, is } of RULES) {
     re.lastIndex = 0;
     let m;
     while ((m = re.exec(src)) !== null) {
-      const line = src.slice(0, m.index).split("\n").length;
-      if (isPlaceholder(m[0])) {
-        if (m[0].length === 0) re.lastIndex++;
+      if (m[0].length === 0) {
+        re.lastIndex++; // guard against a zero-width match looping
         continue;
       }
-      findings.push({ kind, line, match: redact(m[0]) });
-      if (m[0].length === 0) re.lastIndex++; // guard against a zero-width match looping
+      const value = m.groups?.value;
+      if (is ? !is(value, m.groups) : MASKED.test(m[0])) {
+        // The rejected match may have run over the name that starts the next one.
+        if (is) re.lastIndex = m.index + Math.max(1, m[0].lastIndexOf(value));
+        continue;
+      }
+      const end = m.index + m[0].length;
+      if (spans.some(([a, b]) => m.index < b && a < end)) continue;
+      spans.push([m.index, end]);
+      const line = src.slice(0, m.index).split("\n").length;
+      // An assignment shows the name it was found by and nothing of the value: a short password with
+      // its ends showing is most of a password.
+      const match = value === undefined ? redact(m[0]) : `${m[0].slice(0, Math.min(40, m[0].lastIndexOf(value)))}********`;
+      findings.push({ kind, line, match });
     }
   }
   return findings.sort((a, b) => a.line - b.line || a.kind.localeCompare(b.kind));

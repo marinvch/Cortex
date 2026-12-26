@@ -324,3 +324,21 @@ test("a repo tool invoked in vault mode is refused the same way", async () => {
   assert.match(res.content[0].text, /only available when Cortex is pointed at a repo's \.cortex\//);
   assert.equal(existsSync(join(vault, "memory")), false, "a refused remember must not create memory/");
 });
+
+// F2 over the real server: the unit test on the table passes happily when the dispatch never calls it.
+test("a spawned server refuses a credential in a field beside the text, and writes nothing", async () => {
+  const cortex = join(tempDir("cortex-repo-"), ".cortex");
+  mkdirSync(cortex);
+  const kind = await callOn(cortex, "remember", { content: "a note", kind: FAKE_AWS_KEY });
+  assert.equal(kind.isError, true);
+  assert.match(kind.content[0].text, /refused_write.*`kind`/);
+  assert.deepEqual(tree(cortex), []);
+
+  const vault = tempDir("vault-");
+  for (const args of [{ project: FAKE_AWS_KEY }, { tags: [FAKE_AWS_KEY] }]) {
+    const res = await callOn(vault, "capture", { content: "a note", ...args });
+    assert.equal(res.isError, true);
+    assert.match(res.content[0].text, /refused_write/);
+  }
+  assert.deepEqual(tree(vault), []);
+});

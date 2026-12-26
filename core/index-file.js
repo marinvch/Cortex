@@ -91,13 +91,14 @@ export function readIndex(indexPath, { rootArg = "" } = {}) {
 /** The repo's tracked files as git lists them, or null when `root` is not a git work tree. */
 function trackedFiles(root) {
   try {
-    const out = execFileSync("git", ["ls-files"], {
+    // -z, because git quotes a non-ASCII path otherwise and no file has the quoted name.
+    const out = execFileSync("git", ["ls-files", "-z"], {
       cwd: root,
       encoding: "utf8",
       maxBuffer: 64 * 1024 * 1024,
       stdio: ["ignore", "pipe", "ignore"],
     });
-    return out.split("\n").filter(Boolean);
+    return out.split("\0").filter(Boolean);
   } catch {
     return null;
   }

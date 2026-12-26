@@ -1,3 +1,4 @@
+import { assertPublishedFields } from "../../core/gate.js";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
@@ -179,6 +180,9 @@ export function initTeamBrain(root, { name, repo, projects = [], policy, env = p
   if (!policy) throw new TypeError("initTeamBrain: { policy } is required — pass brain.policy");
   const src = source === null || source === undefined ? null : String(source).trim();
   if (source !== null && source !== undefined) parseSource(src, "--source");
+  // The seed is pushed, so what it names passes the publish gate before anything is cloned.
+  const { warnings } = assertPublishedFields({ name, projects, source: src, integrations }, { policy, env });
+  const noted = warnings.length ? { warnings } : {};
   const { dir } = cloneTeamBrain(root, name, repo, { policy, env });
   seedTeamBrain(dir, { name, projects, source: src, integrations, workflow: typeof workflow === "function" ? workflow(dir) : workflow });
   ensureIdentity(dir);
@@ -192,13 +196,13 @@ export function initTeamBrain(root, { name, repo, projects = [], policy, env = p
   // of `lab`. The seed is still written and committed locally so nothing is lost; only the publish
   // is declined, and the caller is told which so it can say so rather than reporting a silent
   // success. capture.js made the same choice at the same seam.
-  if (!policy.outwardSync) return { dir, pushed: false, error: "outward_sync_disabled" };
+  if (!policy.outwardSync) return { dir, pushed: false, error: "outward_sync_disabled", ...noted };
 
   // The push is checked as every push is (core/destinations.js): a clone that was already here was
   // never checked on the way in, and its remote may since have been changed.
   const refused = destinationRefusal(dir, { policy, env }, { push: true });
-  if (refused) return { dir, pushed: false, error: refused };
+  if (refused) return { dir, pushed: false, error: refused, ...noted };
 
   git(dir, ["push", "-q", "-u", "origin", "master"]); // retry-safe if a prior commit was unpushed
-  return { dir, pushed: true };
+  return { dir, pushed: true, ...noted };
 }

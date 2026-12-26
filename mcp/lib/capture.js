@@ -7,7 +7,7 @@
 
 import { relative, sep } from "node:path";
 import { commitAndPush, teamCloneDir, pull } from "./gitsync.js";
-import { slugify } from "./slug.js";
+import { slugify, wasUnnamed, UNNAMED_NOTICE, UNNAMED_PROJECT } from "./slug.js";
 import { openVault } from "./vault.js";
 
 /**
@@ -17,6 +17,9 @@ import { openVault } from "./vault.js";
  */
 export function capture(root, { content, project, tags, today, team, noteId, policy, env = process.env }) {
   const vault = openVault(root);
+  const projectSlug = project ? slugify(project) : null;
+  // Refused, not filed somewhere else: the caller named a project, and this names none.
+  if (projectSlug === "") throw Object.assign(new Error("a project name needs a letter, a digit or a symbol; nothing was written"), { code: "invalid_project" });
   const tagLine = tags && tags.length ? " " + tags.map((t) => `#${slugify(t)}`).join(" ") : "";
 
   // Team mode: one-file-per-note under the team-brain clone, then commit+push.
@@ -30,7 +33,7 @@ export function capture(root, { content, project, tags, today, team, noteId, pol
     const gate = { policy, env };
     const teamSlug = slugify(team);
     const clone = teamCloneDir(root, teamSlug);
-    const slug = project ? slugify(project) : "inbox";
+    const slug = projectSlug ?? "inbox";
     const rel = `team/${teamSlug}/projects/${slug}/${today}-${noteId}.md`;
 
     // best-effort sync before committing/pushing (ignores failure); pointless if we will
@@ -50,9 +53,11 @@ export function capture(root, { content, project, tags, today, team, noteId, pol
   }
 
   // Personal mode (unchanged): append to project note or dated inbox.
-  const rel = project ? `projects/${slugify(project)}.md` : `inbox/${today}.md`;
+  const rel = projectSlug ? `projects/${projectSlug}.md` : `inbox/${today}.md`;
   const line = `\n- ${today} — ${content}${tagLine}\n`;
   if (!vault.exists(rel)) vault.append(rel, `---\ntype: brain-note\ncreated: ${today}\n---\n`);
   vault.append(rel, line);
-  return { path: vault.abs(rel), pushed: false };
+  const result = { path: vault.abs(rel), pushed: false };
+  if (project && wasUnnamed(project) && vault.isFile(UNNAMED_PROJECT)) result.notice = UNNAMED_NOTICE;
+  return result;
 }

@@ -62,3 +62,35 @@ test("rethrows an error that is not 'path absent' instead of walking up", () => 
     (e) => !(e instanceof OutsideRootError) && e.code !== "ENOENT" && e.code !== "ENOTDIR",
   );
 });
+
+// A link whose target does not exist reads as ENOENT, the same as a file nobody has created yet. The
+// guard walked past it to a folder inside the root and answered "inside", so a write through it could
+// create the target wherever it points. A directory junction needs no admin rights on Windows, so
+// this runs on every platform.
+test("a dangling link is judged by where it points, not by the folder it sits in", () => {
+  const base = tempDir("jail-");
+  const root = join(base, "root");
+  mkdirSync(join(root, "sub"), { recursive: true });
+  symlinkSync(join(base, "outside-new"), join(root, "out"), "junction");
+  symlinkSync(join(root, "sub", "not-yet"), join(root, "in"), "junction");
+  symlinkSync(join(root, "out"), join(root, "chain"), "junction");
+  for (const rel of ["out", "out/x.md", "out/a/b.md", "chain/x.md"]) {
+    assert.throws(() => resolveInRoot(root, rel), OutsideRootError, rel);
+  }
+  assert.ok(resolveInRoot(root, "in/x.md").endsWith("x.md"), "a dangling link that stays inside is a create target");
+});
+
+test("a dangling relative link is read from the folder that holds it", (t) => {
+  const base = tempDir("jail-");
+  const root = join(base, "root");
+  mkdirSync(join(root, "sub"), { recursive: true });
+  try {
+    symlinkSync(join("..", "..", "gone.md"), join(root, "sub", "up.md"));
+    symlinkSync(join("..", "later.md"), join(root, "sub", "ok.md"));
+  } catch (e) {
+    if (e.code !== "EPERM") throw e;
+    return t.skip("symlink creation not permitted in this environment");
+  }
+  assert.throws(() => resolveInRoot(root, "sub/up.md"), OutsideRootError);
+  assert.ok(resolveInRoot(root, "sub/ok.md").endsWith("ok.md"));
+});

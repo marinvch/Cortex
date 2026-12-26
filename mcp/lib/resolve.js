@@ -76,11 +76,11 @@ export function resolveBrain({ cwd, env }) {
   if (connectorPath) {
     try {
       const parsed = JSON.parse(readFileSync(connectorPath, "utf8"));
-      if (parsed?.team) {
+      if (parsed?.team && slugify(parsed.team)) {
         team = String(parsed.team);
         project = parsed.project ? String(parsed.project) : null;
         detected = `connector:${connectorPath}`;
-      } else if (parsed?.slug) {
+      } else if (parsed?.slug && slugify(parsed.slug)) {
         ({ team, project } = legacyTeam(root, parsed));
         detected = `connector:${connectorPath} (old {slug} shape — re-run \`cortex team add\` to rewrite it)`;
       }

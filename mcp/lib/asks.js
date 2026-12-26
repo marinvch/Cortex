@@ -19,6 +19,7 @@
 
 import { dirname } from "node:path";
 import { resolveAuthor } from "../../core/author.js";
+import { assertPublishedFields } from "../../core/gate.js";
 import { pull, commitPath, pushHead, teamCloneDir } from "./gitsync.js";
 import { openVault } from "./vault.js";
 import { readRoster, rolesOf, setMember, jobOf, RosterError } from "./roster.js";
@@ -384,8 +385,10 @@ export function memberFrom(brain, input, ctx, { team = null } = {}) {
     : brain;
   const { dir } = ensureTeamClone(target, "team member");
   const gate = { policy: brain.policy, env: brain.env };
+  // team.json is pushed to everyone on the team, so it passes the gate any published file does.
+  const { warnings } = assertPublishedFields({ ...input, handle }, gate);
   if (brain.policy.outwardSync) pull(dir, gate);
-  const res = setMember(dir, { ...input, handle });
+  const res = { ...setMember(dir, { ...input, handle }), ...(warnings.length ? { warnings } : {}) };
   if (res.action === "unchanged") return { ...res, committed: false, pushed: false };
   return { ...res, ...publish(dir, res.rel, `team: member ${handle}`, gate) };
 }

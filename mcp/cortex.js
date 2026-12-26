@@ -111,10 +111,11 @@ function cmdTeam(teamSub, args, brain) {
     const kinds = integrations ? integrations.integrations.map((i) => i.kind) : [];
     // Printed first, written only when asked for (docs/adr/0009).
     const workflow = kinds.length ? renderSyncWorkflow({ kinds, source, profile: brain.profile }) : null;
-    const { dir, pushed, error } = initTeamBrain(root, {
+    const { dir, pushed, error, warnings = [] } = initTeamBrain(root, {
       name: args.name, repo: args.repo, projects, policy: brain.policy, env: brain.env, source,
       integrations, workflow: args["write-sync-workflow"] ? workflow : null,
     });
+    for (const w of warnings) console.error(`cortex: ${w}`);
     if (source) console.log(`Cortex source for this team: ${source.trim()} (team.json). Every \`team add\` copies it into the repo's connector.`);
     if (integrations) {
       for (const line of checkboxes(kinds)) console.log(line);
@@ -172,6 +173,7 @@ function cmdTeam(teamSub, args, brain) {
     if (typeof args.github === "string") input.github = args.github;
     if (typeof args.job === "string") input.job = args.job;
     const res = memberFrom(brain, input, { env: process.env, cwd: process.cwd() }, { team: typeof args.team === "string" ? args.team : null });
+    for (const w of res.warnings ?? []) console.error(`cortex: ${w}`);
     const m = res.member;
     const what = `${m.handle}: roles ${m.roles.join(", ") || "(none)"}; projects ${m.projects.join(", ") || "(none)"}; job ${jobOf(m)}`;
     if (res.action === "unchanged") { console.log(`Member already in team.json as given — ${what}. Nothing to commit.`); return 0; }
@@ -206,7 +208,7 @@ async function cmdAsk(args, brain) {
     title: typeof args.title === "string" ? args.title : undefined,
     links: typeof args.links === "string" ? args.links.split(",").map((s) => s.trim()).filter(Boolean) : [],
   };
-  for (const w of assertPublishable("ask", a, { policy: brain.policy, env: process.env }).warnings) console.error(w);
+  for (const w of assertPublishable("ask", { ...a, fromProject: brain.project }, { policy: brain.policy, env: process.env }).warnings) console.error(w);
   const res = await askFrom(brain, a, { env: process.env, cwd: process.cwd(), id: genNoteId(), today: stamp() });
   console.log(`Ask ${res.id} sent to ${res.toKind} '${res.to}' — ${describePublish(res, brain)}.`);
   console.log(res.path);
@@ -339,6 +341,7 @@ function cmdIntegrations(sub, args, brain) {
     if (!kind || kind.startsWith("--")) throw new Error(INTEGRATIONS_USAGE);
     const { integrations: [entry] } = integrationsFromFlags({ ...args, integrations: kind, primary: undefined, route: undefined });
     const res = integrationsFrom(brain, "add", { ...where, entry, primary: args.primary ? kind : null });
+    for (const w of res.warnings ?? []) console.error(`cortex: ${w}`);
     console.log(res.action === "unchanged"
       ? `${kind} is already selected as given. Nothing to commit.`
       : `${kind} added; selected: ${res.kinds.join(", ")}, primary ${res.primary} — ${describePublish(res, brain)}.`);

@@ -219,7 +219,7 @@ node tools/cortex-claude-docs.mjs --check          # exit 1 if a rule went stale
                                                    #      3 if an index lists a page not seen before
 node tools/cortex-claude-docs.mjs --json
 node tools/cortex-claude-docs.mjs --accept         # record every page now published as seen
-node tools/cortex-claude-docs.mjs --pages <dir>    # read <dir>/<page>.md, llms.txt, platform-llms.txt and blog.html
+node tools/cortex-claude-docs.mjs --pages <dir>    # read <dir>/<page>.md, llms.txt, platform-llms.txt, claude-llms.txt and blog.html
                                                    #      instead of the network
 node tools/cortex-claude-docs.mjs --seen <file>    # the seen-list to read and write
 ```
@@ -240,6 +240,10 @@ reference, so three sections are watched and the rest ignored: `agents-and-tools
 `build-with-claude/prompt-engineering/` and `test-and-evaluate/`. Those are the pages Cortex's
 skills and authoring rules rest on. If the index reads but holds no page in any of the three, the
 sections were renamed, and that is reported as unread instead of as nothing new.
+
+A fourth is `claude.com/docs/llms.txt`, the product docs: the pages on submitting a plugin, on what an
+organisation can block, and on plugins in Claude Desktop and Claude Tag. It is watched by section on
+the same terms; `CLAUDE_SECTIONS` in the script is the list.
 
 Maintainer-only: the daily
 `claude-docs.yml` workflow runs it and opens a `docs-drift` issue. [ADR

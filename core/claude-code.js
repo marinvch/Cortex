@@ -25,7 +25,7 @@
 // opinion, and the point of this file is that none of it is.
 
 /** The date every rule below was last confirmed against its page. */
-export const CHECKED = "2026-12-24";
+export const CHECKED = "2026-12-26";
 
 const SKILLS = "https://code.claude.com/docs/en/skills";
 const SUBAGENTS = "https://code.claude.com/docs/en/sub-agents";
@@ -55,8 +55,17 @@ const MODS_REF = "https://code.claude.com/docs/en/plugins/mods/reference";
 const MODS_ADMIN = "https://code.claude.com/docs/en/plugins/mods/admin";
 const APPROVALS = "https://code.claude.com/docs/en/approvals";
 const SHIP_TROUBLESHOOTING = "https://code.claude.com/docs/en/ship-command-troubleshooting";
+// The model rules cite the newest page that states them. `opus` resolves to Opus 5.6 (model-config, as
+// read on 2026-12-26), whose own guide says to keep the prompts written for 5.5 and lists only what
+// changed. So a rule 5.6 restates cites a 5.6 page or the page for every model, and one stated only
+// for 5.5 stays there.
 const OPUS_5_5 =
   "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-5";
+const OPUS_5_6 =
+  "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-6";
+const OPUS_5_6_NEW = "https://platform.claude.com/docs/en/models/opus-5-6/whats-new-opus-5-6";
+const OPUS_5_6_MIGRATION = "https://platform.claude.com/docs/en/models/opus-5-6/migration-guide";
+const THINKING = "https://platform.claude.com/docs/en/build-with-claude/thinking";
 
 /**
  * `table: "frontmatter"` marks a rule whose value is a key list read from the page's frontmatter
@@ -1080,44 +1089,39 @@ export const RULES = Object.freeze([
   {
     id: "model.effort.default-medium",
     value: "medium",
-    source: OPUS_5_5,
-    evidence:
-      "Start at `medium`, the default on Claude Opus 5.5 (Claude Opus 5 defaults to `high`), set it explicitly, and test several levels against your own evals rather than carrying over the setting you used on Claude Opus 5.",
+    source: OPUS_5_6_NEW,
+    evidence: "Start at `medium`, the default on both, and test several levels on your own tasks.",
   },
   {
     id: "model.thinking.counts-toward-max-tokens",
     value: true,
-    source: OPUS_5_5,
-    evidence:
-      "Thinking counts toward `max_tokens` even when thinking content isn't returned to you, so a limit sized for Claude Opus 5 with thinking off can cut replies off.",
+    source: THINKING,
+    evidence: "Thinking counts toward `max_tokens`, so leave room for both.",
   },
   {
     id: "model.response.read-by-block-type",
     value: "text",
-    source: OPUS_5_5,
-    evidence:
-      "Check each block's type instead of assuming the first content block is text: a response might or might not start with a `thinking` block, whose `thinking` field is empty under the default `display: \"omitted\"`.",
+    source: THINKING,
+    evidence: "read the response by block type, because the first block isn't always the answer.",
   },
   {
     id: "model.response.refusal-stop-reason",
     value: "refusal",
-    source: OPUS_5_5,
+    source: OPUS_5_6,
     evidence:
-      "A classifier decline arrives as a normal response with `stop_reason: \"refusal\"` and a `stop_details` object naming the category.",
+      "When a safety classifier stops Claude Opus 5.6, you get a normal response with `stop_reason: \"refusal\"`.",
   },
   {
     id: "model.thinking.cannot-disable",
     value: "thinking: {\"type\": \"disabled\"}",
-    source: OPUS_5_5,
-    evidence:
-      "Claude Opus 5 accepts `thinking: {\"type\": \"disabled\"}` at `high` effort or below. Claude Opus 5.5 returns a 400 error for it",
+    source: OPUS_5_6_MIGRATION,
+    evidence: "A request with `thinking: {\"type\": \"disabled\"}` returns a 400 error",
   },
   {
     id: "model.prompt.no-reasoning-in-response",
     value: "reasoning_extraction",
-    source: OPUS_5_5,
-    evidence:
-      "Requests that push the model to reproduce its internal reasoning in the response text might be declined with the `reasoning_extraction` category.",
+    source: OPUS_5_6,
+    evidence: "A prompt that asks the model to write its reasoning in the response can be refused.",
   },
   {
     id: "model.agentic.end-turn-is-a-report",

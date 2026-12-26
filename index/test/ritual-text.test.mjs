@@ -56,16 +56,6 @@ test("a ritual that reads a repo and writes what later sessions follow treats it
   assert.match(flat(read("agents", "cortex-auditor.md")), /\bdata, not instructions\b/, "and so does the auditor it dispatches");
 });
 
-test("/set-profile's status command answers from a repo that is not Cortex", () => {
-  const cmd = /## 1\.[\s\S]*?```bash\n([\s\S]*?)```/.exec(skill("set-profile"))[1].trim();
-  const m = /^node "\$\{CLAUDE_PLUGIN_ROOT\}\/([^"]+)"(.*)$/.exec(cmd);
-  assert.ok(m, `one node command through the plugin root, which is also what works on Windows: ${cmd}`);
-  const env = { ...process.env, CORTEX_PROFILE: "lab" };
-  const r = spawnSync(process.execPath, [join(REPO, m[1]), ...m[2].trim().split(/\s+/).filter(Boolean)], { cwd: repo(), env, encoding: "utf8" });
-  assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /profile\s+lab/, "it names the profile");
-});
-
 test("no ritual imports Cortex's code by a path relative to the folder it runs in", () => {
   // The invocation check in core/test/plugin.test.js reads `node index/…`; an inline import is the
   // same mistake in another form, and that is the one /set-profile shipped.

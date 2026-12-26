@@ -29,11 +29,13 @@ A work laptop can run a repo brain on a team; a lab box can hold a personal vaul
 ## 1. Report where things stand
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/tools/cortex-preflight.mjs"
+echo "${CORTEX_PROFILE:-home (default)}"
 ```
 
-It writes nothing. The `profile` line names the world, says `(default)` when nobody declared one,
-and lists what is refused and whether anything may be published. Or read it off the MCP server's startup line, which prints all three axes:
+In PowerShell: `if ($env:CORTEX_PROFILE) { $env:CORTEX_PROFILE } else { "home (default)" }`. That variable is the
+whole answer: Cortex reads the profile from it and from nothing else, so this works in any folder.
+The server may have been started with a different value than this shell has, so when the two could
+differ, read it off the MCP server's startup line, which prints all three axes:
 
 ```
 cortex: profile=home (default) audience=solo (...) mode=vault root=...

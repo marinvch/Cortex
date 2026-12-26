@@ -1,4 +1,4 @@
-# `evals/` — scored tasks for skills, and the outcome harness
+# `evals/` — scored tasks for skills, the routing check, and the outcome harness
 
 Read [`docs/changing-cortex.md`](../docs/changing-cortex.md) first; it holds the invariants that
 apply to every package. [`README.md`](README.md) is the manual for this directory: how to run a
@@ -7,7 +7,7 @@ file holds what must stay true when you change the code here.
 
 Nothing in the product imports from `evals/`, and `evals/` imports nothing from `core/`, `index/` or
 `mcp/`. Its one import from outside is the frontmatter parser in `tools/`, which `triggers.mjs` uses
-to read a ritual's description. `harness/` and `claude.mjs` import nothing from outside `evals/` at
+to read a ritual's description, for itself and for `router.mjs`. `harness/` and `claude.mjs` import nothing from outside `evals/` at
 all, and `test/harness-run.test.mjs` checks both directions.
 
 ## The rules
@@ -30,12 +30,15 @@ all, and `test/harness-run.test.mjs` checks both directions.
   `node evals/generate.mjs <skill>`; `node evals/generate.mjs --check` fails in CI if a file differs
   from what its seeds write. Importing `generate.mjs` writes nothing. Only running it does, and a
   test checks that.
-- **A model run never happens in CI.** `run.mjs` and `harness/run.mjs` refuse one when `CI` is set,
-  and CI runs `--check` only. Tests pass a stub as `deps.call`, or as `deps.session` for the
+- **A model run never happens in CI.** `run.mjs`, `router.mjs`, `harness/run.mjs` and
+  `harness/capture.mjs` refuse one when `CI` is set, and CI runs `--check` only. Tests pass a stub as `deps.call`, or as `deps.session` for the
   harness. Do not add a test that needs the `claude` binary.
 - **A baseline is recorded, never typed.** `node evals/run.mjs <skill> --record` writes it, and
   refuses a drop past the limits unless `--accept-drop` gives a reason. `triggers.mjs --record`
-  refuses to lower its number at all.
+  refuses to lower its number at all. The README's table of baselines is checked against the files.
+- **The routing check has no prompts of its own and gates nothing.** `router.mjs` builds its cases from
+  `triggers/` into the gitignored `router/`. A run that ended on anything but the turn limit is refused,
+  because `claude plugin eval` scores an API error as 0.
 
 ## The outcome harness (`harness/`)
 
@@ -47,9 +50,15 @@ prints rests on the rules below. [`README.md`](README.md#the-outcome-harness) sa
   with-arm adds `CONTEXT_LAYER`. Do not build an arm any other way, and do not add a file to one
   arm outside that list: a second difference would be measured as if the layer had made it.
   `test/harness-fixture.test.mjs` compares the two built trees whole.
-- **The launch is the same in both arms.** The prompt, `sessionArgs()` and `SESSION_ENV` never read
-  the arm. Only the working directory differs, and its path does not name the arm. Neither does any
-  file or the commit.
+- **The launch is the same in every arm.** The prompt, `sessionArgs()` and `SESSION_ENV` never read
+  the arm. Only the working directory differs, and its path does not name the arm. Neither does the
+  commit or any file, except that a generated layer may name the tool that wrote it.
+- **A generated layer is captured, never edited.** `capture.mjs` writes `fixture/generated/<arm>.json`
+  from one real session, documents only, and `sha256` pins it. A layer that reads badly is a result.
+  Capture again when the generator changed, not to get a better one. The build refuses a layer
+  written for another base tree, so a fixture change means a new capture of both.
+- **`COMPARISONS` lists every pair a four-arm run is read for**, fixed before its first session. The
+  thresholds are the two-arm ones. Do not add a pair after seeing a result.
 - **No base file states a rule.** Each rule in `RULES` keeps a list of `phrases` beside its
   sentence, and a test fails if a base file carries one. The code may hold a rule's *evidence* (a
   helper, a pattern to copy), and it must: a task only a reader of the layer could pass is rigged.
@@ -71,8 +80,8 @@ prints rests on the rules below. [`README.md`](README.md#the-outcome-harness) sa
 - **`RESULTS.md` is append-only and written by `run.mjs --record`.** Never edit a section, and never
   add a flag that takes a count. The reading comes from `reading()`, whose thresholds were fixed
   before the first session. Changing one after a result is in is choosing the reading.
-- **A change to a fixture file or a prompt raises `FIXTURE_VERSION`.** The version and both tree
-  hashes go into every record, and `--resume` refuses a run made on another.
+- **A change to a fixture file or a prompt raises `FIXTURE_VERSION`.** The version and every arm's tree
+  hash go into the record, and `--resume` refuses a run made on another.
 - **The reference patches fail loudly.** `applyPatch` throws when its text to replace is absent or
   repeated, so a fixture edit that outdates a patch breaks a test instead of a measurement.
 

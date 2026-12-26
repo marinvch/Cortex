@@ -1,11 +1,11 @@
 {
   "skill": "setup-repo",
-  "bodySha256": "65849b5b41ab87b7d6d5975ef463f3074b0ee029eba1faad6367eb628cd5e0e1",
+  "bodySha256": "93a4021cff456e09ce6529f2e6667ee8286c218aa3d5ec60934d39e7440eefe2",
   "split": "test",
   "n": 14,
   "hard": 1,
   "soft": 1,
   "model": "claude-sonnet-5",
   "effort": "medium",
-  "recordedAt": "2026-12-13T10:45:13.343Z"
+  "recordedAt": "2026-12-26T10:42:33.220Z"
 }

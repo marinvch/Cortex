@@ -190,7 +190,7 @@ Cortex will write, in one pass:
   Refresh   .claude/skills/type-check/SKILL.md — lines 8, 55 (no tests; a moved path);
             edited since it was written, 2 commits
   Update    .claude/hooks/protected-paths.sh, CLAUDE.md § Working as a team (templates changed)
-  Ask each  REVIEW.md — you edited it and its template changed (diff shown above)
+  Ask each  REVIEW.md — state `conflict`: you edited it and its template changed (diff above)
 
   After this pass, waiting on history: evals (/setup-repo evals), bands.yaml (/setup-repo bands)
   Not now:  enrichment (later), the plugin bundle (no)

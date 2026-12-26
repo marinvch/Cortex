@@ -63,7 +63,7 @@ assert_not_contains "$skill" "rm -rf" "the ritual removes no folder whole"
 assert_contains "$skill" "**Wait for an explicit yes" "and waits for a yes before it deletes"
 
 block() { # $1 = the marker comment that opens the block
-  awk -v m="$1" '/^```/{ if (on) exit; next } index($0, m) { on = 1 } on' "$SKILL"
+  awk -v m="$1" '/^```/{ if (on) exit; next } index($0, m) { on = 1 } on' "$SKILL" | tr -d '\r'
 }
 backup="$(block '# back up')"
 remove="$(block '# remove')"

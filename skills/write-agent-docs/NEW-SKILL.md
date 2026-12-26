@@ -17,9 +17,11 @@ description stays loaded every turn, and other skills can reach it) versus user-
    `review-change` — not `review_helper`. Letters, numbers, hyphens only.
 3. **Write `skills/<name>/SKILL.md`** with frontmatter + a concise body:
    - `name:` the kebab name.
-   - `description:` **triggering conditions only** — start with "Use when…" and list the phrases /
-     situations that should fire it. **Never summarize the workflow in the description** (agents
-     will follow the description and skip the body). Keep it data-free (this file is committed).
+   - `description:` **what the skill does, then when to use it** — one clause saying what comes out
+     of it, its key word first, then `Triggers —` and one phrase per distinct situation, in the words
+     a user would type. Say what, not how: a description that lists the steps gets followed instead
+     of the body. At most 320 characters, no trigger another ritual owns, and data-free (this file
+     is committed). A model-invocable ritual also needs `evals/triggers/<name>.json`.
    - `metadata:` holding `capability:` — `mechanical`, `judgment` or `strong`;
      `node "${CLAUDE_PLUGIN_ROOT}/tools/cortex-capability.mjs"` shows what each tier means. Cortex's
      own keys go under that map, never top-level: Claude Code ignores a top-level key it does not know.
@@ -31,11 +33,12 @@ description stays loaded every turn, and other skills can reach it) versus user-
    - **Follow [[context-engineering]]** when shaping the body — Rules 1–3 especially: principles
      over enumeration, long material in `templates/`, don't restate what the code already says.
 4. **Wire it in** so it's discoverable and runnable:
-   - Add a row to the ritual **table** in `AGENTS.md` (`| /name | when | does |`). If the skill has a
-     non-obvious gotcha — an ordering constraint, or an overlap with a sibling ritual — add it to the
-     "Gotchas worth knowing" list below that table instead of padding the row.
-   - Add a row to the rituals table in `AGENTS.md`. `README.md` shows only a fixed handful of the
-     most-used rituals; change it only when the new ritual belongs in that handful.
+   - Add a row to the ritual **table** in `AGENTS.md` (`| /name | when | does |`), one line, a few
+     words per cell: every session in this repo loads it. An ordering constraint or an overlap with
+     a sibling ritual goes in [`references/choosing-a-ritual.md`](../../references/choosing-a-ritual.md)
+     instead.
+   - `README.md` shows only a fixed handful of the most-used rituals and states the total. Raise the
+     total; add a row only when the new ritual belongs in that handful.
    - Expose it as a slash command: `bash tools/cortex-sync-skills.sh`. Not a hand-rolled `cp -r` —
      that copies once and thereafter never refreshes a changed skill or removes a deleted one, which
      is how the mirror drifted to 22 of 30 skills with 9 stale copies.
@@ -47,7 +50,8 @@ description stays loaded every turn, and other skills can reach it) versus user-
      reaches it because a hook or a git state does, declare that: `reached-by: <the trigger>` under
      `metadata:`. Do not invent a decorative link to turn the check green — that makes the graph agree
      with itself while telling the next reader something false.
-5. **Verify.** Run `bash tools/test/run.sh` — `plugin.test.js` and `skill-graph.test.sh` catch a
+5. **Verify.** Run `node --test core/test/plugin.test.js`, `bash tools/test/run.sh skill`,
+   `bash tools/test/run.sh ritual-table` and `node evals/run.mjs --check`. They catch a
    missing capability floor, a table row that names no skill, and a stranded ritual. Then read it
    back with fresh eyes: does the description trigger on the right phrases? Are the steps followable
    by an agent with zero context? For a rigorous or discipline-enforcing skill,
@@ -56,7 +60,7 @@ description stays loaded every turn, and other skills can reach it) versus user-
 
 ## Don't
 - Don't write a narrative ("how I solved it once") — write the reusable technique.
-- Don't summarize the process in the `description:` — it belongs in the body.
+- Don't put the steps in the `description:` — they belong in the body.
 - Don't put personal/business facts in the committed skill (privacy firewall).
 - Don't build heavy tooling here — Cortex skills are plain files. Need eval/benchmark rigor? Use the
   `skill-creator` **plugin** (shipped in the Core bundle) or `superpowers:writing-skills`.

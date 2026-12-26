@@ -41,7 +41,9 @@ The command looks for nothing else, so an empty list is not "no engine". Two mor
 
 **The files, one at a time.** The engine also wrote into folders other tools use:
 `.github/agents/`, `.github/instructions/` and `.github/skills/` are where Copilot keeps a team's
-own files. So the folder proves nothing. This reads each file and writes nothing:
+own files. So the folder proves nothing. This reads each file there, in `.github/copilot/` and in
+the engine's own two directories, plus `.github/COPILOT_CONTEXT.md`, `.github/workflows/ai-os-*.yml`,
+`.vscode/*.chatprompt.md` and `.vscode/toolsets.json`. It writes nothing:
 
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/skills/migrate-legacy-engine/engine-files.mjs" .

@@ -29,16 +29,17 @@ A work laptop can run a repo brain on a team; a lab box can hold a personal vaul
 ## 1. Report where things stand
 
 ```bash
-node -e "import('./core/profile.js').then(m=>{const r=m.resolveProfile({env:process.env});console.log(r.profile, '('+r.source+')');console.log(r.policy.summary)})"
+node "${CLAUDE_PLUGIN_ROOT}/tools/cortex-preflight.mjs"
 ```
 
-Or read it off the MCP server's startup line, which prints all three axes:
+It writes nothing. The `profile` line names the world, says `(default)` when nobody declared one,
+and lists what is refused and whether anything may be published. Or read it off the MCP server's startup line, which prints all three axes:
 
 ```
 cortex: profile=home (default) audience=solo (...) mode=vault root=...
 ```
 
-`source=default` means nobody declared one, so it fell back to `home`. Say that plainly — a default
+`(default)` means nobody declared one, so it fell back to `home`. Say that plainly — a default
 is not a decision, and the user may not have realised they were relying on it.
 
 ## 2. Set it, if it is wrong

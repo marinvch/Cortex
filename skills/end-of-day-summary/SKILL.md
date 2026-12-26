@@ -47,6 +47,11 @@ Worth writing:
   run. This file is read back months later by `/whats-changed` and by `recall`; a pasted command with
   its arguments is the one line that ages into an instruction.
 
+**Which store.** Claude Code's own auto memory stays on this machine and belongs to one user. A
+preference of the user's or a fact about their setup goes there and never here. A lesson about the
+code goes here, where teammates get it on their next pull. When auto memory already holds one, write
+it here and leave the private copy to the user; do not copy the rest across.
+
 Not worth writing: a restatement of the diff, a task list, anything the code already says.
 
 Append through the memory CLI so the write goes through the gate:

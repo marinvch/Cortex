@@ -1,7 +1,7 @@
 ---
 type: reference
 title: Cross-agent & teams — how Cortex works with Claude, Copilot, Gemini
-updated: 2026-06-27
+updated: 2026-12-26
 tags: [reference, teams, agents]
 ---
 
@@ -79,11 +79,27 @@ one. So personal knowledge never crosses people — only the project brain is sh
    └─────────────────────────────────────┘        never shared unless copied by hand
 ```
 
+### Claude Code's auto memory is a third store
+
+Claude Code also keeps notes of its own, per user and on one machine. Nobody reviews them and no
+teammate gets them. Which fact goes where:
+
+| The fact is about | It goes in |
+|---|---|
+| you, your preferences, this machine | auto memory |
+| the code: why it is this way, what it cost to learn | `.cortex/memory/`, by `/end-of-day-summary` |
+| a rule every session must hold | `AGENTS.md`, root or scoped |
+| a decision that is costly to undo | `docs/adr/`, by `/define-terms` |
+
+One fact, one store. A lesson about the code that sits only in auto memory is lost to everyone else.
+
 ### Keeping the shared brain healthy in a team
 - **One source of truth.** Only `AGENTS.md` holds real content; shims just point to it.
 - **Update it in pull requests.** When conventions or architecture change, edit `AGENTS.md` in the
   same PR — code review keeps it honest, like any other file.
-- **Decisions go in `docs/decisions.md`** (committed) so the whole team sees why a call was made.
+- **Decisions go in `docs/adr/`** (committed, one file each, written by `/define-terms`), so the
+  whole team sees why a call was made and every ritual that reads decisions finds them. A repo that
+  already has a `docs/decisions.md` keeps it as history and adds new ones to the ADR directory.
 - **Skills are a bonus, not a requirement.** Claude users get `/plan-feature`; others just follow
   the same rules written in `AGENTS.md`. No one is blocked by their tool choice.
 

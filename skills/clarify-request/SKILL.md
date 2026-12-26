@@ -73,8 +73,17 @@ ritual.
 3. **Synthesize one prompt:** `[ACTION] [COMPONENT] [in DOMAIN] [with CONSTRAINTS] -> [RITUAL]`
 4. **Confirm.** Show it, wait for a one-word yes or an adjustment. One adjustment round, then go.
    Never act on an unconfirmed prompt.
-5. **Save** to `docs/prompts/YYYY-MM-DD-<slug>.md` — slug is kebab-case from 3–5 of the most
-   specific words of the *optimized* prompt. If the file exists, append another block.
+5. **Save** to `.cortex/index/prompts/YYYY-MM-DD-<slug>.md` — slug is kebab-case from 3–5 of the
+   most specific words of the *optimized* prompt. If the file exists, append another block. A raw
+   prompt names clients, people and plans, so ask git first, and write only when it exits 0:
+
+   ```bash
+   git check-ignore -q ".cortex/index/prompts/<file>.md"
+   ```
+
+   Any other exit means this repo would commit the file, or was never indexed. Then skip the record
+   and go on: it is a note for later, not part of the work. Never create `.cortex/` for it. It lives
+   beside the index, so deleting the index deletes it too.
 6. **Route** to the ritual named in the synthesis.
 
 ## Routing
@@ -111,4 +120,4 @@ ritual: superpowers:brainstorming
 - Don't fire on slash commands, confirmations, or mid-flow replies.
 - Don't act on a prompt the user hasn't confirmed.
 - Don't optimize a prompt that is already precise — silence is the correct output.
-- Don't write the record anywhere but `docs/prompts/` (gitignored; keeps the privacy firewall).
+- Don't write the record anywhere git does not ignore. It holds the user's words verbatim.

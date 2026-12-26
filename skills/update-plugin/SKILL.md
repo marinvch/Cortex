@@ -42,8 +42,12 @@ marketplace is a git clone that pulls happily and changes nothing about what run
 
 1. Update the marketplace — it is the git clone the installer reads from.
 2. Update the **installed** plugin.
-3. **Restart the session.** A running session holds the skills it loaded at start; no update reaches
-   it in place.
+3. Have the user type this in the running session. It loads the new version there; a session started
+   afterwards has it already ([plugin loading](https://code.claude.com/docs/en/plugins/loading)):
+
+   ```
+   /reload-plugins
+   ```
 
 Prefer the `/plugin` UI or `claude plugin` CLI over hand-editing anything under `~/.claude/plugins/`
 — the registry there is the installer's bookkeeping, and a hand-edited entry disagrees with the
@@ -60,11 +64,20 @@ precisely a change that looked applied and was not, so an update reported as don
 evidence you already had. If the number did not move, the update did not take; find out why rather
 than repeating it.
 
-## 4. In this checkout, the mirror too
+## 4. Working on Cortex itself: load the checkout, not a copy
 
-`skills/` is canonical and is what an installed plugin loads. `.claude/skills/` is a gitignored,
-machine-local mirror exposing the rituals as slash commands **in this checkout only** — and because
-it is gitignored, nothing keeps it current.
+```bash
+claude --plugin-dir <path to the checkout>
+```
+
+This loads the checkout as the plugin for one session, over an installed copy of the same name. For
+every session, add the checkout as a marketplace by its path (`/plugin marketplace add <path>`) and
+install from it; it shares the name `cortex` with the published one and takes its place. Either way
+no cache sits between you and the file: an edit is live after the same reload, with no version bump.
+
+**The mirror is the older way**, for a checkout opened without the plugin. `.claude/skills/` is a
+gitignored copy that exposes the rituals as slash commands in this checkout, and nothing keeps it
+current.
 
 ```bash
 bash "${CLAUDE_PLUGIN_ROOT}/tools/cortex-sync-skills.sh" --check   # report drift, change nothing
@@ -74,13 +87,14 @@ bash "${CLAUDE_PLUGIN_ROOT}/tools/cortex-sync-skills.sh"           # sync
 Not a hand-rolled `cp -r`: that copies once and thereafter never refreshes a changed skill or removes
 a deleted one, which is how the mirror drifted to 22 of 30 skills with 9 stale copies.
 
-Working from a checkout rather than an install? Then the mirror is the only copy that matters and
-steps 1–3 do not apply. `cortex-plugin-check.mjs` says so rather than inventing a version.
+When the mirror is what runs, steps 1–3 do not apply, and `cortex-plugin-check.mjs` says so rather
+than inventing a version.
 
 ## Gotchas
 
-- **A skill edit needs a restart even in this checkout.** Syncing the mirror updates files on disk;
-  the session already loaded the old ones.
+- **A synced mirror needs no restart.** Claude Code watches the project's `.claude/skills/` and picks
+  up a changed `SKILL.md` within the session. An edit under `skills/` changes nothing there until
+  the mirror is synced.
 - **If the versions match and the skill still misbehaves, it is the skill.** That is the point of
   checking first — it converts "my change did nothing" from a guess into a fact. `/write-agent-docs`,
   in its `NEW-SKILL.md` step 5, is where a skill gets read back and tested.

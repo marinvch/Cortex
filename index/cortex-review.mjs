@@ -24,12 +24,13 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { reviewContext, citationDrift } from "./lib/review.mjs";
-import { changedDiff, changedFiles, failureLines, gitReader } from "./lib/changed.mjs";
+import { changedDiff, changedFiles, failureLines, gitReader, zPaths } from "./lib/changed.mjs";
 import { loweredBar } from "./lib/lowered-bar.mjs";
 import { manifestOf, newDependencies } from "./lib/new-dependency.mjs";
 import { instructionText } from "./lib/instruction-text.mjs";
 import { ruleLedger } from "./lib/rule-ledger.mjs";
 import { openTarget } from "./lib/open.mjs";
+import { byText } from "./lib/order.mjs";
 
 // Bare arguments are FILE PATHS, so the root comes from `--root`. The index is required: this
 // command reads the context layer back against the graph, and there is no honest half-answer.
@@ -174,12 +175,9 @@ if (args.citations) {
   const renameMap = () => {
     if (renames) return renames;
     renames = new Map();
-    const out = git(["log", "-M", "--diff-filter=R", "--name-status", "--format="]) ?? "";
-    // Newest first, so the first record for a source is its latest destination.
-    for (const line of out.split("\n")) {
-      const m = line.match(/^R\d*\t(.+)\t(.+)$/);
-      if (m && !renames.has(m[1])) renames.set(m[1], m[2]);
-    }
+    const cells = zPaths(git(["log", "-M", "--diff-filter=R", "--name-status", "-z", "--relative", "--format="]));
+    // `R100`, old, new. Newest first, so the first record for a source is its latest destination.
+    for (let i = 0; i + 2 < cells.length; i += 3) if (!renames.has(cells[i + 1])) renames.set(cells[i + 1], cells[i + 2]);
     return renames;
   };
   const findRename = (cited) => {
@@ -220,7 +218,7 @@ if (args.citations) {
       byDoc.get(f.doc).push(f);
     }
     let patch = "";
-    for (const [doc, group] of [...byDoc].sort((a, b) => a[0].localeCompare(b[0]))) {
+    for (const [doc, group] of [...byDoc].sort((a, b) => byText(a[0], b[0]))) {
       const lines = (readText(doc) ?? "").split("\n");
       patch += `--- a/${doc}\n+++ b/${doc}\n`;
       for (const f of group.sort((a, b) => a.line - b.line)) {

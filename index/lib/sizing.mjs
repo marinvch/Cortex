@@ -33,6 +33,7 @@ import { layerKeyFor } from "./layers.mjs";
 import { blindLanguageSet } from "./imports.mjs";
 import { categoryOf, detectLanguage, isTestPath } from "./langs.mjs";
 import { normalizeChangedPath } from "./changed.mjs";
+import { byText } from "./order.mjs";
 
 /**
  * Where a task stops being one agent's job. PROVISIONAL — every value.
@@ -95,7 +96,7 @@ export function scopedBriefs(index) {
     .map((f) => f.path)
     .filter((p) => p.endsWith("/AGENTS.md"))
     .map((path) => ({ dir: path.slice(0, -"/AGENTS.md".length), path }))
-    .sort((a, b) => b.dir.length - a.dir.length || a.dir.localeCompare(b.dir));
+    .sort((a, b) => b.dir.length - a.dir.length || byText(a.dir, b.dir));
 }
 
 /**

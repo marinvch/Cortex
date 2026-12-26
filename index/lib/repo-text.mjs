@@ -49,6 +49,7 @@ import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 import { MAX_INDEXED_BYTES } from "./walk.mjs";
+import { byText } from "./order.mjs";
 
 /** The single cap. It is the Index's own ceiling — see decision 1 above. */
 export const MAX_TEXT_BYTES = MAX_INDEXED_BYTES;
@@ -90,7 +91,7 @@ function makeSource({ available, cap, load }) {
     get unread() {
       return [...unread.entries()]
         .map(([path, reason]) => ({ path, reason }))
-        .sort((a, b) => a.path.localeCompare(b.path));
+        .sort((a, b) => byText(a.path, b.path));
     },
     /** The cap hits alone — the subset a caller is obliged to surface, since this module chose it. */
     get oversized() {

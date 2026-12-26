@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { execFileSync } from "node:child_process";
+import { gitReader, NAME_ARGS, zPaths } from "./changed.mjs";
 import { listFiles, MAX_INDEXED_BYTES } from "./walk.mjs";
 import { repoText } from "./repo-text.mjs";
 import { detectLanguage, categoryOf, isTestPath, isEntryPath, isEntrySource } from "./langs.mjs";
@@ -20,14 +20,8 @@ import { byText } from "./order.mjs";
 // without importing the builder, and re-exported here because this is where callers look for it.
 export { INDEX_VERSION } from "./format.mjs";
 
-function git(root, args) {
-  try {
-    // execFileSync with an argument array — never a shell string, so repo paths can't inject.
-    return execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
-  } catch {
-    return null;
-  }
-}
+/** git's answer, or null when it had none. Through the one runner, whose buffer holds a long history. */
+const git = (root, args) => gitReader(root)(args).out ?? null;
 
 /**
  * Commit counts per file, and the window they were counted over.
@@ -48,21 +42,17 @@ function git(root, args) {
  */
 export function hotspots(root, { since = "3 months ago" } = {}) {
   let window = since;
-  let out = git(root, ["log", `--since=${since}`, "--name-only", "--pretty=format:"]);
-  if (out !== null && !out.trim()) {
-    const all = git(root, ["log", "--name-only", "--pretty=format:"]);
-    if (all && all.trim()) {
+  let out = git(root, ["log", `--since=${since}`, ...NAME_ARGS, "--pretty=format:"]);
+  if (out !== null && !zPaths(out).length) {
+    const all = git(root, ["log", ...NAME_ARGS, "--pretty=format:"]);
+    if (all && zPaths(all).length) {
       out = all;
       window = "all history";
     }
   }
   const counts = new Map();
   if (!out) return { counts, window: out === null ? null : window };
-  for (const line of out.split("\n")) {
-    const p = line.trim();
-    if (!p) continue;
-    counts.set(p, (counts.get(p) || 0) + 1);
-  }
+  for (const p of zPaths(out)) counts.set(p, (counts.get(p) || 0) + 1);
   return { counts, window };
 }
 
@@ -250,8 +240,8 @@ export function buildIndex(root, opts = {}) {
       // vendored, or they will read a number about another team's code as a number about theirs.
       vendored: vendoredStats(files),
     },
-    files: files.sort((a, b) => a.path.localeCompare(b.path)),
-    edges: edges.sort((a, b) => a.from.localeCompare(b.from) || a.to.localeCompare(b.to)),
+    files: files.sort((a, b) => byText(a.path, b.path)),
+    edges: edges.sort((a, b) => byText(a.from, b.from) || byText(a.to, b.to)),
     // Directory groupings. Named `areas` because that is what they are — the CLI and the
     // findings report had said so for releases while the field still claimed to be layering.
     areas: inferAreas(files),

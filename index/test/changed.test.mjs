@@ -24,25 +24,25 @@ test("explicit paths need no git at all", () => {
 });
 
 test("--staged reads the index, and falls back to the worktree when nothing is staged", () => {
-  const staged = changedFiles("/x", { staged: true, git: stub({ "diff --cached --name-only": "a.js\n" }) });
+  const staged = changedFiles("/x", { staged: true, git: stub({ "diff --cached --name-only -z --relative": "a.js\0" }) });
   assert.deepEqual(staged.files, ["a.js"]);
 
   // Someone mid-edit asking "what does this touch" means their working tree. An empty answer here
   // would read as "nothing depends on this", which is the dangerous direction.
   const worktree = changedFiles("/x", {
     staged: true,
-    git: stub({ "diff --cached --name-only": "", "diff --name-only": "b.js\n" }),
+    git: stub({ "diff --cached --name-only -z --relative": "", "diff --name-only -z --relative": "b.js\0" }),
   });
   assert.deepEqual(worktree.files, ["b.js"]);
 });
 
 test("--since tries the merge-base diff, then the bare ref", () => {
-  const three = changedFiles("/x", { since: "HEAD~3", git: stub({ "diff --name-only HEAD~3...HEAD": "a.js\n" }) });
+  const three = changedFiles("/x", { since: "HEAD~3", git: stub({ "diff --name-only -z --relative HEAD~3...HEAD": "a.js\0" }) });
   assert.deepEqual(three.files, ["a.js"]);
 
   const two = changedFiles("/x", {
     since: "HEAD~3",
-    git: stub({ "diff --name-only HEAD~3...HEAD": new Error("no merge base"), "diff --name-only HEAD~3": "b.js\n" }),
+    git: stub({ "diff --name-only -z --relative HEAD~3...HEAD": new Error("no merge base"), "diff --name-only -z --relative HEAD~3": "b.js\0" }),
   });
   assert.deepEqual(two.files, ["b.js"]);
   assert.deepEqual(two.failures, [], "a probe the fallback recovers from is not a failure worth reporting");
@@ -50,15 +50,15 @@ test("--since tries the merge-base diff, then the bare ref", () => {
 
 test("an empty diff and a failed diff are different facts", () => {
   // The whole reason this module exists. Both produce zero files; only one means the tree is clean.
-  const clean = changedFiles("/x", { since: "HEAD~1", git: stub({ "diff --name-only HEAD~1...HEAD": "" }) });
+  const clean = changedFiles("/x", { since: "HEAD~1", git: stub({ "diff --name-only -z --relative HEAD~1...HEAD": "" }) });
   assert.deepEqual(clean.files, []);
   assert.deepEqual(clean.failures, [], "an empty diff is an answer");
 
   const broken = changedFiles("/x", {
     since: "HEAD~99999",
     git: stub({
-      "diff --name-only HEAD~99999...HEAD": new Error("fatal: bad revision"),
-      "diff --name-only HEAD~99999": new Error("fatal: bad revision"),
+      "diff --name-only -z --relative HEAD~99999...HEAD": new Error("fatal: bad revision"),
+      "diff --name-only -z --relative HEAD~99999": new Error("fatal: bad revision"),
     }),
   });
   assert.deepEqual(broken.files, [], "the file list is empty either way");
@@ -73,7 +73,7 @@ test("a failure on one source does not discard what another source found", () =>
   const r = changedFiles("/x", {
     paths: ["kept.js"],
     since: "bad",
-    git: stub({ "diff --name-only bad...HEAD": new Error("fatal: bad revision"), "diff --name-only bad": new Error("fatal: bad revision") }),
+    git: stub({ "diff --name-only -z --relative bad...HEAD": new Error("fatal: bad revision"), "diff --name-only -z --relative bad": new Error("fatal: bad revision") }),
   });
   assert.deepEqual(r.files, ["kept.js"]);
   assert.equal(r.failures.length, 1);
@@ -82,7 +82,7 @@ test("a failure on one source does not discard what another source found", () =>
 test("--staged reports a failure only when both the index and the worktree fail", () => {
   const r = changedFiles("/x", {
     staged: true,
-    git: stub({ "diff --cached --name-only": new Error("not a git repository"), "diff --name-only": new Error("not a git repository") }),
+    git: stub({ "diff --cached --name-only -z --relative": new Error("not a git repository"), "diff --name-only -z --relative": new Error("not a git repository") }),
   });
   assert.equal(r.failures.length, 1);
   assert.equal(r.failures[0].source, "--staged");
@@ -92,7 +92,7 @@ test("paths are deduped across sources", () => {
   const r = changedFiles("/x", {
     paths: ["a.js"],
     since: "HEAD~1",
-    git: stub({ "diff --name-only HEAD~1...HEAD": "a.js\nb.js\n" }),
+    git: stub({ "diff --name-only -z --relative HEAD~1...HEAD": "a.js\0b.js\0" }),
   });
   assert.deepEqual(r.files, ["a.js", "b.js"]);
 });
@@ -125,7 +125,7 @@ test("the real runner never throws, and says why when git refuses", () => {
 test("a branch's changes are read from the merge base, so my own commits are not counted as theirs", () => {
   // `HEAD...ref` is what the other branch did since the two diverged. A two-dot or bare diff would
   // include every commit I made too, and report my own files as their overlap with me.
-  const r = branchChanges("/x", "feat/other", { git: stub({ "diff --name-only HEAD...feat/other": "a.js\nb.js\n" }) });
+  const r = branchChanges("/x", "feat/other", { git: stub({ "diff --name-only -z --relative HEAD...feat/other": "a.js\0b.js\0" }) });
   assert.deepEqual(r.files, ["a.js", "b.js"]);
   assert.deepEqual(r.failures, []);
 });
@@ -133,7 +133,7 @@ test("a branch's changes are read from the merge base, so my own commits are not
 test("a ref git cannot resolve is a named failure, not an empty change set", () => {
   // No fallback to a bare diff: without a merge base, "everything that differs" would hand my own
   // work back to me as theirs.
-  const r = branchChanges("/x", "nope", { git: stub({ "diff --name-only HEAD...nope": new Error("fatal: bad revision 'HEAD...nope'") }) });
+  const r = branchChanges("/x", "nope", { git: stub({ "diff --name-only -z --relative HEAD...nope": new Error("fatal: bad revision 'HEAD...nope'") }) });
   assert.deepEqual(r.files, []);
   assert.equal(r.failures.length, 1);
   assert.equal(r.failures[0].source, "--against-ref nope");
@@ -156,7 +156,7 @@ test("one normaliser for every changed path: separators, ./ and absolute paths i
 
 import { changedDiff } from "../lib/changed.mjs";
 
-const D = "diff -U0 -M --no-color --no-ext-diff";
+const D = "diff -U0 -M --no-color --no-ext-diff --relative";
 
 test("the diff comes from the same sources, by the same fallbacks, as the file list", () => {
   assert.equal(changedDiff("/x", { staged: true, git: stub({ [`${D} --cached`]: "STAGED\n" }) }).diff, "STAGED\n");
@@ -182,14 +182,14 @@ test("a diff git could not read is a failure, never an empty diff", () => {
 });
 
 test("a wide diff of some paths reads the same side of --staged as the whole change set", () => {
-  const W = "--literal-pathspecs diff -U100000 -M --no-color --no-ext-diff";
+  const W = "--literal-pathspecs diff -U100000 -M --no-color --no-ext-diff --relative";
   const opts = { context: 100000, only: ["package.json"] };
   // Something is staged, though not the manifest: the index is the side, so the manifest's
   // unstaged edit is not read.
-  const staged = stub({ [`${W} --cached -- package.json`]: "", "diff --cached --name-only": "src/a.js\n", [`${W} -- package.json`]: "WORKTREE\n" });
+  const staged = stub({ [`${W} --cached -- package.json`]: "", "diff --cached --name-only -z --relative": "src/a.js\0", [`${W} -- package.json`]: "WORKTREE\n" });
   assert.equal(changedDiff("/x", { staged: true, git: staged, ...opts }).diff, "");
   // Nothing staged at all: the worktree, as for the narrow diff.
-  const none = stub({ [`${W} --cached -- package.json`]: "", "diff --cached --name-only": "", [`${W} -- package.json`]: "WORKTREE\n" });
+  const none = stub({ [`${W} --cached -- package.json`]: "", "diff --cached --name-only -z --relative": "", [`${W} -- package.json`]: "WORKTREE\n" });
   assert.equal(changedDiff("/x", { staged: true, git: none, ...opts }).diff, "WORKTREE\n");
   assert.equal(changedDiff("/x", { since: "main", git: stub({ [`${W} main...HEAD -- package.json`]: "MERGE\n" }), ...opts }).diff, "MERGE\n");
   assert.equal(changedDiff("/x", { paths: ["package.json", "src/a.js"], git: stub({ [`${W} HEAD -- package.json`]: "NAMED\n" }), ...opts }).diff, "NAMED\n");

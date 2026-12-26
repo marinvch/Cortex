@@ -5,6 +5,7 @@
 // because the `graph` MCP tool names the same areas the graph report does; re-exported here.
 
 import { TRANSPARENT, layerKeyFor } from "../../core/path-kinds.js";
+import { byText } from "./order.mjs";
 
 export { layerKeyFor };
 
@@ -28,7 +29,7 @@ export function inferAreas(files) {
   }
 
   const layers = [];
-  for (const [key, paths] of [...byKey.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+  for (const [key, paths] of [...byKey.entries()].sort((a, b) => byText(a[0], b[0]))) {
     layers.push({
       id: `area:${kebab(key)}`,
       name: key,
@@ -100,5 +101,5 @@ export function briefCandidates(files, { minFiles = 5, tested = null } = {}) {
       reasons,
     });
   }
-  return out.sort((a, b) => b.score - a.score || a.dir.localeCompare(b.dir));
+  return out.sort((a, b) => b.score - a.score || byText(a.dir, b.dir));
 }

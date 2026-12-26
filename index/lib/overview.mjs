@@ -20,6 +20,7 @@ import { list as listMemory, recent as recentMemory } from "../../core/memory.js
 import { resolveProfile } from "../../core/profile.js";
 import { gitReader } from "./changed.mjs";
 import { analyse } from "./findings.mjs";
+import { byText } from "./order.mjs";
 
 const DAY = 86_400;
 export const CHURN_DAYS = 30;
@@ -158,7 +159,7 @@ function readFindings(index, root) {
     for (const f of all) if (f.severity in counts) counts[f.severity] += 1;
     const rank = (f) => SEVERITIES.indexOf(f.severity);
     const top = [...all]
-      .sort((a, b) => rank(a) - rank(b) || String(a.kind).localeCompare(String(b.kind)))
+      .sort((a, b) => rank(a) - rank(b) || byText(String(a.kind), String(b.kind)))
       .slice(0, 3)
       .map((f) => ({ severity: f.severity, kind: f.kind, title: f.title }));
     return { counts, total: all.length, top };

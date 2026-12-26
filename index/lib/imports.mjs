@@ -5,6 +5,7 @@
 // The statements one pattern cannot hold (Python, Go, Rust, PHP) are read in lib/import-scan.mjs.
 
 import { goImports, phpImports, pythonImports, rustImports } from "./import-scan.mjs";
+import { byText } from "./order.mjs";
 
 const JS_PATTERNS = [
   /\bimport\s+[^'"()]*?\bfrom\s*['"]([^'"]+)['"]/g,
@@ -511,7 +512,7 @@ function exportTargets(exp, key) {
   if (!keys.some((k) => k.startsWith("."))) return key === "." ? exportLeaves(exp) : [];
   if (Object.prototype.hasOwnProperty.call(exp, key)) return exportLeaves(exp[key]);
   const out = [];
-  for (const k of keys.filter((x) => x.includes("*")).sort((a, b) => b.length - a.length || a.localeCompare(b))) {
+  for (const k of keys.filter((x) => x.includes("*")).sort((a, b) => b.length - a.length || byText(a, b))) {
     const [pre, post] = [k.slice(0, k.indexOf("*")), k.slice(k.indexOf("*") + 1)];
     if (key.length >= pre.length + post.length && key.startsWith(pre) && key.endsWith(post)) {
       const star = key.slice(pre.length, key.length - post.length);

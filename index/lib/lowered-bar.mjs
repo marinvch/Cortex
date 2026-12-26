@@ -22,6 +22,7 @@
 //
 // Pure: text in, citations out. The caller runs git.
 
+import { unquotePath } from "./changed.mjs";
 import { categoryOf, detectLanguage, isTestPath } from "./langs.mjs";
 
 const MAX_TEXT = 160;
@@ -136,10 +137,10 @@ export function parseDiff(text) {
       // The header. Paths come from `---`/`+++`, which hold the whole path even when it has spaces.
       // A rename with no content change has neither and no lines to read, so it is dropped below.
       if (line.startsWith("deleted file mode")) file.deleted = true;
-      else if (line.startsWith("--- ")) file.old = line === "--- /dev/null" ? null : line.slice(4).replace(/^a\//, "").replace(/\t$/, "");
+      else if (line.startsWith("--- ")) file.old = line === "--- /dev/null" ? null : unquotePath(line.slice(4).replace(/\t$/, "")).replace(/^a\//, "");
       else if (line.startsWith("+++ ")) {
         if (line === "+++ /dev/null") file.deleted = true;
-        else file.path = line.slice(4).replace(/^b\//, "").replace(/\t$/, "");
+        else file.path = unquotePath(line.slice(4).replace(/\t$/, "")).replace(/^b\//, "");
       }
     }
     const h = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line);

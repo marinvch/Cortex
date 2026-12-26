@@ -20,6 +20,7 @@
 
 import { isContextDoc } from "./context-docs.mjs";
 import { isAdrPath } from "./adr.mjs";
+import { byText } from "./order.mjs";
 
 // isContextDoc is imported from context-docs.mjs, which owns the vocabulary for all three readers.
 // This module keeps its purity: it classifies INDEXED PATHS and never touches the filesystem, which
@@ -76,7 +77,7 @@ export function reviewContext(index, changed, { readText = () => null } = {}) {
     .map(([path, covers]) => ({ path, covers: covers.sort(), dir: dirOf(path), scope: dirOf(path) || "(repo root)" }))
     // Sort on the DIRECTORY, not the display label — "(repo root)" is eleven characters and sorted
     // the root brief ahead of every leaf, which is the exact opposite of "nearest scope first".
-    .sort((a, b) => b.dir.length - a.dir.length || a.path.localeCompare(b.path))
+    .sort((a, b) => b.dir.length - a.dir.length || byText(a.path, b.path))
     // A shim (`CLAUDE.md` holding only `@AGENTS.md`) is the same document under another name.
     // Listing all three makes the root look like three separate authorities.
     .filter((b) => {
@@ -123,7 +124,7 @@ export function reviewContext(index, changed, { readText = () => null } = {}) {
     }
     if (mentions.length) stale.push({ path: doc, mentions: mentions.slice(0, 12), total: mentions.length });
   }
-  stale.sort((a, b) => b.total - a.total || a.path.localeCompare(b.path));
+  stale.sort((a, b) => b.total - a.total || byText(a.path, b.path));
 
   // Glossary terms the change is likely to be about. Defined once in CONTEXT.md by construction
   // (that is the file's whole job), so a changed file whose path carries a defined term is working
@@ -155,7 +156,7 @@ export function reviewContext(index, changed, { readText = () => null } = {}) {
 // stale — and unlike the `stale` pass above, this needs no diff: the file the document names is
 // gone, so no change can ever touch it and seed the check. That is the exact shape of the failure
 // this module's header cites (`mcp/lib/scrub.js`), and the shape the diff-driven pass cannot see.
-export const CITATION_IN_CODE = /`([A-Za-z0-9_.\/-]+)`/g;
+export const CITATION_IN_CODE = /`([\p{L}\p{M}\p{N}_.\/-]+)`/gu;
 export const CITATION_IN_LINK = /\]\(([^)\s]+)\)/g;
 
 /** Paths that are absent by design rather than by drift. */
@@ -251,7 +252,7 @@ export function citationDrift(index, { readText = () => null, findRename = () =>
     }
   }
 
-  findings.sort((a, b) => a.doc.localeCompare(b.doc) || a.line - b.line || a.cited.localeCompare(b.cited));
+  findings.sort((a, b) => byText(a.doc, b.doc) || a.line - b.line || byText(a.cited, b.cited));
   const counts = { provable: 0, suspected: 0, historical: 0 };
   for (const f of findings) counts[f.class]++;
   return { hasContextLayer: contextDocs.length > 0, findings, counts };

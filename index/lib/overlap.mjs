@@ -28,11 +28,10 @@
 //   about yet — but they contribute no edges.
 
 import { normalizeChangedPath } from "./changed.mjs";
-
-const byCodeUnit = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+import { byText as byCodeUnit } from "./order.mjs";
 
 /**
- * A change list, as another session hands it over: one path per line.
+ * A change list, as another session hands it over: one path per line, or NUL-separated as `-z` writes them.
  *
  * Strips a leading BOM, `\r`, surrounding whitespace, blank lines and `#` comment lines. A list
  * written on Windows — Notepad, or `git diff --name-only > list` in PowerShell — arrives with a BOM
@@ -43,7 +42,7 @@ const byCodeUnit = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 export function parseChangeList(text) {
   return String(text)
     .replace(/^﻿/, "")
-    .split(/\r?\n|\r/)
+    .split(/\r?\n|\r|\0/)
     .map((l) => l.trim())
     .filter((l) => l && !l.startsWith("#"));
 }

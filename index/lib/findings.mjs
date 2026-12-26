@@ -12,6 +12,7 @@ import { contextLayer } from "./next.mjs";
 import { claudeSetupFindings } from "./claude-setup.mjs";
 import { leavesNotLoaded, leavesNote, promptAuditNote } from "./instructions.mjs";
 import { glanceLine, graphReport } from "./graph-report.mjs";
+import { byText } from "./order.mjs";
 
 // Findings are PROPOSALS. Nothing here edits a repository — this module returns data and the
 // caller writes exactly one report file. The skill that finds things and the skill that changes
@@ -67,7 +68,7 @@ export function offers(findings) {
     entry.findings.push(f.title);
   }
   return [...byAction.values()].sort(
-    (a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity] || a.action.localeCompare(b.action),
+    (a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity] || byText(a.action, b.action),
   );
 }
 
@@ -597,14 +598,14 @@ export function analyse(index, root, { text = textSource(root, { index }) } = {}
         "low",
         "scan",
         `${oversized.length} file${oversized.length === 1 ? " was" : "s were"} too large to read`,
-        `Above ${MAX_TEXT_BYTES.toLocaleString()} bytes Cortex does not read a file back, so these were not scanned for credentials, not searched for the paths they might name, and — if any is a test — not credited with covering anything. Nothing above is a statement about them. They are usually generated: a bundled client, a data dump, a compiled schema. Marking them \`linguist-generated\` in \`.gitattributes\` says so where Cortex and GitHub both read it.`,
+        `Above ${MAX_TEXT_BYTES.toLocaleString("en-US")} bytes Cortex does not read a file back, so these were not scanned for credentials, not searched for the paths they might name, and — if any is a test — not credited with covering anything. Nothing above is a statement about them. They are usually generated: a bundled client, a data dump, a compiled schema. Marking them \`linguist-generated\` in \`.gitattributes\` says so where Cortex and GitHub both read it.`,
         oversized.map((u) => u.path),
       ),
     );
   }
 
   return out.sort(
-    (a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity] || a.kind.localeCompare(b.kind),
+    (a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity] || byText(a.kind, b.kind),
   );
 }
 
@@ -634,7 +635,7 @@ export function render(index, findings, { day }) {
     "",
     "## The repo at a glance",
     "",
-    `- **${s.files}** files, **${s.lines.toLocaleString()}** lines, **${s.edges}** resolved imports`,
+    `- **${s.files}** files, **${s.lines.toLocaleString("en-US")}** lines, **${s.edges}** resolved imports`,
     `- **${s.tests}** test files`,
     // An empty language map rendered as a bare "- " bullet.
     ...(langs ? [`- ${langs}`] : []),

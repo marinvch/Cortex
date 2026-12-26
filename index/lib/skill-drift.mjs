@@ -50,6 +50,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { premiseGone } from "./skills.mjs";
 import { labelsFor } from "./stack.mjs";
+import { byText } from "./order.mjs";
 
 export const SKILLS_REL = ".claude/skills";
 
@@ -80,7 +81,7 @@ function mirrorFinding(root, name, text) {
 
 // The same shape `citationDrift` accepts, plus a trailing `:line` or `:line-line` — a skill cites
 // `src/x.tsx:10-11` far more often than a brief does, and the line suffix must not hide the path.
-const BACKTICKED = /`([A-Za-z0-9_.\/-]+?)(?::\d+(?:-\d+)?)?`/g;
+const BACKTICKED = /`([\p{L}\p{M}\p{N}_.\/-]+?)(?::\d+(?:-\d+)?)?`/gu;
 
 // A file needs a slash and an extension, exactly as in review.mjs: that rule took a real repo's
 // citation check from 157 findings to 7. A directory needs a trailing slash and two segments —
@@ -110,13 +111,13 @@ function defaultIsIgnored(root) {
   return (paths) => {
     if (!paths.length) return new Set();
     try {
-      const out = execFileSync("git", ["check-ignore", "--no-index", "--stdin"], {
-        cwd: root, input: paths.join("\n") + "\n", encoding: "utf8", stdio: ["pipe", "pipe", "ignore"],
+      const out = execFileSync("git", ["check-ignore", "--no-index", "-z", "--stdin"], {
+        cwd: root, input: paths.join("\0") + "\0", encoding: "utf8", stdio: ["pipe", "pipe", "ignore"],
       });
-      return new Set(out.split(/\r?\n/).filter(Boolean));
+      return new Set(out.split("\0").filter(Boolean));
     } catch (e) {
       // Exit 1 means "none of these is ignored" — still an answer, carried on the error object.
-      if (e && typeof e.stdout === "string") return new Set(e.stdout.split(/\r?\n/).filter(Boolean));
+      if (e && typeof e.stdout === "string") return new Set(e.stdout.split("\0").filter(Boolean));
       return new Set();
     }
   };
@@ -223,7 +224,7 @@ export function listRepoSkills(root) {
     return readdirSync(dir, { withFileTypes: true })
       .filter((e) => e.isDirectory() && existsSync(join(dir, e.name, "SKILL.md")))
       .map((e) => ({ name: e.name, rel: `${SKILLS_REL}/${e.name}/SKILL.md` }))
-      .sort((a, b) => a.name.localeCompare(b.name));
+      .sort((a, b) => byText(a.name, b.name));
   } catch {
     return [];
   }
@@ -474,7 +475,7 @@ export function skillDrift(root, index, { isIgnored = defaultIsIgnored(root), hi
     });
   }
 
-  for (const d of drifted) d.findings.sort((a, b) => a.line - b.line || a.kind.localeCompare(b.kind) || a.cited.localeCompare(b.cited));
+  for (const d of drifted) d.findings.sort((a, b) => a.line - b.line || byText(a.kind, b.kind) || byText(a.cited, b.cited));
   return {
     checked: checked.map((s) => s.name),
     drifted: drifted.filter((d) => d.findings.length).map((d) => ({ skill: d.skill, path: d.path, ...editedSince(history(d.path)), retire: d.retire, findings: d.findings })),

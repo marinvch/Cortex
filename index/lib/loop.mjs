@@ -25,6 +25,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { byText } from "./order.mjs";
 import { labelsFor } from "./stack.mjs";
 import { categoryOf, detectLanguage } from "./langs.mjs";
 import { protectedClaudePath } from "../../core/claude-code.js";
@@ -71,9 +72,11 @@ function githubRemote(root) {
   }
 }
 
+// Without a byte-order mark: Windows PowerShell 5.1 and some editors write one, JSON.parse refuses it,
+// and a manifest that does not parse reads here as one that declares nothing.
 const read = (root, rel) => {
   try {
-    return readFileSync(join(root, rel), "utf8");
+    return readFileSync(join(root, rel), "utf8").replace(/^\uFEFF/, "");
   } catch {
     return null;
   }
@@ -179,7 +182,7 @@ function unmet(row, s) {
 // manifest over the project's own. Evidence the reader can check is the part they will check.
 function byNearness(paths) {
   const depth = (p) => p.split("/").length;
-  return [...paths].sort((a, b) => depth(a) - depth(b) || a.localeCompare(b));
+  return [...paths].sort((a, b) => depth(a) - depth(b) || byText(a, b));
 }
 
 // ---------------------------------------------------------------------------
@@ -1579,7 +1582,7 @@ export const LOOP_ARTIFACTS = [
  * "where does /setup-repo put verifier.md" has one answer.
  */
 export const LOOP_STAMPS = [...LOOP_ARTIFACTS]
-  .sort((a, b) => a.rank - b.rank || a.id.localeCompare(b.id))
+  .sort((a, b) => a.rank - b.rank || byText(a.id, b.id))
   .flatMap((row) => (row.stamps ?? []).map((s) => ({ ...s, row: row.id })));
 
 // ---------------------------------------------------------------------------
@@ -1596,7 +1599,7 @@ export const LOOP_STAMPS = [...LOOP_ARTIFACTS]
  */
 export function loopPlan(root, index = null, overrides = {}) {
   const s = readLoopState(root, index, overrides);
-  const rows = [...LOOP_ARTIFACTS].sort((a, b) => a.rank - b.rank || a.id.localeCompare(b.id));
+  const rows = [...LOOP_ARTIFACTS].sort((a, b) => a.rank - b.rank || byText(a.id, b.id));
 
   const missing = [];
   const present = [];

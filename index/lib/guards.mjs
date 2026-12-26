@@ -148,7 +148,7 @@ function rootEntries(root) {
 
 function packageDeps(root) {
   try {
-    const pkg = JSON.parse(read(root, "package.json") ?? "null");
+    const pkg = JSON.parse((read(root, "package.json") ?? "null").replace(/^\uFEFF/, ""));
     return { ...(pkg?.dependencies ?? {}), ...(pkg?.devDependencies ?? {}) };
   } catch {
     return {};

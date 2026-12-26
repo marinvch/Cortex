@@ -106,7 +106,7 @@ export function teamServed(root, env = process.env) {
     // as the team said every repo of a real workspace belonged to a team named after itself.
     let team = null;
     try {
-      const c = JSON.parse(readFileSync(join(root, ...CONNECTOR_REL.split("/")), "utf8"));
+      const c = JSON.parse(readFileSync(join(root, ...CONNECTOR_REL.split("/")), "utf8").replace(/^\uFEFF/, ""));
       team = typeof c?.team === "string" && c.team.trim() ? c.team : null;
     } catch {
       // A connector that does not parse is still someone connecting this repo to a team.

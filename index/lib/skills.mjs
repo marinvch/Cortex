@@ -14,6 +14,7 @@
 // surfaced; the ritual writes the body, because a useful body quotes this repo's real commands and
 // real paths, and inventing those is exactly the failure a deterministic module cannot detect.
 
+import { byText } from "./order.mjs";
 import { labelsFor } from "./stack.mjs";
 
 const has = (list, id) => Array.isArray(list) && list.includes(id);
@@ -250,7 +251,7 @@ export function proposeSkills(index) {
       const paths = c.paths(s);
       return { id: c.id, title: c.title, rank: c.rank, why: c.why(s), brief: c.brief, paths, pathsLine: pathsLine(paths) };
     })
-    .sort((a, b) => a.rank - b.rank || a.id.localeCompare(b.id));
+    .sort((a, b) => a.rank - b.rank || byText(a.id, b.id));
 }
 
 /**

@@ -2086,3 +2086,46 @@ test("other agents: a broken Codex setup on this machine does not stop the row's
   assert.ok(JSON.parse(fsRead(join(root, ".vscode/mcp.json"), "utf8")).servers.cortex);
   for (const d of [root, home]) rmSync(d, { recursive: true, force: true });
 });
+
+// --- a byte-order mark, and an order that is the same on every machine -----------------------------
+
+// Windows PowerShell 5.1 and some editors save JSON with a UTF-8 byte-order mark, which JSON.parse
+// refuses. Every read here treated that as "declares nothing", so a repo lost its commands in silence.
+test("package.json and settings.json saved with a byte-order mark read the same as without one", () => {
+  const manifest = JSON.stringify({ scripts: { test: "node --test", lint: "eslint .", typecheck: "tsc" }, prettier: {}, dependencies: { prisma: "^5" } });
+  const settings = JSON.stringify({ hooks: { TaskCompleted: [{ hooks: [{ type: "command", command: 'bash "${CLAUDE_PROJECT_DIR}/.claude/hooks/run-tests.sh" || exit 2' }] }] } });
+  const facts = (bom) => {
+    const root = repo(({ put }) => {
+      put("package.json", bom + manifest);
+      put(".claude/settings.json", bom + settings);
+      put(".claude/hooks/run-tests.sh", "exit 0\n");
+    });
+    const s = readLoopState(root, null);
+    const out = {
+      commands: s.commands, fast: s.fastCheck, formatters: s.formatters, taskTests: s.taskTests,
+      safe: s.safeToRun.detected.map((c) => c.command), stacks: s.guards.stacks.map((x) => x.id),
+    };
+    rmSync(root, { recursive: true, force: true });
+    return out;
+  };
+  const plain = facts("");
+  assert.equal(plain.commands.test, "npm test");
+  assert.equal(plain.taskTests, true);
+  assert.deepEqual(plain.stacks, ["prisma"]);
+  assert.deepEqual(facts("\uFEFF"), plain);
+});
+
+test("a connector saved with a byte-order mark still names its team", () => {
+  const root = repo(({ put }) => put(".cortex/connector.json", "\uFEFF" + JSON.stringify({ team: "harbor", project: "p" })));
+  assert.match(teamServed(root, {}).why, /the harbor team's brain/);
+  rmSync(root, { recursive: true, force: true });
+});
+
+test("the manifests the brief row cites are in code-unit order, whatever the machine's language", () => {
+  const root = repo(() => {});
+  const index = { files: [{ path: "a/package.json" }], stats: { files: 1 },
+    stack: { languages: [], frameworks: [], data: [], services: [], test: [], delivery: [], manifests: ["a/package.json", "B/package.json"] } };
+  const brief = loopPlan(root, index).missing.find((e) => e.id === "brief");
+  assert.match(brief.why, /\(B\/package\.json, a\/package\.json\)/, "localeCompare puts a before B");
+  rmSync(root, { recursive: true, force: true });
+});

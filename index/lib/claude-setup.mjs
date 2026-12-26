@@ -220,9 +220,9 @@ function shellWords(cmd) {
 function defaultModeOf(root) {
   return (rel) => {
     try {
-      const out = execFileSync("git", ["ls-files", "-s", "--", rel], {
+      const out = execFileSync("git", ["ls-files", "-s", "-z", "--", rel], {
         cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"],
-      }).trim();
+      }).split("\0")[0];
       if (out) return out.split(/\s+/)[0];
     } catch { /* not a git repo — fall through */ }
     // Untracked: the filesystem only knows the bit on a system that has one.
@@ -254,7 +254,7 @@ function gather(index, root, opts) {
     const marketRoot = posix.dirname(posix.dirname(p));
     let entries;
     try {
-      entries = JSON.parse(read(p))?.plugins;
+      entries = JSON.parse((read(p) ?? "").replace(/^\uFEFF/, ""))?.plugins;
     } catch {
       continue; // not JSON: `claude plugin validate` is what reports that
     }
@@ -956,7 +956,7 @@ const CHECKS = [
     rule: "model.thinking.cannot-disable",
     severity: "medium",
     title: (n) => `${n} request${n === 1 ? "" : "s"} disabling thinking`,
-    what: "Opus 5.5 does not accept thinking disabled; lower the effort level instead.",
+    what: "Opus 5.5 and later do not accept thinking disabled; lower the effort level instead.",
     run: (r) =>
       r.code.flatMap((p) => {
         const src = r.read(p);

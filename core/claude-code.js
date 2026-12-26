@@ -521,7 +521,7 @@ export const RULES = Object.freeze([
   // commands; the page's example is a PreToolUse or PermissionRequest hook on shell commands. The
   // page does not say an `Edit|Write` hook is clear — that is Cortex's reading — so the safe side is
   // kept by code: core/test/claude-code.test.js fails if a stamped matcher reaches Bash or PowerShell.
-  // The one exception is the guards row's Bash hook (#729), which is its own yes/no, off by default,
+  // The one exception is the guards row's hook on Bash and PowerShell (#729), which is its own yes/no, off by default,
   // and whose offer says a watch will not start while it is there; the same test pins all three.
   {
     id: "ship.watch.no-project-hook-on-shell",

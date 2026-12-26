@@ -63,7 +63,6 @@ const OPUS_5_5 =
   "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-5";
 const OPUS_5_6 =
   "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-6";
-const OPUS_5_6_NEW = "https://platform.claude.com/docs/en/models/opus-5-6/whats-new-opus-5-6";
 const OPUS_5_6_MIGRATION = "https://platform.claude.com/docs/en/models/opus-5-6/migration-guide";
 const THINKING = "https://platform.claude.com/docs/en/build-with-claude/thinking";
 
@@ -1089,8 +1088,9 @@ export const RULES = Object.freeze([
   {
     id: "model.effort.default-medium",
     value: "medium",
-    source: OPUS_5_6_NEW,
-    evidence: "Start at `medium`, the default on both, and test several levels on your own tasks.",
+    source: OPUS_5_6,
+    evidence:
+      "Start with `output_config.effort` (java, php: `outputConfig.effort`; csharp, go: `OutputConfig.Effort`) set to `medium`, the default. A level doesn't produce the same amount of thinking as it does on Claude Opus 5.5, so test several on your own tasks, including `low`.",
   },
   {
     id: "model.thinking.counts-toward-max-tokens",

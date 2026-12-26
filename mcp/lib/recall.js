@@ -4,9 +4,6 @@
 // root and joined onto a local `dir`, which bypassed the path guard without ever writing
 // `join(root, …)` — the kind of hole a syntactic check cannot see.
 
-import { existsSync } from "node:fs";
-import { join } from "node:path";
-import { repoTop } from "./gitsync.js";
 import { slugify } from "./slug.js";
 import { byText } from "./text.js";
 import { openVault } from "./vault.js";
@@ -145,6 +142,9 @@ function snippetAt(text, at) {
   return text.slice(start, start + 200).replace(/^[\uDC00-\uDFFF]|[\uD800-\uDBFF]$/g, "").replace(/\s+/g, " ").trim();
 }
 
+/** Is there anything in the query to look for? */
+export const hasWords = (query) => tokenize(query).length > 0;
+
 export function recall(root, { query, project, limit = 8 }) {
   const vault = openVault(root);
   const terms = [...new Set(tokenize(query))].map(toTerm);
@@ -207,33 +207,4 @@ export function recall(root, { query, project, limit = 8 }) {
     try { snippet = snippetAt(vault.read(rel).normalize("NFC"), at); } catch { /* gone since it was scored */ }
     return { path: vault.abs(rel), score: Number(score.toPrecision(4)), snippet };
   });
-}
-
-/** A search that cannot be made. `code` is `no_query`, `bad_limit` or `nothing_to_read`. */
-export class RecallRefused extends Error {
-  constructor(code, message) {
-    super(message);
-    this.name = "RecallRefused";
-    this.code = code;
-  }
-}
-
-/**
- * `cortex recall`: the tool's search for someone without the server. `brain` is null when no root is
- * set, and then the repo's committed `.cortex/` is read, as a catch-up reads it: writes nothing, reads no
- * vault that was not named. Returns `{ root, hits }`, the hits exactly as the tool gives them.
- */
-export function recallFrom(brain, { query, project, limit = 8 }, { cwd, top = repoTop }) {
-  if (!tokenize(query ?? "").length) throw new RecallRefused("no_query", "recall needs at least one word to look for");
-  if (!Number.isInteger(limit) || limit < 1) throw new RecallRefused("bad_limit", "--limit is a whole number from 1");
-  let root = brain?.root;
-  if (!root) {
-    const repo = top(cwd);
-    if (!repo) {
-      throw new RecallRefused("nothing_to_read", "recall found nothing to search: the current directory is not inside a git repository and CORTEX_ROOT is not set. Run it from a repo with Cortex memory, or set CORTEX_ROOT to your vault.");
-    }
-    root = join(repo, ".cortex");
-  }
-  if (!existsSync(root)) throw new RecallRefused("nothing_to_read", `recall found nothing to search: there is no .cortex/ yet, looked for at ${root}.`);
-  return { root, hits: recall(root, { query, project, limit }) };
 }

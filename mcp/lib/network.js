@@ -33,8 +33,10 @@ function bypassed(url, env) {
 
 /** The name of the proxy variable that is meant for `url`, or null. Never its value. */
 export function proxyVariable(url, env) {
-  const names = url.protocol === "http:" ? ["http_proxy", "HTTP_PROXY"] : ["https_proxy", "HTTPS_PROXY"];
-  const name = names.find((n) => String(env[n] ?? "").trim());
+  const set = url.protocol === "http:"
+    ? [["http_proxy", env.http_proxy], ["HTTP_PROXY", env.HTTP_PROXY]]
+    : [["https_proxy", env.https_proxy], ["HTTPS_PROXY", env.HTTPS_PROXY]];
+  const name = set.find(([, value]) => String(value ?? "").trim())?.[0];
   if (!name || bypassed(url, env)) return null;
   // On Windows either spelling answers for the other; say the one the person wrote.
   const written = Object.keys(env);

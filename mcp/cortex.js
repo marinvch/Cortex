@@ -15,7 +15,7 @@ import { openBrain, NoRootError } from "./lib/brain.js";
 import { askFrom, inboxFrom, answerFrom, memberFrom } from "./lib/asks.js";
 import { JOBS, jobOf } from "./lib/roster.js";
 import { assertPublishable, UNTRUSTED_NOTE } from "./lib/tools.js";
-import { RecallRefused, recallFrom } from "./lib/recall.js";
+import { RecallRefused, recallFrom } from "./lib/recall-from.js";
 import { contractFrom, publishFrom } from "./lib/contract.js";
 import { genNoteId } from "./lib/noteid.js";
 import { syncFrom, integrationsFrom } from "./lib/sync.js";
@@ -700,7 +700,7 @@ function graphText(res) {
 const RECALL_USAGE = "usage: cortex recall <words> [--project <name>] [--limit <n>] [--json]";
 
 // The `recall` tool's CLI half: the same search where a policy starts no local MCP server. What it
-// searches with no root set is `recallFrom`'s (lib/recall.js).
+// searches with no root set is `recallFrom`'s (lib/recall-from.js).
 function cmdRecall(argv, args, brain) {
   for (const k of ["query", "project", "limit"]) if (args[k] === true) throw new Error(`--${k} needs a value\n${RECALL_USAGE}`);
   let res;

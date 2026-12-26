@@ -5,7 +5,8 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { recall, recallFrom } from "../lib/recall.js";
+import { recall } from "../lib/recall.js";
+import { recallFrom } from "../lib/recall-from.js";
 import { UNTRUSTED_NOTE } from "../lib/tools.js";
 import { tempDir } from "./tmp.js";
 

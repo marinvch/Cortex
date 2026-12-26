@@ -1653,6 +1653,21 @@ test("has and filesIn answer for a missing directory, and filesIn sorts and filt
   rmSync(root, { recursive: true, force: true });
 });
 
+test("every stamped guard that can refuse an action also refuses when it times out, and covers every tool that does it", () => {
+  // `|| exit 2` turns a crash or a missing script into a block. A timeout never reaches it: Claude Code
+  // lets the call through unless the hook sets onFailure: "block" (hooks reference). The field has no
+  // effect on Stop and TaskCompleted, so only PreToolUse is held to it.
+  const here = new URL("../../templates/loop/", import.meta.url);
+  const pre = [];
+  for (const name of readdirSync(here).filter((n) => /^settings\..*\.json$/.test(n))) {
+    for (const g of JSON.parse(fsRead(new URL(name, here), "utf8")).hooks?.PreToolUse ?? []) pre.push([name, g]);
+  }
+  assert.ok(pre.length >= 2, "found the stamped PreToolUse hooks");
+  for (const [name, g] of pre) for (const h of g.hooks) assert.equal(h.onFailure, "block", `${name}: ${h.command}`);
+  const edits = pre.find(([, g]) => g.hooks.some((h) => h.command.includes("protected-paths.sh")))[1];
+  assert.deepEqual(edits.matcher.split("|").sort(), ["Edit", "NotebookEdit", "Write"]);
+});
+
 test("the protected-paths guard blocks when its script is missing or crashes", () => {
   // Claude Code lets an edit through on any failure but exit 2, so a guard that cannot run is off.
   const settings = JSON.parse(fsRead(new URL("../../templates/loop/settings.hooks.json", import.meta.url), "utf8"));

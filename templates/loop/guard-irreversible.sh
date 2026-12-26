@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Refuses Bash commands that cannot be undone: a force push, `git reset --hard`, `git clean -f`, a
+# Refuses shell commands that cannot be undone: a force push, `git reset --hard`, `git clean -f`, a
 # recursive forced `rm` of /, ~, ., .., .git, a variable or a path outside the repo (a named build
-# directory such as node_modules passes), and the database and infrastructure resets of common
-# stacks (`prisma migrate reset`, `terraform destroy`, `rails db:drop`, `manage.py flush`). `git rm`
-# is git's subcommand and is not judged as `rm`. It runs before every Bash call,
+# directory such as node_modules passes), a recursive `Remove-Item` of the same targets, and the
+# database and infrastructure resets of common stacks (`prisma migrate reset`, `terraform destroy`,
+# `rails db:drop`, `manage.py flush`). `git rm` is git's subcommand and is not judged as `rm`. It runs
+# before every Bash and PowerShell call,
 # from the PreToolUse hook /setup-repo merged into .claude/settings.json when the developer said yes
 # to it. While that hook is there, a /ship or /steward watch does not start in this repo: Claude Code
 # starts none where a project hook could approve shell commands. Removing the hook entry undoes that.
@@ -23,8 +24,10 @@
 # sed -E, which follows escaped quotes, and nothing cut short by an odd escape can widen what passes,
 # because every word that survives is still checked.
 #
-# Not covered: the PowerShell tool on Windows (the hook's matcher is Bash), and a script that runs
-# one of these commands from a file Claude wrote first. The sandbox is the boundary for those.
+# Not covered: a script that runs one of these commands from a file Claude wrote first, and a delete
+# made without a delete command, such as .NET's `[IO.Directory]::Delete` or an encoded command. The
+# sandbox is the boundary for those on macOS, Linux and WSL2. It does not run on native Windows, where
+# a container, a VM or WSL2 is the boundary. On Windows this script needs Git Bash.
 set -uo pipefail
 
 refuse() {
@@ -40,18 +43,29 @@ if command -v jq >/dev/null 2>&1; then
   printf '%s' "$input" | jq -e 'type == "object"' >/dev/null 2>&1 \
     || refuse "the hook input is not a JSON object, so the command could not be read and is blocked."
   cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // empty | strings' 2>/dev/null)
+  tool=$(printf '%s' "$input" | jq -r '.tool_name // empty | strings' 2>/dev/null)
 else
   # The value of the last "command" key, escaped quotes included, then the JSON escapes undone.
   cmd=$(printf '%s' "$input" | tr '\n' ' ' \
     | sed -nE 's/.*"command"[[:space:]]*:[[:space:]]*"(([^"\\]|\\.)*)".*/\1/p' | head -n 1)
   # An escaped backslash first, parked on a byte no command holds, so `\\n` stays a backslash and an n.
   cmd=${cmd//\\\\/$'\001'}
-  cmd=${cmd//\\n/;}
+  cmd=${cmd//\\r/}
+  cmd=${cmd//\\n/$'\n'}
   cmd=${cmd//\\t/ }
   cmd=${cmd//\\\"/\"}
   cmd=${cmd//$'\001'/\\}
+  case "$input" in
+    *'"tool_name"'*'"PowerShell"'*) tool=PowerShell ;;
+    *) tool=Bash ;;
+  esac
 fi
 [ -n "$cmd" ] || refuse "could not read a command from the hook input, so it is blocked."
+# A Windows jq ends its lines with CRLF.
+tool=${tool%$'\r'}
+cmd=${cmd//$'\r\n'/$'\n'}
+# A command carried over a line break is one command: a backslash does it in Bash, a backtick in PowerShell.
+if [ "$tool" = PowerShell ]; then cmd=${cmd//\`$'\n'/ }; else cmd=${cmd//\\$'\n'/}; fi
 
 # One word per line, lowercased once. Quotes, backslashes, brackets and backticks go, so
 # `sh -c 'rm -rf x'`, `C:\Git\bin\git.exe` and `"$(git rev-parse --show-toplevel)"` are read as their
@@ -107,7 +121,7 @@ rm_target_risk() {
   local t=$1
   case "$t" in
     *'$'*) echo "a variable could expand to anything, including / or the home directory." ; return ;;
-    / | /'*' | '*' | ./'*' | . | ./ | .. | ../ | '~' | '~/' | '~/'*) echo "that is the whole filesystem, the home directory or the repo." ; return ;;
+    / | /'*' | '*' | ./'*' | . | ./ | .. | ../ | '~' | '~/' | '~/'* | [a-z]:) echo "that is the whole filesystem, the home directory or the repo." ; return ;;
     .git | .git/ | ./.git | ./.git/ | */.git | */.git/) echo "that is the repository's history." ; return ;;
     '~'*) echo "that is outside the repo, in the home directory." ; return ;;
     .. | ../* | */.. | */../*) echo "that steps out of the repo." ; return ;;
@@ -124,6 +138,47 @@ rm_target_risk() {
       esac
       ;;
   esac
+}
+
+# PowerShell's Remove-Item under any of its names, and cmd's `rd /s`, whose arguments are in ARGS. The
+# flags sit on either side of the target and by any prefix. -Force is not asked for: without it the
+# files are gone just the same.
+check_remove_item() {
+  local a t why r=0 skip=0
+  local list=()
+  for a in ${ARGS[@]+"${ARGS[@]}"}; do
+    [ "$skip" = 1 ] && { skip=0; continue; }
+    case "$a" in
+      -r*:*false) ;;
+      -r*) r=1 ;;
+      -in* | -ex* | -fi* | -ea | -er* | -ev | -st* | -cr*) case "$a" in *:*) ;; *) skip=1 ;; esac ;;
+      -*:?*) list+=("${a#*:}") ;;
+      -*) ;;
+      /[a-z] | //[a-z])
+        case "$1:$a" in
+          remove-item:* | ri:* | rm:*) list+=("$a") ;;
+          *s) r=1 ;;
+        esac
+        ;;
+      *) list+=("$a") ;;
+    esac
+  done
+  [ "$r" = 1 ] || return 0
+  [ "${#list[@]}" -gt 0 ] || refuse "\`$1\` that recurses over whatever the pipeline hands it: this script cannot see what that is."
+  for a in "${list[@]}"; do
+    # `dist,.git` is a list of two targets.
+    while [ -n "$a" ]; do
+      t=${a%%,*}
+      case "$a" in *,*) a=${a#*,} ;; *) a= ;; esac
+      [ -n "$t" ] || continue
+      case "$t" in
+        get-location | gl | pwd) why="that is the directory it runs in." ;;
+        *) why=$(rm_target_risk "$t") ;;
+      esac
+      [ -n "$why" ] && refuse "\`$1\` with a recursive flag on $t: $why"
+    done
+  done
+  return 0
 }
 
 i=0
@@ -176,6 +231,10 @@ while [ "$i" -lt "$n" ]; do
       # `git rm` is git's subcommand: it removes files from the index, and git keeps the history.
       [ "$seg_git" = 1 ] && { i=$((i + 1)); continue; }
       args_from $((i + 1))
+      # In PowerShell `rm` is Remove-Item; `-rec` is its flag and never GNU rm's.
+      case "$tool: ${ARGS[*]-} " in
+        PowerShell:* | *" -rec"*) check_remove_item rm; i=$((i + 1)); continue ;;
+      esac
       r=0 f=0 opts=1
       targets=()
       for a in ${ARGS[@]+"${ARGS[@]}"}; do
@@ -200,6 +259,10 @@ while [ "$i" -lt "$n" ]; do
           [ -n "$why" ] && refuse "\`rm\` with recursive and force flags on $t: $why"
         done
       fi
+      ;;
+    remove-item | ri | rd | rmdir | del | erase)
+      args_from $((i + 1))
+      check_remove_item "$p"
       ;;
     prisma)
       args_from $((i + 1))

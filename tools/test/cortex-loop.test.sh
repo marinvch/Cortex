@@ -169,6 +169,17 @@ for mode in default nojq; do
   assert_eq "0" "$(hook_exit "$mode" '{"tool_input":{"command":"ls"}}')" \
     "hook ($mode): input with no file_path is not its business"
 done
+# NotebookEdit names its file notebook_path. A matcher alone would run the hook and wave the edit on.
+for mode in default nojq; do
+  assert_eq "2" "$(hook_exit "$mode" '{"tool_name":"NotebookEdit","tool_input":{"notebook_path":"C:\\repo\\src\\gen\\api.ipynb","new_source":"x"}}')" \
+    "hook ($mode): a notebook under a protected path is blocked"
+  assert_eq "0" "$(hook_exit "$mode" '{"tool_name":"NotebookEdit","tool_input":{"notebook_path":"/r/notes/a.ipynb","new_source":"x"}}')" \
+    "hook ($mode): any other notebook is let through"
+  assert_eq "0" "$(hook_exit "$mode" '{"tool_name":"Edit","tool_input":{"file_path":"/r/src/a.py","new_string":"{\"notebook_path\": \"/r/gen/a\"}"}}')" \
+    "hook ($mode): an edit whose text mentions notebook_path is judged by its own path"
+done
+assert_eq "2" "$(hook_exit nojq '{"tool_input":{"notebook_path": 42}}')" \
+  "hook: a notebook_path it cannot read is refused"
 assert_eq "2" "$(hook_exit nojq '{"tool_input":{"file_path": 42}}')" \
   "hook: a file_path it cannot read is refused, never waved on"
 

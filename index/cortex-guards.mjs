@@ -17,6 +17,8 @@
 // same action spelled another way — and it costs something the deny rules do not: a /ship or /steward
 // watch does not start where a project hook on shell commands could approve them
 // (core/claude-code.js, ship.watch.no-project-hook-on-shell). Every output that offers it says so.
+// Once a repo has the hook, a plain --write keeps it current: 3.3.0 wired it on Bash alone, and it is
+// extended to PowerShell, with its script stamped again when nobody edited it. That yes was given.
 //
 // The order is what keeps a refusal from writing anything: the merge is computed first, so a settings
 // file it will not write into stops the run before anything else; with --hook the script is stamped
@@ -40,7 +42,7 @@ import { join } from "node:path";
 import { readEdits, writeTracked } from "../core/edit-record.js";
 import { openTarget } from "./lib/open.mjs";
 import { GUARD_SCRIPT_REL, GUARD_TEMPLATE, SETTINGS_REL, guardsStatus, mergeGuards } from "./lib/guards.mjs";
-import { STAMPS_REL, TEMPLATES_DIR, runningCortex, stampFile } from "./lib/stamps.mjs";
+import { STAMPS_REL, TEMPLATES_DIR, olderPlugin, readStamps, runningCortex, stampFile } from "./lib/stamps.mjs";
 
 const USAGE = "usage: node index/cortex-guards.mjs <repo> [--json] [--write [--hook [--force]]] [--index PATH]";
 
@@ -52,11 +54,13 @@ const refuse = (text, code) => {
 // What the deny rules do, and what the hook adds and costs. Said wherever either is offered.
 const DENY_DOES =
   "Claude Code evaluates deny rules before allow rules, so no allow rule lets these through. A deny rule matches the " +
-  "command as written, though: git -C . push --force or sh -c 'rm -rf x' gets past it.";
+  "command as written, though: git -C . push --force or sh -c 'rm -rf x' gets past it. Each Bash rule has a PowerShell rule " +
+  "beside it, which also keeps the PowerShell tool on: on Windows with Git Bash, Bash deny rules alone turn it off.";
 const HOOK_COSTS =
   "The hook (--hook) refuses the same actions however they are spelled, and refuses a command that only mentions one, " +
   "such as a commit message. It also stops a /ship or /steward watch from starting in this repo: Claude Code does not " +
-  "start a watch where a project hook could approve shell commands.";
+  "start a watch where a project hook could approve shell commands. On Windows it needs Git Bash: without it the hook " +
+  "cannot run, and every shell call is blocked.";
 
 const { root, args, index } = openTarget(process.argv.slice(2), {
   usage: USAGE,
@@ -98,8 +102,9 @@ if (!args.write) {
   if (status.missing.length) console.log(`--write would add to permissions.deny: ${status.missing.join(", ")}.`);
   else console.log(`${SETTINGS_REL} already denies every entry.`);
   console.log(DENY_DOES);
-  if (status.hookBroken) console.log(`${SETTINGS_REL} runs ${GUARD_SCRIPT_REL}, which is not there, so every Bash call is blocked: --write --hook stamps it.`);
-  else if (status.hookWired) console.log(`${SETTINGS_REL} already runs ${GUARD_SCRIPT_REL} before each Bash call.`);
+  if (status.hookBroken) console.log(`${SETTINGS_REL} runs ${GUARD_SCRIPT_REL}, which is not there, so every shell call is blocked: --write --hook stamps it.`);
+  else if (status.hookOutdated) console.log(`${SETTINGS_REL} runs ${GUARD_SCRIPT_REL} before each Bash call but not before a PowerShell call: --write extends it.`);
+  else if (status.hookWired) console.log(`${SETTINGS_REL} already runs ${GUARD_SCRIPT_REL} before each Bash and PowerShell call.`);
   else console.log(HOOK_COSTS);
   console.log("\nNothing was changed.");
   process.exit(0);
@@ -122,8 +127,23 @@ try {
   refuse(`${e.message}\nNothing was written. Fix the file, or delete it if Cortex has written into no shared file here.`, 2);
 }
 
-// 2. With --hook, the script, before the entry that runs it.
+// 2. With --hook, the script, before the entry that runs it. A repo that already has the hook gets its
+// script stamped again on a plain --write, but only one the record holds untouched, and never from an
+// older plugin; a refusal there leaves the script as it is and does not stop the deny rules.
 let stamped = null;
+let left = null;
+if (!args.hook && status.hookWired && status.script) {
+  const version = runningCortex();
+  try {
+    const older = olderPlugin(readStamps(root), version);
+    if (!version) left = "this plugin's VERSION could not be read.";
+    else if (older) left = older.advice;
+    else stamped = stampFile({ repoRoot: root, templatesDir: TEMPLATES_DIR, path: GUARD_SCRIPT_REL, template: GUARD_TEMPLATE, values: {}, version });
+  } catch (e) {
+    if (e.name !== "StampRefused" && e.code !== "stamps_invalid") throw e;
+    left = e.message;
+  }
+}
 if (args.hook) {
   const version = runningCortex();
   if (!version) refuse(`this plugin's VERSION could not be read, so the stamp cannot be recorded\nNothing was written.`, 1);
@@ -138,10 +158,11 @@ if (args.hook) {
 // 3. settings.json last, through a temp file renamed into place.
 // The write is recorded in .cortex/edits.json in the same act (writeTracked), so removal can take
 // exactly these entries out again (#717).
-const changed = merged.added.length > 0 || merged.hook === "added";
+const changed = merged.steps.length > 0;
 if (changed) {
   try {
-    writeTracked(root, SETTINGS_REL, merged.text, { before, by: "guards" });
+    let at = before;
+    for (const text of merged.steps) { writeTracked(root, SETTINGS_REL, text, { before: at, by: "guards" }); at = text; }
   } catch (e) {
     const after = stamped ? `\n${GUARD_SCRIPT_REL} was stamped; nothing runs it until ${SETTINGS_REL} is written.` : "\nNothing was written.";
     refuse(`could not write ${SETTINGS_REL}: ${e.message}${after}`, 2);
@@ -155,7 +176,9 @@ if (stamped) {
   const said = { created: "Stamped", replaced: "Stamped again", unchanged: "Already current:" }[stamped.action];
   console.log(`${said} ${GUARD_SCRIPT_REL}, recorded in ${STAMPS_REL}.`);
 }
-if (merged.hook === "added") console.log(`Added a PreToolUse hook on Bash running ${GUARD_SCRIPT_REL}. A /ship or /steward watch will not start in this repo while it is there.`);
+if (left) console.log(`${GUARD_SCRIPT_REL} was left as it is: ${left}`);
+if (merged.hook === "updated") console.log(`The hook that runs ${GUARD_SCRIPT_REL} now runs before PowerShell calls too.`);
+else if (merged.hook === "added") console.log(`Added a PreToolUse hook on Bash and PowerShell running ${GUARD_SCRIPT_REL}. A /ship or /steward watch will not start in this repo while it is there.`);
 else if (merged.hook === "kept") console.log(`${SETTINGS_REL} already runs ${GUARD_SCRIPT_REL}; left as it was.`);
 else console.log(`No hook written. ${HOOK_COSTS}`);
 if (!changed) console.log(`Nothing to add to ${SETTINGS_REL}.`);

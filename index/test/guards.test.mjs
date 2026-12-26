@@ -14,7 +14,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { tempDir } from "./tmp.mjs";
-import { BASE_DENY, GUARD_HOOK, GUARD_SCRIPT_REL, guardsStatus, mergeGuards, wantedDeny } from "../lib/guards.mjs";
+import { BASE_DENY, GUARD_HOOK, GUARD_SCRIPT_REL, guardsStatus, mergeGuards, powershellTwin, wantedDeny } from "../lib/guards.mjs";
 import { loopPlan, readLoopState } from "../lib/loop.mjs";
 import { buildIndex } from "../lib/build.mjs";
 import { claudeSetupFindings } from "../lib/claude-setup.mjs";
@@ -112,7 +112,11 @@ test("a committed .env below the root gets a rule of its own, and the finding cl
   assert.equal(row(loopPlan(root, index)).bucket, "present");
   // Run through bash, quoted, and blocking when the script crashes — as every other loop hook is.
   assert.match(GUARD_HOOK.hooks[0].command, /^bash "\$\{CLAUDE_PROJECT_DIR\}\/\.claude\/hooks\/guard-irreversible\.sh" \|\| exit 2$/);
-  assert.equal(GUARD_HOOK.matcher, "Bash");
+  // Both shell tools: where PowerShell is on, Claude Code on Windows routes shell commands through it,
+  // and a hook that matches only Bash never fires there.
+  assert.equal(GUARD_HOOK.matcher, "Bash|PowerShell");
+  // `|| exit 2` covers a crash or a missing script; only onFailure covers a timeout.
+  assert.equal(GUARD_HOOK.hooks[0].onFailure, "block");
 });
 
 // --- the fixture the issue names --------------------------------------------------------------------
@@ -200,9 +204,9 @@ test("an entry already there is kept and not added twice; a CRLF file stays CRLF
   assert.equal(deny.filter((d) => d === "Bash(rm -rf /)").length, 1);
   assert.ok(!/[^\r]\n/.test(merged.text), "no bare LF in a CRLF file");
   // A hook already wired, written with Windows separators, counts.
-  const wired = JSON.stringify({ hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: 'bash "%CLAUDE_PROJECT_DIR%\\.claude\\hooks\\guard-irreversible.sh"' }] }] } });
+  const wired = JSON.stringify({ hooks: { PreToolUse: [{ matcher: "Bash|PowerShell", hooks: [{ type: "command", command: 'bash "%CLAUDE_PROJECT_DIR%\\.claude\\hooks\\guard-irreversible.sh"', onFailure: "continue" }] }] } });
   assert.equal(mergeGuards(wired, { hook: true }).hook, "kept");
-  assert.equal(mergeGuards(wired).hook, "kept", "a hook already wired is reported, never removed");
+  assert.equal(mergeGuards(wired).hook, "kept", "a hook already wired is reported, never removed, and an onFailure somebody chose is kept");
   // A hook on another matcher does not run for Bash, so it does not count.
   const elsewhere = JSON.stringify({ hooks: { PreToolUse: [{ matcher: "Edit", hooks: [{ type: "command", command: "bash .claude/hooks/guard-irreversible.sh" }] }] } });
   assert.equal(mergeGuards(elsewhere, { hook: true }).hook, "added");
@@ -240,7 +244,7 @@ test("a hook wired to a script that is not there holds the row open and says eve
   const root = repo({ ".claude/settings.json": mergeGuards(null, { hook: true }).text });
   const r = row(loopPlan(root, null));
   assert.equal(r.bucket, "missing");
-  assert.match(r.e.why, /every Bash call is blocked/);
+  assert.match(r.e.why, /every shell call is blocked/);
   assert.equal(run(root, "--write", "--hook").status, 0);
   assert.equal(row(loopPlan(root, null)).bucket, "present");
 });
@@ -300,4 +304,94 @@ test("the guard's hook block alone does not make the hooks row served", () => {
   const plan = loopPlan(root, { files: [{ path: "src/a.js" }], stats: { files: 1 } });
   const hooks = plan.missing.find((e) => e.id === "hooks");
   assert.ok(hooks, `hooks should still be missing: ${JSON.stringify(plan.present.map((e) => e.id))}`);
+});
+
+// --- PowerShell, and a repo an earlier release stamped -------------------------------------------
+
+test("every Bash deny rule has a PowerShell rule for the same action, on the base list and on each stack's", () => {
+  const root = repo({ "main.tf": 'resource "x" "y" {}\n', "manage.py": "import django\n", "bin/rails": "#!ruby\n", "prisma/schema.prisma": "model A { id Int @id }\n" });
+  const wanted = wantedDeny(root);
+  const bash = wanted.filter((d) => d.startsWith("Bash("));
+  assert.ok(bash.length > 15, "the fixture detects every stack");
+  for (const d of bash) {
+    // PowerShell deletes with Remove-Item (`rm`, `ri`, `del` and `rd` are its aliases, and a rule for
+    // the cmdlet matches them), so an rm rule's counterpart names the same target, not the same text.
+    const rm = /^Bash\(rm -rf (.+)\)$/.exec(d);
+    if (!rm) { assert.ok(wanted.includes(powershellTwin(d)), `${d} has a PowerShell twin`); continue; }
+    if (rm[1].includes("*")) continue; // Claude Code itself denies Remove-Item on a trailing wildcard, in every mode
+    for (const t of [`PowerShell(Remove-Item ${rm[1]} *)`, `PowerShell(Remove-Item * ${rm[1]})`]) assert.ok(wanted.includes(t), `${d} → ${t}`);
+  }
+});
+
+const denied = (command) => BASE_DENY.some((r) => r.startsWith("PowerShell(") && bashRuleMatches(r.replace(/^PowerShell/, "Bash"), command));
+
+test("the PowerShell deny rules refuse root, home, the repo and .git with the flags on either side, and leave a build directory alone", () => {
+  for (const t of ["/", "~", ".", "..", ".git"]) {
+    assert.ok(denied(`Remove-Item -Recurse -Force ${t}`), t);
+    assert.ok(denied(`Remove-Item ${t} -Recurse -Force`), t);
+    assert.ok(denied(`Remove-Item -Force -Recurse -Path ${t}`), t);
+  }
+  for (const c of ["Remove-Item -Recurse -Force node_modules", "Remove-Item ./dist -Recurse", "Remove-Item .gitignore", "git push origin main", "git reset --soft HEAD~1"]) {
+    assert.ok(!denied(c), `${c} runs`);
+  }
+  for (const c of ["git push --force", "git push -f origin main", "git reset --hard HEAD~1", "git clean -fdx"]) assert.ok(denied(c), c);
+});
+
+// What 3.3.0 wrote: Bash rules only, and a hook on Bash with no onFailure.
+const DENY_330 = BASE_DENY.filter((d) => !d.startsWith("PowerShell("));
+const HOOK_330 = { matcher: "Bash", hooks: [{ type: "command", command: `bash "\${CLAUDE_PROJECT_DIR}/${GUARD_SCRIPT_REL}" || exit 2` }] };
+
+test("a repo 3.3.0 stamped reopens the row, and --write alone brings the rules and the hook up to date", () => {
+  for (const hook of [false, true]) {
+    const old = JSON.stringify({ model: "opus", permissions: { deny: DENY_330 }, ...(hook ? { hooks: { PreToolUse: [HOOK_330] } } : {}) }, null, 2) + "\n";
+    const script = "#!/usr/bin/env bash\nexit 0\n";
+    const root = repo({ ".claude/settings.json": old, ...(hook ? { [GUARD_SCRIPT_REL]: script } : {}) });
+    assert.equal(row(loopPlan(root, null)).bucket, "missing");
+    const r = run(root, "--write");
+    assert.equal(r.status, 0, r.stderr);
+    const s = settingsOf(root);
+    assert.deepEqual(s.permissions.deny, [...DENY_330, ...BASE_DENY.filter((d) => !DENY_330.includes(d))], "nothing twice, nothing lost");
+    assert.equal(s.model, "opus");
+    assert.deepEqual(s.hooks, hook ? { PreToolUse: [GUARD_HOOK] } : undefined, "the hook is updated where it was taken, and never added where it was not");
+    assert.equal(row(loopPlan(root, null)).bucket, "present");
+    if (hook) {
+      assert.equal(readFileSync(join(root, GUARD_SCRIPT_REL), "utf8"), script, "a script Cortex has no record of is not written over");
+      assert.match(r.stdout, /guard-irreversible\.sh was left as it is/);
+    }
+    const once = fingerprint(root);
+    assert.equal(run(root, "--write").status, 0);
+    assert.deepEqual(fingerprint(root), once, "a second run changes nothing");
+  }
+});
+
+test("a hook that covers Bash among other things gets a PowerShell group beside it, and its own group is not touched", () => {
+  const theirs = { matcher: "Bash|WebFetch", hooks: [{ type: "command", command: "bash ours.sh" }, { ...HOOK_330.hooks[0], onFailure: "continue" }] };
+  const m = mergeGuards(JSON.stringify({ hooks: { PreToolUse: [theirs] } }, null, 2));
+  assert.equal(m.hook, "updated");
+  const pre = JSON.parse(m.text).hooks.PreToolUse;
+  assert.deepEqual(pre[0], theirs);
+  assert.deepEqual(pre[1], { ...GUARD_HOOK, matcher: "PowerShell" });
+  assert.equal(mergeGuards(m.text).hook, "kept");
+});
+
+test("upgrading what 3.3.0 merged keeps the record exact: cortex remove gives back the bytes from before Cortex", async () => {
+  const { writeTracked } = await import("../../core/edit-record.js");
+  const { recordStamp, writeStamps } = await import("../lib/stamps.mjs");
+  const before = '{\r\n  "model": "opus"\r\n}\r\n';
+  const root = repo({ ".claude/settings.json": before });
+  const old = JSON.stringify({ model: "opus", permissions: { deny: DENY_330 }, hooks: { PreToolUse: [HOOK_330] } }, null, 2).replace(/\n/g, "\r\n") + "\r\n";
+  writeTracked(root, ".claude/settings.json", old, { before, by: "guards", version: "3.3.0" });
+  mkdirSync(join(root, ".claude/hooks"), { recursive: true });
+  const script = "#!/usr/bin/env bash\n# as 3.3.0 wrote it\n";
+  writeFileSync(join(root, GUARD_SCRIPT_REL), script);
+  writeStamps(root, recordStamp(null, { path: GUARD_SCRIPT_REL, template: "loop/guard-irreversible.sh", version: "3.3.0", templateText: script, fileText: script, values: {} }));
+
+  const r = run(root, "--write");
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /Stamped again \.claude\/hooks\/guard-irreversible\.sh/, "an untouched script moves with the hook that runs it");
+  assert.deepEqual(settingsOf(root).hooks.PreToolUse, [GUARD_HOOK]);
+  const { applyRemoval, planRemoval } = await import("../../core/delivery.js");
+  applyRemoval(root, planRemoval(root));
+  assert.equal(readFileSync(join(root, ".claude/settings.json"), "utf8"), before);
+  assert.ok(!existsSync(join(root, GUARD_SCRIPT_REL)));
 });

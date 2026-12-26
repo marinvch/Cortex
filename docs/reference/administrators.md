@@ -129,7 +129,8 @@ the JSON on the console's **Claude Code** page. An installed plugin's folder is
 - An entry that uses `${CLAUDE_PLUGIN_ROOT}` does not match. **The version is in the path, so change the entry with
   every Cortex update**, or the server stops. A [pinned version](#2-pin-the-version) makes that one step of the upgrade.
 - The list is ignored if **Allowed plugin MCP servers** on the console's Connectors page is filled in, and it
-  replaces an `allowedMcpServers` list the computer already has: copy those entries over first.
+  replaces an `allowedMcpServers` list the computer already has: copy those entries over first, and then leave
+  out the `serverUrl` `*` entry, which would allow every remote server that list kept out.
 
 Cortex has not been tested under this policy. The rules are from Anthropic's pages; the entry follows their
 example.

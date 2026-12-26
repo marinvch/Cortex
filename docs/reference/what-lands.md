@@ -174,7 +174,8 @@ push. Four things keep it from being a puzzle:
 
 - On a Windows machine where Cortex finds no Git Bash, the loop holds the hook rows back and
   `cortex-guards.mjs --hook` refuses (exit 4). Cortex cannot see a teammate's machine, so it says the
-  requirement in the offer.
+  requirement in the offer. A plain `--write` from such a machine adds the deny rules and leaves a hook 3.3.0
+  wired on Bash alone as it is.
 - The guard commands end in a comment naming Git for Windows. Claude Code prints the command of a hook that
   fails.
 - The findings report lists any other Bash hook in the repo that has this effect without saying so
@@ -349,9 +350,10 @@ Both are deterministic, with no model and no API key. On another CI, or by hand,
 ## The committed memory
 
 `.cortex/memory/` is shared once it is committed. An entry is written to the working tree and stays there until
-someone commits it, so **commit it before a worktree is removed**. Claude Desktop's Storage window removes a
-session's worktree with its uncommitted changes, after asking, and with the files git ignores, the refusal log
-among them. `/end-of-day-summary` writes the day's entry; the commit is yours.
+someone commits it, so **commit it before a worktree is removed**. A new entry is an untracked file, and when a
+pull request Claude opened in that session merges, Claude Desktop can delete the worktree and such files
+[without asking](https://code.claude.com/docs/en/desktop#keep-uncommitted-changes-when-a-session-is-archived).
+Files git ignores, the refusal log among them, go the same way. `/end-of-day-summary` writes the day's entry; the commit is yours.
 
 ## The verifier and the agent evals
 

@@ -353,6 +353,16 @@ export const RULES = Object.freeze([
     evidence:
       "**`Stop`, `SubagentStop`, `TaskCompleted`, and `TeammateIdle` hooks**: exit code 2 on these events sends Claude back to keep working, and Claude can't repair a hook that won't run",
   },
+  // On Windows without Git Bash a shell-form hook runs in PowerShell, so a Bash one fails, and on these
+  // events a failure blocks unless `onFailure` says otherwise. claude-setup's bash-hook-no-git-bash row
+  // reads the list. A hook that sets `shell`, `args` or `onFailure` made its choice and is not reported.
+  {
+    id: "hook.windows.no-git-bash-can-block",
+    value: ["PreToolUse", "PermissionRequest", "PreSkillShellCommand"],
+    source: HOOKS,
+    evidence:
+      "On Windows without Git Bash, a shell-form `PreToolUse`, `PermissionRequest`, or `PreSkillShellCommand` command hook that fails with `onFailure` unset can instead [block the action](#failed-hooks-on-windows-without-git-bash).",
+  },
   // The safe-to-run row's refusal log (#715) is a PermissionDenied hook. The page says the event is
   // for logging denials, and where it does not fire, which is what the row's offer and the script say.
   {

@@ -26,9 +26,9 @@
 // the root. The default's marketplace entry is byte-for-byte the one Cortex wrote before this
 // module existed, so a team that never sets anything sees no change.
 
-import { readFileSync } from "node:fs";
 import { join, posix, win32 } from "node:path";
 import { carriesCredential } from "./project-file.js";
+import { readTextFile } from "./read-text.js";
 
 export const SOURCE_VAR = "CORTEX_SOURCE";
 export const DEFAULT_SOURCE = "marinvch/Cortex";
@@ -121,7 +121,7 @@ export function cloneUrl(source) {
 export function connectorSource(repoRoot) {
   let text;
   try {
-    text = readFileSync(join(repoRoot, ...CONNECTOR_REL.split("/")), "utf8");
+    text = readTextFile(join(repoRoot, ...CONNECTOR_REL.split("/")));
   } catch {
     return null;
   }

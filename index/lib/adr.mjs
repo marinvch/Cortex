@@ -17,8 +17,9 @@
 // A repo that already keeps ADRs in either place keeps them there. Moving someone's records to
 // satisfy a heuristic is the clobber the scaffold refuses everywhere else.
 
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { readTextFile } from "../../core/read-text.js";
 
 /** Every location an ADR may live in, default first. */
 export const ADR_DIRS = ["docs/adr", "adr"];
@@ -82,7 +83,7 @@ export function docsSite(root) {
   for (const name of names) {
     let text = "";
     try {
-      text = readFileSync(join(root, wf, name), "utf8");
+      text = readTextFile(join(root, wf, name));
     } catch {
       continue;
     }

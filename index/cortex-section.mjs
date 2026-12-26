@@ -34,10 +34,10 @@
 // to keep); 2 for a file state it will not write into (no CLAUDE.md, no section, two sections, a
 // `.cortex/sections.json` that does not read).
 
-import { readFileSync } from "node:fs";
 import { openTarget } from "./lib/open.mjs";
 import { SectionRefused } from "./lib/section.mjs";
 import { blockAppend, sectionKeep, sectionReport, sectionReplace } from "./lib/sections.mjs";
+import { readTextFile } from "../core/read-text.js";
 
 const USAGE = "usage: node index/cortex-section.mjs <repo> [--json] [--replace <section> | --keep <section> | --append <file.md> --from <block file>]";
 
@@ -60,7 +60,7 @@ if (args.append != null || args.from != null) {
   if (args.replace != null || args.keep != null || args.json) refuse(`--append is its own action\n${USAGE}`, 1);
   let block;
   try {
-    block = readFileSync(args.from, "utf8");
+    block = readTextFile(args.from);
   } catch (e) {
     refuse(`could not read the block at ${args.from}: ${e.message}\nNothing was written.`, 1);
   }

@@ -56,6 +56,7 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, wri
 import { dirname, join } from "node:path";
 import { resolveInRoot } from "./paths.js";
 import { relPathProblem, runningCortex } from "./stamp-record.js";
+import { readJson } from "./read-text.js";
 
 export const EDITS_REL = ".cortex/edits.json";
 export const EDITS_FORMAT = 1;
@@ -218,7 +219,7 @@ export function readEdits(repoRoot) {
   if (!existsSync(file)) return null;
   let doc;
   try {
-    doc = JSON.parse(readFileSync(file, "utf8"));
+    doc = readJson(file);
   } catch (e) {
     throw new EditsInvalid(file, `not readable as JSON (${e.message})`);
   }

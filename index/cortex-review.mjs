@@ -31,6 +31,7 @@ import { instructionText } from "./lib/instruction-text.mjs";
 import { ruleLedger } from "./lib/rule-ledger.mjs";
 import { openTarget } from "./lib/open.mjs";
 import { byText } from "./lib/order.mjs";
+import { readTextFile } from "../core/read-text.js";
 
 // Bare arguments are FILE PATHS, so the root comes from `--root`. The index is required: this
 // command reads the context layer back against the graph, and there is no honest half-answer.
@@ -57,7 +58,7 @@ const { root, args, paths, index } = openTarget(process.argv.slice(2), {
 
 const readText = (p) => {
   try {
-    return readFileSync(join(root, p), "utf8");
+    return readTextFile(join(root, p));
   } catch {
     return null;
   }
@@ -219,7 +220,13 @@ if (args.citations) {
     }
     let patch = "";
     for (const [doc, group] of [...byDoc].sort((a, b) => byText(a[0], b[0]))) {
-      const lines = (readText(doc) ?? "").split("\n");
+      // The bytes as they are, a byte-order mark included: a patch must match them. UTF-16 has no
+      // line a text patch could match, so its citations are named and left to a person.
+      const lines = readFileSync(join(root, doc), "utf8").split("\n");
+      if (!group.every((f) => lines[f.line - 1]?.includes(f.cited))) {
+        console.error(`${doc} is not UTF-8, so no patch can edit it. Change ${group.map((f) => `${f.cited} to ${f.suggestion}`).join(", ")} by hand.`);
+        continue;
+      }
       patch += `--- a/${doc}\n+++ b/${doc}\n`;
       for (const f of group.sort((a, b) => a.line - b.line)) {
         const old = lines[f.line - 1];

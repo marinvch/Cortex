@@ -47,6 +47,7 @@ import { openTarget } from "./lib/open.mjs";
 import { branchChanges, changedFiles, failureLines, normalizeChangedPath } from "./lib/changed.mjs";
 import { buildCoverage } from "./lib/coverage.mjs";
 import { callerFiles, callersOf, findDefinition, hasSymbols, nearSymbols, splitSymbolId } from "../core/symbol-calls.js";
+import { decodeText, readTextFile } from "../core/read-text.js";
 
 // Bare arguments here are FILE PATHS, so the root comes from `--root` — a command that took both
 // positionally could not tell one from the other, and the one it guessed wrong is the one that
@@ -107,7 +108,7 @@ const theirFailures = [];
 if (args.against !== null) {
   let text;
   if (args.against === "-") {
-    text = readFileSync(0, "utf8");
+    text = decodeText(readFileSync(0));
   } else {
     const listPath = resolve(args.against);
     if (!existsSync(listPath) || !statSync(listPath).isFile()) {
@@ -117,7 +118,7 @@ if (args.against !== null) {
       );
       process.exit(1);
     }
-    text = readFileSync(listPath, "utf8");
+    text = readTextFile(listPath);
   }
   theirs.push(...parseChangeList(text));
 }

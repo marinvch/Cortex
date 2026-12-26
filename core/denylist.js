@@ -25,10 +25,11 @@
 //     `profileRefusal` in project-file.js: `work` expects employer material, and `lab` publishes
 //     nothing (ADR 0015). No profile name and no environment variable decides it here.
 
-import { readFileSync, statSync } from "node:fs";
+import { statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { RefusedWriteError } from "./scrub.js";
+import { readTextFile } from "./read-text.js";
 
 /** What a line may name. `ticket` and `pattern` are regular expressions; the rest are literal. */
 const DENYLIST_KINDS = Object.freeze(["org", "domain", "owner", "ticket", "pattern"]);
@@ -144,7 +145,7 @@ export function loadDenylist({ env = {} } = {}) {
   let text;
   try {
     if (!statSync(path).isFile()) throw new Error("not a file");
-    text = readFileSync(path, "utf8");
+    text = readTextFile(path);
   } catch {
     const state = from === "CORTEX_DENYLIST" ? "missing" : "absent";
     return { path, from, state, entries: [], problems: [] };

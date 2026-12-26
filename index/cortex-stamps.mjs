@@ -65,6 +65,7 @@ import {
   STAMPS_REL, TEMPLATES_DIR, StampRefused, adoptStamp, adoptionCandidates, applyUpdates, forgetStamp, ignoreAdvice, olderPlugin,
   planUpdates, readStamps, recordStamp, runningCortex, stampDiff, stampFile, stampPathProblem, stampReport, stampsIgnoreRule, writeStamps,
 } from "./lib/stamps.mjs";
+import { readJson } from "../core/read-text.js";
 
 const USAGE = {
   stamp: "usage: node index/cortex-stamps.mjs stamp <repo> <path> <template> [--value KEY=VAL ...] [--values-file FILE] [--force] [--version X.Y.Z] [--templates DIR]",
@@ -123,7 +124,7 @@ function valuesFrom(args) {
   if (args.valuesFile) {
     let doc;
     try {
-      doc = JSON.parse(readFileSync(resolve(args.valuesFile), "utf8"));
+      doc = readJson(resolve(args.valuesFile));
     } catch (e) {
       refuse(`--values-file ${args.valuesFile} is not readable JSON (${e.message})`, 1);
     }

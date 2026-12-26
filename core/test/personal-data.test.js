@@ -124,3 +124,18 @@ test("CORTEX_PII still overrides the profile, either way", () => {
 test("off: nothing is scanned", () => {
   assert.deepEqual(gatePersonal(`mail ${EMAIL}`, { env: { CORTEX_PII: "off" } }), { mode: "off", findings: [], warning: null });
 });
+
+test("findings on one line keep one order, whatever the machine's collation says", () => {
+  const text = `mail ${EMAIL} iban ${IBAN}`;
+  const expected = scanPersonal(text);
+  assert.equal(expected.length, 2);
+  const real = String.prototype.localeCompare;
+  try {
+    for (const sign of [1, -1]) {
+      String.prototype.localeCompare = function (other) { return sign * real.call(this, other); };
+      assert.deepEqual(scanPersonal(text), expected);
+    }
+  } finally {
+    String.prototype.localeCompare = real;
+  }
+});

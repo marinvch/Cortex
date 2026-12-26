@@ -11,6 +11,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { readJson } from "./read-text.js";
 
 export const STAMPS_REL = ".cortex/stamps.json";
 
@@ -152,7 +153,7 @@ export function readStamps(repoRoot) {
   if (!existsSync(file)) return null;
   let doc;
   try {
-    doc = JSON.parse(readFileSync(file, "utf8"));
+    doc = readJson(file);
   } catch (e) {
     throw stampsError(file, `not readable as JSON (${e.message})`);
   }

@@ -6,6 +6,7 @@
 
 import { goImports, phpImports, pythonImports, rustImports } from "./import-scan.mjs";
 import { byText } from "./order.mjs";
+import { parseJson } from "../../core/read-text.js";
 
 const JS_PATTERNS = [
   /\bimport\s+[^'"()]*?\bfrom\s*['"]([^'"]+)['"]/g,
@@ -316,7 +317,7 @@ export function parseJsonc(text) {
   // Trailing commas, once the strings that might contain one are already past.
   out = out.replace(/,(\s*[}\]])/g, "$1");
   try {
-    return JSON.parse(out);
+    return parseJson(out);
   } catch {
     return null;
   }
@@ -462,7 +463,7 @@ export function workspaceGlobs(pnpmYaml, rootPackageJson) {
   }
   if (rootPackageJson) {
     try {
-      const ws = JSON.parse(rootPackageJson).workspaces;
+      const ws = parseJson(rootPackageJson).workspaces;
       const list = Array.isArray(ws) ? ws : ws?.packages;
       if (Array.isArray(list)) for (const g of list) if (typeof g === "string") push(g);
     } catch {

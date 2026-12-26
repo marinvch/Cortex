@@ -325,7 +325,7 @@ export function scan(text) {
       findings.push({ kind, line, match });
     }
   }
-  return findings.sort((a, b) => a.line - b.line || a.kind.localeCompare(b.kind));
+  return findings.sort((a, b) => a.line - b.line || (a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : 0));
 }
 
 /** Never echo a secret back in full, not even in an error message. */
@@ -477,7 +477,7 @@ export function scanPersonal(text) {
       out.push({ kind, line });
     }
   }
-  return out.sort((a, b) => a.line - b.line || a.kind.localeCompare(b.kind));
+  return out.sort((a, b) => a.line - b.line || (a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : 0));
 }
 
 export class UnknownPiiModeError extends Error {

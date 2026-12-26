@@ -1,9 +1,11 @@
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { closeSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { BUILD_DIRS, buildDirOf, generatedFiles } from "./build-output.mjs";
 import { byText } from "./order.mjs";
+import { detectLanguage } from "./langs.mjs";
 import { declared, declaredOwn } from "./vendored.mjs";
+import { decodeText, isBinary, readTextFile } from "../../core/read-text.js";
 
 // Which files belong to a repository is a question git already answers, so in a git repo Cortex
 // asks git rather than reimplementing .gitignore. This deliberately does NOT consult
@@ -123,24 +125,40 @@ function walkFiles(root) {
   return out;
 }
 
-function measure(root, rel, maxBytes) {
-  const abs = join(root, rel);
-  let size;
+/** The start of a file, for one too large to load. */
+function headOf(abs) {
+  const fd = openSync(abs, "r");
   try {
-    size = statSync(abs).size;
-  } catch {
-    return null;
-  }
-  if (size > maxBytes) return null;
-  try {
-    const buf = readFileSync(abs);
-    if (buf.subarray(0, 8192).includes(0)) return null; // binary
-    const text = buf.toString("utf8");
-    return { path: rel, lines: text ? text.split("\n").length : 0, bytes: size };
-  } catch {
-    return null;
+    const head = Buffer.alloc(8192);
+    return head.subarray(0, readSync(fd, head, 0, head.length, 0));
+  } finally {
+    closeSync(fd);
   }
 }
+
+/**
+ * `{ file }` for text the index can hold, else `{ why }`: "too-large", "binary" or "unreadable" when
+ * a reader would call the loss source, null when nobody would miss it. A PNG with no extension is not
+ * news. A `.cs` file that looks binary is: it is usually UTF-16 saved without its mark. A path that
+ * is gone, or is a directory (a submodule), was never a file to read.
+ */
+function look(root, rel, maxBytes) {
+  const abs = join(root, rel);
+  try {
+    const stat = statSync(abs);
+    if (!stat.isFile()) return { why: null };
+    const known = detectLanguage(rel) !== "other";
+    if (stat.size > maxBytes) return { why: !isBinary(headOf(abs)) ? "too-large" : known ? "binary" : null };
+    const buf = readFileSync(abs);
+    if (isBinary(buf)) return { why: known ? "binary" : null };
+    const text = decodeText(buf);
+    return { file: { path: rel, lines: text ? text.split("\n").length : 0, bytes: stat.size } };
+  } catch (e) {
+    return { why: e.code === "ENOENT" || e.code === "ENOTDIR" ? null : "unreadable" };
+  }
+}
+
+const measure = (root, rel, maxBytes) => look(root, rel, maxBytes).file ?? null;
 
 /**
  * Every indexable file, root-relative with POSIX separators, sorted — and what a guess dropped.
@@ -151,6 +169,9 @@ function measure(root, rel, maxBytes) {
  * own carrying `why: "generated"` (lib/build-output.mjs).
  * A count the reader never sees is the expensive half of the `bin/` bug: the run printed a
  * plausible number and nothing said part of the repo was missing from it.
+ *
+ * `unread` is the same count for files that belong in the index and could not be read: one row per
+ * reason, with the first `UNREAD_NAMED` paths.
  */
 /**
  * The largest file the Index will hold. Exported because it is the repo's ONE size ceiling: every
@@ -160,12 +181,33 @@ function measure(root, rel, maxBytes) {
  */
 export const MAX_INDEXED_BYTES = 2_000_000;
 
+/** How many paths a row of `stats.unread` names. The count beside them is the whole of it. */
+export const UNREAD_NAMED = 20;
+
+const WHY = {
+  "too-large": `over ${MAX_INDEXED_BYTES.toLocaleString("en-US")} bytes`,
+  binary: "looks binary",
+  unreadable: "could not be opened",
+};
+
+/** The rows of `stats.unread` as lines, one per path. An index built before the field has none. */
+export function unreadLines(index, cap = UNREAD_NAMED) {
+  return (index.stats?.unread ?? []).flatMap(({ why, files, paths }) => [
+    ...paths.slice(0, cap).map((p) => `${p} — ${WHY[why] ?? why}`),
+    ...(files > Math.min(cap, paths.length) ? [`... and ${files - Math.min(cap, paths.length)} more (${WHY[why] ?? why})`] : []),
+  ]);
+}
+
+/** How many files `stats.unread` counts. */
+export const unreadCount = (index) => (index.stats?.unread ?? []).reduce((n, r) => n + r.files, 0);
+
 export function listFiles(root, { maxBytes = MAX_INDEXED_BYTES } = {}) {
   const git = gitFiles(root);
   const candidates = git ? git.candidates : walkFiles(root);
   const ownVendor = git ? declaredOwn(root, candidates.filter((rel) => rel.split("/").slice(0, -1).includes(VENDOR_DIR))) : new Set();
   const files = [];
   const skipped = new Map();
+  const unread = new Map();
   const count = (dir, why) => {
     const key = `${dir}\0${why}`;
     skipped.set(key, (skipped.get(key) ?? 0) + 1);
@@ -175,7 +217,7 @@ export function listFiles(root, { maxBytes = MAX_INDEXED_BYTES } = {}) {
   const generated = generatedFiles(inBuild, {
     all: git?.tracked ?? new Set(),
     declared: (rel) => said.get(rel),
-    read: (rel) => (measure(root, rel, maxBytes) ? readFileSync(join(root, rel), "utf8") : null),
+    read: (rel) => (measure(root, rel, maxBytes) ? readTextFile(join(root, rel)) : null),
   });
   // An untracked file under one of these names is output, and thousands of them are no news. Where
   // the directory holds source, it may be the file someone has just written, so it is counted.
@@ -196,8 +238,9 @@ export function listFiles(root, { maxBytes = MAX_INDEXED_BYTES } = {}) {
       if (dir && (dir === VENDOR_DIR || measure(root, rel, maxBytes))) count(dir, "");
       continue;
     }
-    const m = measure(root, rel, maxBytes);
-    if (m) files.push(m);
+    const { file, why } = look(root, rel, maxBytes);
+    if (file) files.push(file);
+    else if (why) unread.has(why) ? unread.get(why).push(rel) : unread.set(why, [rel]);
   }
   return {
     files: files.sort((a, b) => byText(a.path, b.path)),
@@ -207,5 +250,8 @@ export function listFiles(root, { maxBytes = MAX_INDEXED_BYTES } = {}) {
         const [dir, why] = key.split("\0");
         return why ? { dir, files: n, why } : { dir, files: n };
       }),
+    unread: [...unread]
+      .sort((a, b) => byText(a[0], b[0]))
+      .map(([why, paths]) => ({ why, files: paths.length, paths: paths.sort(byText).slice(0, UNREAD_NAMED) })),
   };
 }

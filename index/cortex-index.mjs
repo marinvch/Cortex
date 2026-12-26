@@ -15,6 +15,7 @@ import { nextLine } from "./lib/next.mjs";
 import { unfollowedLine } from "./lib/imports.mjs";
 import { ensureGeneratedFileDir } from "./lib/generated.mjs";
 import { defaultIndexPath, generatedNotice, openTarget } from "./lib/open.mjs";
+import { unreadCount, unreadLines } from "./lib/walk.mjs";
 
 // This command WRITES the index, so it never reads one — `index: "none"`. Everything else about
 // opening a target (the flag allowlist, the root check, the default path) is lib/open.mjs's.
@@ -71,6 +72,7 @@ if (args.json) {
       (skipped ? `Skipped by name: ${skipped} — git-tracked files there are indexed as source\n` : "") +
       (vendor ? `Vendored by default: ${vendor} — \`vendor/** -linguist-vendored\` in .gitattributes indexes it as your own\n` : "") +
       (generated ? `Left out as build output: ${generated} — \`-linguist-generated\` on that path in .gitattributes indexes it as source\n` : "") +
+      (unreadCount(index) ? `Not read, so not in the index: ${unreadCount(index)} file${unreadCount(index) === 1 ? "" : "s"}. ${unreadLines(index, 5).join("; ")}\n` : "") +
       // The import count above is a floor, and this is by how much, where the source says so.
       (unfollowedLine(index) ? `${unfollowedLine(index)}\n` : "") +
       `Languages: ${top}\n` +

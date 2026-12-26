@@ -13,6 +13,7 @@ import { claudeSetupFindings } from "./claude-setup.mjs";
 import { leavesNotLoaded, leavesNote, promptAuditNote } from "./instructions.mjs";
 import { glanceLine, graphReport } from "./graph-report.mjs";
 import { byText } from "./order.mjs";
+import { unreadCount, unreadLines } from "./walk.mjs";
 
 // Findings are PROPOSALS. Nothing here edits a repository — this module returns data and the
 // caller writes exactly one report file. The skill that finds things and the skill that changes
@@ -140,9 +141,12 @@ function untestedAreas(index, { untested }) {
   };
 }
 
-/** A repo the indexer found no source files in — the greenfield install flow, not a broken repo. */
+/**
+ * A repo the indexer found no source files in — the greenfield install flow, not a broken repo. One
+ * whose files are there and could not be read is not empty, and says so instead (`stats.unread`).
+ */
 export function isGreenfield(index) {
-  return index.stats.files === 0;
+  return index.stats.files === 0 && unreadCount(index) === 0;
 }
 
 /**
@@ -591,6 +595,19 @@ export function analyse(index, root, { text = textSource(root, { index }) } = {}
   // choice (`lib/repo-text.mjs`), so the tool has to say when it bound the answer it just gave.
   // Carries no offer: there is nothing Cortex can do about it, and inventing one would put a
   // question with no action behind it into the install interview (ADR 0006).
+  const unread = unreadCount(index);
+  if (unread) {
+    out.push(
+      finding(
+        "low",
+        "scan",
+        `${unread} file${unread === 1 ? " was" : "s were"} not read, so nothing here describes ${unread === 1 ? "it" : "them"}`,
+        "They are not in the index: not scanned for credentials, not in the import graph, not counted as code or as tests. A source file that looks binary is usually UTF-16 saved without its byte-order mark; saved as UTF-8, or with the mark, it is read. A file over the size limit is usually generated or data.",
+        unreadLines(index),
+      ),
+    );
+  }
+
   const oversized = text.oversized;
   if (oversized.length) {
     out.push(

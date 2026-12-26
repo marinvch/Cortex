@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { gitReader, NAME_ARGS, zPaths } from "./changed.mjs";
 import { listFiles, MAX_INDEXED_BYTES } from "./walk.mjs";
@@ -15,6 +14,7 @@ import { buildSymbols, callEdges } from "./symbols.mjs";
 import { vendoredPaths, vendoredStats } from "./vendored.mjs";
 import { INDEX_VERSION } from "./format.mjs";
 import { byText } from "./order.mjs";
+import { readTextFile } from "../../core/read-text.js";
 
 // The index format version. It is defined in format.mjs so a consumer can check what it is reading
 // without importing the builder, and re-exported here because this is where callers look for it.
@@ -61,7 +61,7 @@ export function hotspots(root, { since = "3 months ago" } = {}) {
  * output, which is what makes it safe to re-run in CI and cheap to run on every install.
  */
 export function buildIndex(root, opts = {}) {
-  const { files: raw, skipped } = listFiles(root, opts);
+  const { files: raw, skipped, unread } = listFiles(root, opts);
   const { counts: commits, window: churnWindow } = hotspots(root, opts);
   const head = (git(root, ["rev-parse", "HEAD"]) || "").trim() || null;
 
@@ -104,7 +104,7 @@ export function buildIndex(root, opts = {}) {
   // against.
   const readText = (rel) => {
     try {
-      return readFileSync(join(root, rel), "utf8");
+      return readTextFile(join(root, rel));
     } catch {
       return null;
     }
@@ -226,6 +226,9 @@ export function buildIndex(root, opts = {}) {
       // number here describes what was found; this is the only one that describes what was not,
       // and it belongs beside them so a reader cannot see the count without seeing the gap.
       skipped,
+      // The other half of what was not found: files that belong here and could not be read as text,
+      // by reason. Nothing after this line knows they exist, so no scan has looked at them.
+      unread,
       // What the import graph could not follow: per language, the imports that name something in this
       // repo and reached no file, beside the edges that were drawn. A language with `resolved: 0` is one
       // Cortex is blind to HERE (`blindLanguages`, lib/imports.mjs), whatever it can do elsewhere.

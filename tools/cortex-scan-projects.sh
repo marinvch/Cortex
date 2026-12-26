@@ -8,9 +8,9 @@
 #
 # Usage: bash tools/cortex-scan-projects.sh [CODE_ROOT]
 #
-# cortex:no-root-guard — every deletion is "$VAULT/projects/$slug.md", and $slug comes from
-# slugify(), which cannot emit `/`, `.` or `..`. There is no caller-supplied path to resolve, and
-# $VAULT is taken from this script's own location.
+# cortex:no-root-guard — every deletion is in drop_page(): "$VAULT/projects/$slug.md", where $slug comes
+# from slugify() or slug_ascii(), which cannot emit `/`, `.` or `..`, and is never empty. There is no
+# caller-supplied path to resolve, and $VAULT is taken from this script's own location.
 set -uo pipefail
 
 LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/_cortex-lib.sh"
@@ -35,8 +35,38 @@ mkdir -p "$VAULT/projects"
 DORMANT_DAYS="${DORMANT_DAYS:-180}"
 NOW_EPOCH="$(cortex_epoch)"
 
-declare -A SEEN
+# ── Employer firewall (AGENTS.md) ──────────────────────────────────────────
+# A personal vault never registers work repos — not even name/path metadata.
+# Override the folder list with: WORK_DIRS='Work|Employer|ClientX'
+WORK_DIRS="${WORK_DIRS:-Work|work|Employer|employer|Clients|clients}"
+
+SEEN=$'\n'    # slugs, one a line: macOS ships bash 3.2, which has no associative arrays
+UNNAMED=""; KEPT=""
 MOC_PERSONAL=""; MOC_BRAIN=""; MOC_OTHER=""; MOC_DORMANT=""; COUNT=0; SKIP=0; DORMANT=0; WORKSKIP=0
+
+# ── Whose page is it? ──────────────────────────────────────────────────────
+# projects/<slug>.md is shared with `capture`, which appends the user's notes to it, and with any other
+# repo whose folder has the same name. So a page is looked at before it is written over or deleted.
+
+# The notes in a page: from the first line `capture` wrote to the end, since a note can run over lines.
+captured_notes() {
+  awk '/^- [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] — / { on = 1 } on' "$1" 2>/dev/null
+}
+
+is_work() { grep -qE "/($WORK_DIRS)/" <<<"$1"; }
+
+# drop_page <repo> <slug> — delete the page an earlier scan wrote for <repo>. Left alone: the page of
+# another repo that is still there and may have one, and a page holding notes, which is reported.
+drop_page() {
+  local repo="$1" slug="$2" page owner
+  [ -n "$slug" ] || return 0        # projects/.md is nobody's: every nameless project once shared it
+  page="$VAULT/projects/$slug.md"
+  [ -f "$page" ] || return 0
+  owner="$(sed -n 's/^path: //p' "$page" | head -1 | tr -d '\r')"
+  if [ -n "$owner" ] && [ "$owner" != "$repo" ] && [ -e "$owner/.git" ] && ! is_work "$owner"; then return 0; fi
+  if [ -n "$(captured_notes "$page")" ]; then KEPT="$KEPT projects/$slug.md"; return 0; fi
+  rm -f "$page"
+}
 
 detect_stack() {
   local repo="$1" fw="" lang="app"
@@ -62,19 +92,21 @@ while IFS= read -r gitdir; do
   [ "$repo" = "$VAULT" ] && continue
   url="$(git -C "$repo" remote get-url origin 2>/dev/null || echo '')"
   case "$url" in *flutter/flutter*) SKIP=$((SKIP+1)); continue;; esac
-  # ── Employer firewall (AGENTS.md) ────────────────────────────────────────
-  # A personal vault never registers work repos — not even name/path metadata.
-  # Override the folder list with: WORK_DIRS='Work|Employer|ClientX'
-  WORK_DIRS="${WORK_DIRS:-Work|work|Employer|employer|Clients|clients}"
-  if grep -qE "/($WORK_DIRS)/" <<<"$repo"; then
+  name="$(basename "$repo")"; slug="$(slugify "$name")"
+  # A name with other letters in it was once filed under what was left of it: `Mixed Име` as `mixed`.
+  # That page is this repo's only when it says so.
+  old="$(slug_ascii "$name")"
+  if [ -n "$old" ] && [ "$old" != "$slug" ] && grep -qxF "path: $repo" "$VAULT/projects/$old.md" 2>/dev/null; then
+    drop_page "$repo" "$old"
+  fi
+  if is_work "$repo"; then
     SKIP=$((SKIP+1)); WORKSKIP=$((WORKSKIP+1))
-    rm -f "$VAULT/projects/$(slugify "$(basename "$repo")").md"   # purge any prior registration
+    drop_page "$repo" "$slug"   # purge any prior registration
     continue
   fi
-  name="$(basename "$repo")"; slug="$(slugify "$name")"
-  [ -z "$slug" ] && continue
-  if [ -n "${SEEN[$slug]:-}" ]; then SKIP=$((SKIP+1)); continue; fi   # dedup by slug (first wins)
-  SEEN[$slug]=1
+  if [ -z "$slug" ]; then UNNAMED="$UNNAMED$name"$'\n'; SKIP=$((SKIP+1)); continue; fi
+  case "$SEEN" in *$'\n'"$slug"$'\n'*) SKIP=$((SKIP+1)); continue;; esac   # dedup by slug (first wins)
+  SEEN="$SEEN$slug"$'\n'
   [ -z "$url" ] && url="—"
   brain="no"; { [ -f "$repo/AGENTS.md" ] || [ -d "$repo/.claude/skills/plan-feature" ]; } && brain="yes"
   stack="$(detect_stack "$repo")"
@@ -90,10 +122,11 @@ while IFS= read -r gitdir; do
   age_days=$(( ( NOW_EPOCH - ${lastepoch:-0} ) / 86400 ))
   if [ "${lastepoch:-0}" -gt 0 ] && [ "$age_days" -gt "$DORMANT_DAYS" ]; then
     MOC_DORMANT="$MOC_DORMANT| $name | $stack | ${last1%% ·*} | ${age_days}d | \`$repo\` |"$'\n'
-    rm -f "$VAULT/projects/$slug.md"      # collapse a previously-generated stub
+    drop_page "$repo" "$slug"      # collapse a previously-generated stub
     DORMANT=$((DORMANT+1)); continue
   fi
 
+  notes="$(captured_notes "$VAULT/projects/$slug.md")"
   cat > "$VAULT/projects/$slug.md" <<EOF
 ---
 id: $slug
@@ -122,10 +155,11 @@ $recent
 _Auto-managed by \`tools/cortex-scan-projects.sh\` — re-run to update from the latest commit._
 
 ## Outcome / notes
-_Auto-generated stub — regenerated on each refresh. Keep durable per-project knowledge in the repo's own \`AGENTS.md\`, or \`capture\` it into the vault._
+_Auto-generated stub — regenerated on each refresh, except the notes \`capture\` adds below. Keep durable per-project knowledge in the repo's own \`AGENTS.md\`, or \`capture\` it into the vault._
 
 Part of [[projects-map]].
 EOF
+  if [ -n "$notes" ]; then printf '\n%s\n' "$notes" >> "$VAULT/projects/$slug.md"; fi
 
   line="- [[$slug]] — $stack — _${last1}_"
   if [ "$brain" = "yes" ]; then MOC_BRAIN="$MOC_BRAIN$line"$'\n'
@@ -180,3 +214,10 @@ fi
 
 echo "✓ registered/refreshed $COUNT project(s), $DORMANT dormant (rows only), skipped $SKIP (vault/SDK/dups${WORKSKIP:+, $WORKSKIP work-firewalled}) from $ROOT"
 echo "  → projects/*.md + projects/projects-map.md (linked from home.md)"
+if [ -n "$UNNAMED" ]; then
+  echo "  ! not registered, because a name like these needs node and Cortex's mcp/ beside tools/ to become a file name:"
+  printf '%s' "$UNNAMED" | sed 's/^/      /'
+fi
+if [ -n "$KEPT" ]; then
+  echo "  ! kept, because you captured notes there; move or delete them yourself:$KEPT"
+fi

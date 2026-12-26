@@ -35,7 +35,7 @@ destination on your company's [approved list](#approved-destinations-on-work).
   - `cortex-shared-plugin.mjs --write` adds two entries to `.claude/settings.json`, creating the
     file if there is none, and leaves every other key as it was. It refuses a file that does not
     parse as JSON. `--auto-update`, a separate choice, also writes `"autoUpdate": true` on a
-    `cortex` entry it adds, and never changes one already there.
+    `cortex` entry it adds, and never changes one already there. `--ref` adds a pin on the same terms.
   - `cortex-guards.mjs --write` adds deny rules to `permissions.deny` in `.claude/settings.json`,
     creating the file if there is none, and leaves every other key as it was. It refuses a file that
     does not parse as JSON, and writes nothing then. `--hook`, a separate choice, first stamps
@@ -54,6 +54,11 @@ destination on your company's [approved list](#approved-destinations-on-work).
   - `cortex-section.mjs --replace team` rewrites the `## Working as a team` section of `CLAUDE.md`,
     and only when it is an earlier release's text that nobody has changed. Every other line of the
     file stays as it was, and a section the team edited is never replaced.
+- **Outside the repo, Cortex reads** its own files in `~/.cortex/` (the denylist, the approved
+  destinations, the parser add-on), Claude Code's list of installed plugins, and git's `user.name`.
+  `cortex-skill-usage.mjs`, which `/trim-agent-docs` runs when you ask which skills are used, reads
+  Claude Code's session records under `~/.claude/projects` and takes only skill names and dates from
+  them. It writes and sends nothing.
 - **`node tools/cortex-parsers.mjs install` is the one Cortex command that downloads code**, and
   only when you run it. It fetches the parser packages pinned in `index/parsers.lock.json` from
   registry.npmjs.org (or the mirror you name), refuses any tarball whose sha512 differs from the

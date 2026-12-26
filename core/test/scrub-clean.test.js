@@ -34,6 +34,7 @@ password = getpass.getpass()
 token: Optional[str] = None
 secret = settings.SECRET_KEY
 client = Client(api_key=api_key, token=token_v2)
+client = Client(api_key="my_api_key")
 password = kwargs.pop("password")
 `,
   go: "token := r.Header.Get(\"Authorization\")\npassword := cfg.Password\n",
@@ -68,7 +69,7 @@ AUTH_TOKEN=ghp_xxxxxxxxxxxxxxxxxxxxxxxxxxxx
   json: `
 {"password": "Password", "forgotPassword": "Forgot your password?", "token": "Session token",
  "jsonwebtoken": "^9.0.2-beta1", "js-tokens": "^4.0.0", "secret": "string", "api_key": "YOUR_API_KEY",
- "tokenUrl": "https://auth.example.com/oauth2/token", "password": "Парола за достъп", "password": "パスワードを入力"}
+ "tokenUrl": "https://auth.example.com/oauth2/token", "password": "Парола за достъп", "password": "パスワードを入力", "password": "密码至少8位字符"}
 `,
   prose: `
 Never commit a password. The token: ask the platform team for one.
@@ -79,6 +80,9 @@ Decision: one refresh token per device, stored as a sha256 hash.
 Паролата: виж хранилището. 令牌: 由平台团队提供。
 Basic authentication and Basic understanding are different things.
 Connect to postgres://USER:PASSWORD@HOST/db with the values from the vault.
+- **Password:** ask the platform team. **Token**: see \`docs/tokens.md\`.
+**Secret:** rotated on 2026-01-31, stored in \`vault/app/v2\`. Set SLACK_APP_TOKEN=xapp-your-app-token first.
+Парола: password: паролата-се-пази-в-хранилището. auth: sessionMiddlewareForAdmins, auth: "required"
 `,
 };
 

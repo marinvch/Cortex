@@ -248,3 +248,27 @@ test("scanning a long line of one shape does not take quadratic time", () => {
     assert.ok(ms < 5_000, `${JSON.stringify(unit)} took ${Math.round(ms)} ms`);
   }
 });
+
+test("catches a password in Markdown, in a cased script other than Latin, and in a Docker config", () => {
+  const login = Buffer.from(`admin:${PASS}`).toString("base64");
+  const cyrillic = "\u041f\u0430\u0440\u043e\u043b\u0430" + "1234" + "\u0442\u0430\u0439\u043d\u0430";
+  for (const text of [
+    `- **Password:** ${PASS}`,
+    `**password**: \`${PASS}\``,
+    `__token__: ${PASS}`,
+    `DB_PASSWORD=${cyrillic}`,
+    `password: ${cyrillic}`,
+    `{"password": "${cyrillic}"}`,
+    `{"auths": {"registry.example.com": {"auth": "${login}"}}}`,
+    `_auth=${login}`,
+  ]) {
+    const found = scan(text);
+    assert.equal(found.length, 1, text.replace(PASS, "...").replace(login, "..."));
+    assert.ok(![PASS, cyrillic, login].some((s) => found[0].match.includes(s)), "the finding echoed the value");
+  }
+});
+
+test("a quoted value beginning with my- is still an assigned secret, as it was before the rewrite", () => {
+  // Real code signs with literals like these; only an unquoted `KEY=my_api_key` is read as a hint.
+  for (const v of ["my-jwt-secret-value", "my-webhook-secret"]) assert.equal(scan(`const secret = "${v}"`).length, 1, v);
+});

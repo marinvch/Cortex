@@ -63,7 +63,11 @@ const REFERENCE = [
 const TEMPLATE = /\$\{\{[^}]*\}\}|\$\{[^}]*\}|\{\{[^}]*\}\}|\{\}/g;
 
 const PLACEHOLDER_WORD =
-  /^(?:change[-_ ]?me|x{3,}|y{3,}|placeholder|example|dummy|redacted|todo|none|null|undefined|testing|test|fake|sample|replace[-_ ]?(?:me|with|this)|insert[-_ ]|enter[-_ ]|your[-_ ]|my[-_ ](?:[a-z]+[-_ ])?(?:secret|key|token|password)|\*+|\.{3,})/i;
+  /^(?:change[-_ ]?me|x{3,}|y{3,}|placeholder|example|dummy|redacted|todo|none|null|undefined|testing|test|fake|sample|replace[-_ ]?(?:me|with|this)|insert[-_ ]|enter[-_ ]|your[-_ ]|my[-_]secret$|my[-_]api[-_](?:key|token)$|\*+|\.{3,})/i;
+
+// `KEY=my_api_key` unquoted is a hint to the reader. Quoted, `"my-jwt-secret"` is what code really signs with.
+// An API key is issued and never chosen, so `"my_api_key"` is a hint in quotes too.
+const MY_WORD = /^my[-_](?:[a-z]+[-_])?(?:secret|key|token|password)$/i;
 
 // `abc123` and `1234567890` are what people type to stand for a random value.
 const FILLER = /xyz123(?:abc)?|abc123(?:xyz|def(?:456)?)?|123abc|abcdef(?:gh)?|0?123456(?:789?0?)?/gi;
@@ -73,7 +77,9 @@ const FILLER = /xyz123(?:abc)?|abc123(?:xyz|def(?:456)?)?|123abc|abcdef(?:gh)?|0
 const TECH_NAME =
   /oauth2|base(?:16|32|58|64)|sha\d+|md5|utf(?:8|16)|x509|pkcs\d+|(?:aes|rsa|hs|rs|es|ps)\d{3,4}|ed25519|k8s|i18n|l10n|e2e|u?int\d+|float\d+|bytes\d+|log4j|http2|ipv[46]|x(?:64|86)|(?:arm|amd|win)(?:32|64)|b2[bc]|web3|(?<![A-Za-z0-9])(?:s3|ec2|v\d+)(?![a-z0-9])/gi;
 
-const hasLetter = (v) => /[A-Za-z]/.test(v);
+// A letter with a case, in any script: Cyrillic and Greek passwords are read as Latin ones are. A script
+// without case is left out, because a label in one runs on without spaces and may hold a digit.
+const hasLetter = (v) => /[\p{Lu}\p{Ll}]/u.test(v);
 const hasDigit = (v) => /\d/.test(v);
 
 /** Letters and digits, once the names above and the filler are out of it. */
@@ -85,7 +91,7 @@ function mixed(value) {
 /** Letters and digits woven together, a letter, a digit and a symbol, or random-looking case. */
 function looksRandom(value) {
   const v = value.replace(TECH_NAME, "-").replace(FILLER, "-");
-  if (/[A-Za-z]\d+[A-Za-z]|\d[A-Za-z]+\d/.test(v)) return true;
+  if (/[\p{Lu}\p{Ll}]\d+[\p{Lu}\p{Ll}]|\d[\p{Lu}\p{Ll}]+\d/u.test(v)) return true;
   if (hasLetter(v) && hasDigit(v) && /[!@#$%^&*+=?~|]/.test(v)) return true;
   return /(?:[a-z]{1,2}[A-Z]{1,2}){4,}/.test(v);
 }
@@ -151,7 +157,7 @@ const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
  *   `inline`  anywhere else, prose included
  */
 function literalSecret(value, { line, password }) {
-  if (value.length < 8 || isPlaceholder(value) || namesVariables(value) || namesAPlace(value)) return false;
+  if (value.length < 8 || isPlaceholder(value) || MY_WORD.test(value) || namesVariables(value) || namesAPlace(value)) return false;
   if (CALL.test(value)) return false;
   const random = looksRandom(value);
   if (line !== "env" && MEMBER.test(value)) return false;
@@ -166,7 +172,8 @@ function literalSecret(value, { line, password }) {
 
 /** Is the quoted value of a quoted key — JSON, a Python dict — a literal credential and not a label? */
 function literalString(value) {
-  if (/\s/.test(value) || /[^\x21-\x7e]/.test(value)) return false; // "Forgot your password?", in any language
+  if (/\s/.test(value)) return false; // "Forgot your password?", in any language
+  if (/[^\x21-\x7e]/.test(value)) return looksRandom(value); // a one-word label, unless digits run through it
   if (value.length < 8 || isPlaceholder(value) || namesVariables(value) || namesAPlace(value) || MEMBER.test(value)) return false;
   return mixed(value) || /[!@#$%^&*+=?~|]/.test(value) || /^[a-z]{14,}$/.test(value);
 }
@@ -187,6 +194,8 @@ const KEY_NAME =
   "(?:[_-]?(?:key|value|base|prod(?:uction)?|dev|staging|live|old|new|\\d+))*";
 const PASSWORD_NAME = /pass(?:word|wd|phrase)?|pwd/i;
 const ASSIGN = "(?::=|=>|[:=](?![=>]))";
+// Memory is Markdown, and `**Password:** …` or `__token__: …` is how a note labels a value.
+const EMPHASIS = "[*_]{0,3}";
 // An opening quote, escaped or not, the value, and the same quote again.
 const QUOTED = (open) => `(?<${open}>\\\\*["'\`])(?<value>(?:(?!\\k<${open}>)(?:\\\\.|[^\\n\\\\])){8,}?)\\k<${open}>`;
 
@@ -240,7 +249,7 @@ const RULES = [
   {
     kind: "assigned secret",
     re: new RegExp(
-      `(?<![\\w-])[\\w.-]{0,60}?${KEY_NAME}\\\\*["'\`]?\\]?(?:\\s*:\\s*[A-Za-z_][\\w.]{0,40}(?=\\s*=))?\\s*${ASSIGN}\\s*${QUOTED("q")}`,
+      `(?<![\\w-])[\\w.-]{0,60}?${KEY_NAME}\\\\*["'\`]?\\]?(?:\\s*:\\s*[A-Za-z_][\\w.]{0,40}(?=\\s*=))?${EMPHASIS}\\s*${ASSIGN}${EMPHASIS}\\s*${QUOTED("q")}`,
       "gi",
     ),
     is: literalString,
@@ -263,7 +272,7 @@ const RULES = [
   {
     kind: "assigned secret",
     re: new RegExp(
-      `(?<![\\w-])[\\w.-]{0,60}?${KEY_NAME}["'\`]?[ \\t]*${ASSIGN}[ \\t]*(?<value>[^\\s'"\`,;()\\[\\]{}<>&]{8,400})(?![^\\s'"\`,;)\\]}>&])`,
+      `(?<![\\w-])[\\w.-]{0,60}?${KEY_NAME}["'\`]?${EMPHASIS}[ \\t]*${ASSIGN}${EMPHASIS}[ \\t]*(?<value>[^\\s'"\`,;()\\[\\]{}<>&]{8,400})(?![^\\s'"\`,;)\\]}>&])`,
       "gi",
     ),
     is: (v) => literalSecret(v.replace(/[.:!?]+$/, ""), { line: "inline", password: false }),
@@ -275,12 +284,14 @@ const RULES = [
     is: literalString,
   },
   { kind: "basic auth credential", re: /\bBasic[ \t]+(?<value>[A-Za-z0-9+/]{12,}={0,2})(?![A-Za-z0-9+/=])/g, is: basicCredential },
+  // The same base64 where Docker's config.json and an .npmrc keep it.
+  { kind: "basic auth credential", re: /(?<![A-Za-z0-9])auth["']?\s*[:=]\s*["']?(?<value>[A-Za-z0-9+/]{12,}={0,2})(?![A-Za-z0-9+/=_.(-])/g, is: basicCredential },
   { kind: "private SSH key path", re: /\b~?\/?[\w./-]{0,200}\/\.ssh\/id_(?:rsa|ed25519|ecdsa)\b/g },
   { kind: "bearer token", re: /\bBearer\s+(?<value>[A-Za-z0-9._-]{20,})\b/g, is: (v) => !isPlaceholder(v) },
 ];
 
-// `ghp_XXXXXXXXXXXXXXXX` in a doc names the shape of a token and is not one.
-const MASKED = /[_.-][xX*]{8,}$/;
+// `ghp_XXXXXXXXXXXXXXXX` or `xapp-your-app-token` in a doc names the shape of a token and is not one.
+const MASKED = /[_.-][xX*]{8,}$|^[a-z]+-your(?:-[a-z]+)+$/;
 
 /**
  * Scan text for material that must never reach committed memory.

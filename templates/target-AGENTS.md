@@ -52,7 +52,7 @@ it, a workaround with a reason:
 
 What setup asked and nobody has answered. When you learn one, move it to the section it belongs in:
 
-- {{the question}} (asked {{YYYY-MM-DD}})
+- {{the question}} (asked {{the date it was asked}})
 
 ## Where to look
 

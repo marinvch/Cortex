@@ -1415,6 +1415,13 @@ test("cortex-review.yml, stamped, is a PR workflow that needs no secret and bloc
   assert.doesNotMatch(verify.run, /BLOCKING/, "a mismatch fails whether or not the review blocks");
   assert.doesNotMatch(stamped, /npm (ci|install)|setup-node/, "nothing is installed: index/ has no dependencies");
 
+  // The monthly run is one the repo asks for, and it never touches the pull request's half.
+  assert.ok("schedule" in wf.on && "workflow_dispatch" in wf.on);
+  assert.equal(job.if, "github.event_name != 'schedule' || vars.CORTEX_REVIEW_MONTHLY == 'true'", "off until the repository variable is set");
+  const steps = job.steps.filter((s) => /cortex-review\.mjs/.test(s.run ?? ""));
+  assert.deepEqual(steps.map((s) => s.if), ["github.event_name == 'pull_request'", "github.event_name != 'pull_request'"]);
+  assert.doesNotMatch(steps[1].run, /--since|--fix|git (push|commit)|gh /, "it reads every citation and changes nothing");
+
   const review = job.steps.find((s) => /cortex-review\.mjs/.test(s.run ?? ""));
   assert.equal(review.env?.BASE, "${{ github.event.pull_request.base.sha }}", "the diff is base...head of the PR");
   assert.equal(review.env?.BLOCKING, "${{ vars.CORTEX_REVIEW_BLOCKING }}", "blocking is a repository variable");

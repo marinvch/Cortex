@@ -1239,7 +1239,9 @@ export const LOOP_ARTIFACTS = [
     brief:
       "Pin CORTEX_REF to the Cortex release doing the stamping. Advisory by default: it reports in " +
       "the log, the run summary and as annotations, and fails nothing unless the repo sets the " +
-      "CORTEX_REVIEW_BLOCKING variable — then only a provable broken citation fails the PR.",
+      "CORTEX_REVIEW_BLOCKING variable — then only a provable broken citation fails the PR. Say that the " +
+      "CORTEX_REVIEW_MONTHLY variable, off until the repo sets it to true, adds a monthly check of every " +
+      "citation in the repo's documents.",
   },
   {
     id: "hooks",

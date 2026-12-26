@@ -24,6 +24,13 @@
 # provable class ever fails — a path gone with git's record of where it went. A mention of a touched
 # file never does: it is where a defect would hide, not a defect.
 #
+# Once a month it can also read the whole repo, because a document goes stale without a pull request
+# too: when a team pushes straight to the default branch, or a change moved a file no reviewer looked up.
+# That run is off until the repository variable CORTEX_REVIEW_MONTHLY is true; without it the job is
+# skipped and starts no runner. It lists every citation git can prove is broken, by file and line,
+# changes nothing and opens nothing. It fails when it finds one, blocking or not, because no pull
+# request shows its result and GitHub reports a failed run. To run it now, start the workflow by hand.
+#
 # Three values are Cortex placeholders, in double braces with no dollar sign: CORTEX_REPO, the git
 # URL Cortex is cloned from (upstream, or the organisation's fork), CORTEX_REF, the Cortex release
 # tag this runs, and CORTEX_SHA256, a hash of that release's code taken when this file was stamped.
@@ -38,6 +45,9 @@ name: cortex-review
 
 on:
   pull_request:
+  schedule:
+    - cron: '23 6 1 * *'
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -48,6 +58,7 @@ concurrency:
 
 jobs:
   review:
+    if: github.event_name != 'schedule' || vars.CORTEX_REVIEW_MONTHLY == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -97,6 +108,7 @@ jobs:
             console.log("Cortex " + process.env.CORTEX_REF + " matches the stamped digest " + got);
           ' "$RUNNER_TEMP/cortex"
       - name: Review the change against this repo's documents
+        if: github.event_name == 'pull_request'
         env:
           CORTEX: ${{ runner.temp }}/cortex
           BASE: ${{ github.event.pull_request.base.sha }}
@@ -165,3 +177,34 @@ jobs:
             echo "::warning::A document names a path git recorded as moved. Advisory — set the CORTEX_REVIEW_BLOCKING variable to true to make this fail."
           fi
           exit 0
+      - name: Check every citation in this repo's documents
+        if: github.event_name != 'pull_request'
+        env:
+          CORTEX: ${{ runner.temp }}/cortex
+        run: |
+          set -uo pipefail
+          index="$RUNNER_TEMP/cortex-index.json"
+          if ! node "$CORTEX/index/cortex-index.mjs" . --out "$index" > "$RUNNER_TEMP/index.log" 2>&1; then
+            cat "$RUNNER_TEMP/index.log"
+            echo "::error::Cortex could not index this repo, so no citation was checked."
+            exit 1
+          fi
+          node "$CORTEX/index/cortex-review.mjs" --citations --index "$index" > "$RUNNER_TEMP/citations.txt" 2>&1
+          cites=$?
+          cat "$RUNNER_TEMP/citations.txt"
+          {
+            echo "## Cortex: every citation in this repo's documents"
+            echo
+            echo '```'
+            cat "$RUNNER_TEMP/citations.txt"
+            echo '```'
+          } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+          # 1 is a citation git recorded moving; anything else above 0 means the check did not run.
+          if [ "$cites" -eq 1 ]; then
+            echo "::error::A document names a path git recorded as moved. Each one is listed above by file and line."
+            exit 1
+          fi
+          if [ "$cites" -ne 0 ]; then
+            echo "::error::cortex-review --citations exited $cites, so citations were not checked."
+            exit 1
+          fi

@@ -23,8 +23,9 @@ node "${CLAUDE_PLUGIN_ROOT}/index/cortex-review.mjs" --since "$main" --staged
 ```
 
 `--since` compares with the merge base, so it covers every commit on this branch and nothing main
-gained meanwhile. `--staged` adds what is not committed yet. If the work merges into another branch,
-name that one. Files git status marks `??` are in neither: add them or name them as paths.
+gained meanwhile. `--staged` adds uncommitted work, but once anything is staged, unstaged changes are
+skipped: stage or commit the rest first. Files git status marks `??` are in neither, so add them too.
+If the work merges into another branch, or none of these exists, put that branch after `--since`.
 
 `/review-change` is the half no other check performs: it asks whether the change breaks a documented
 rule, **and whether it just made one of those documents wrong**. A rename that leaves `AGENTS.md`

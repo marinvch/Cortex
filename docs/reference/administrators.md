@@ -9,7 +9,8 @@ step on one machine first.
 
 [What it runs, reads, writes and sends](../../README.md#what-it-runs-reads-writes-and-sends) is the
 short answer and [Privacy](privacy.md) the long one. A machine needs `git` and Node.js 20 or later.
-Cortex installs no packages, no hooks and no mods.
+The plugin installs no packages, no hooks and no mods. `/setup-repo` can offer hooks and CI workflows for
+a repository; they are files in that repository, written only after someone picks them.
 
 ## 1. Host a copy you have reviewed
 
@@ -26,7 +27,8 @@ node tools/cortex-plugin-build.mjs --out ../cortex-plugin
 
 It writes under 512 files, none of 256 KiB or more, and refuses to write if a skill, agent or script
 names a path that is not there. The same commit gives the same bytes on any machine, so two people can
-build it and compare. The folder is a marketplace too: commit it to your own repository and use that as
+build it and compare; it warns if the checkout has uncommitted changes. The folder is a marketplace
+too: commit it to your own repository and use that as
 the source. If your teams stamp the `cortex-review.yml` workflow, tag that repository `vX.Y.Z` with
 Cortex's version, because the workflow clones the tag.
 
@@ -97,7 +99,7 @@ Cortex's plugin starts a local MCP server with `node`. Several policies stop it:
 | Claude Code: a [`managed-mcp.json`](https://code.claude.com/docs/en/managed-mcp) file is deployed | It does not load. Plugin servers are suppressed |
 | Claude Code: `allowedMcpServers` is set | It loads only if an entry matches it. An entry for a local server is the exact command, and an installed plugin's path differs per user and per version |
 | Claude Code: `strictPluginOnlyCustomization` covers `mcp` | It loads: plugin servers are the ones still allowed |
-| Claude Desktop with a third-party provider: [`isLocalDevMcpEnabled` is `false`](https://claude.com/docs/third-party/claude-desktop/extensions) | It does not load when the plugin came from a marketplace |
+| Claude Desktop: [`isLocalDevMcpEnabled` is `false`](https://claude.com/docs/third-party/claude-desktop/extensions), a key [the sample HIPAA policy](https://claude.com/docs/cowork/hipaa-setup) also sets | It does not load in the app when the plugin came from a marketplace, your own included. It is Claude Desktop's key, separate from Claude Code's managed settings |
 
 **To allow it in Claude Code**, define the server in `managed-mcp.json` yourself, pointing at a copy
 only administrators can change. Users then start Claude Code at the root of the repository:

@@ -83,6 +83,9 @@ Code, typing `/ship` runs Claude Code's own command, which does a different job
   Everything else in your repo is written after you pick it. The files and lines Cortex's scripts add
   are recorded, so [`cortex remove`](docs/reference/what-lands.md#checking-and-removing-a-delivery)
   can take them out again. A brief Claude wrote, such as `AGENTS.md`, is yours to keep or delete.
+  A memory entry is filed under a short form of your git `user.name`, or of `CORTEX_AUTHOR` if you set it.
+  Outside the repo, only when you run the ritual or command that does it: a handover note in the temp
+  folder, your Claude Code or Codex configuration, and the parser add-on in `~/.cortex/`.
 - **Sends.** No telemetry, and nothing to the author. With no team set up, the server makes no network
   call. If you connect a **team brain**, notes, questions and answers are pushed to that git repository,
   and to GitHub, ServiceNow or Jira if your team chose one, with the credential in your environment

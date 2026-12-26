@@ -1,6 +1,6 @@
 # Installing and updating Cortex
 
-The three install commands are in the [README](../../README.md#install-as-a-claude-plugin). This page
+The install steps are in the [README](../../README.md#install-as-a-claude-plugin). This page
 is what comes after: keeping Cortex current, sharing it on a team, and installing it from a copy
 your organisation hosts.
 

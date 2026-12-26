@@ -23,9 +23,17 @@ if command -v jq >/dev/null 2>&1; then
 else
   path=$(printf '%s' "$input" | sed -n 's/.*"file_path"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)
 fi
+# NotebookEdit names its file notebook_path, read the same way.
+if [ -z "$path" ]; then
+  if command -v jq >/dev/null 2>&1; then
+    path=$(printf '%s' "$input" | jq -r '.tool_input.notebook_path // empty' 2>/dev/null)
+  else
+    path=$(printf '%s' "$input" | sed -n 's/.*"notebook_path"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)
+  fi
+fi
 if [ -z "$path" ]; then
   case "$input" in
-    *'"file_path"'*)
+    *'"file_path"'* | *'"notebook_path"'*)
       echo "protected-paths: could not read the file path from the hook input, so the edit is blocked." >&2
       echo "Install jq, or check .claude/hooks/protected-paths.sh against the current hook input format." >&2
       exit 2

@@ -6,6 +6,7 @@
 # Each folder under evals/cases/ is one real past task: a prompt.md, plus an accept.sh that exits
 # non-zero when the result is unacceptable. Start from work the team actually did — invented cases
 # prove nothing. When something breaks in production, its case gets added here and never removed.
+# Each case is a job of its own, so it starts from the committed tree and one failure stops no other.
 #
 # accept.sh judges the work, not the reply: run the test, read the diff, check the file. The final
 # message of a run is a report of what the agent believes it did, not proof that it did it — a model
@@ -15,11 +16,22 @@
 # be reviewed rather than nudged forever. A run that errors is a failure and is never continued.
 # Anthropic's guidance for Claude Opus 5.5 — "stop after two or three automatic continuations".
 #
+# The API key is in the environment of the steps that run Claude and of no other. accept.sh, which
+# comes from the pull request, runs in steps without it, and CLAUDE_CODE_SUBPROCESS_ENV_SCRUB keeps
+# it from the commands and hooks Claude starts. That is a layer, not a wall: all of it runs in one
+# job, and anyone who can push a branch here can edit this file. A fork's pull request gets no key.
+#
+# What a run may cost is written below, under env: the model, by its full name so an alias moving
+# to a newer one changes nothing here, and the most turns and estimated dollars for one run of Claude.
+# A case is at most three runs, each with that allowance. A run that reaches a limit ends in an error.
+#
 # Claude Code runs without --bare on purpose. Bare mode skips CLAUDE.md, skills and hooks, which are
-# the configuration these cases exist to regress.
+# the configuration these cases exist to regress. The docs say it "will become the default for -p in
+# a future release", so the first run proves it was not bare: a SessionStart hook leaves a file, bare
+# mode runs no hooks, and a missing file fails the case instead of passing it on nothing.
 #
 # Two lines are Cortex placeholders, in double braces with no dollar sign: the setup steps below the
-# checkout, and the test command in --allowedTools. A dollar-sign expression such as the secret
+# checkout, and the test command in TEST_RULE. A dollar-sign expression such as the secret
 # below is GitHub Actions syntax, resolved at run time — leave it exactly as written.
 name: agent-evals
 
@@ -37,16 +49,57 @@ concurrency:
   group: agent-evals-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  MODEL: claude-opus-5-5
+  MAX_TURNS: "60"
+  MAX_BUDGET_USD: "5"
+  TEST_RULE: Bash({{TEST_CMD}} *)
+
 jobs:
-  cases:
+  list:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 5
+    outputs:
+      cases: ${{ steps.list.outputs.cases }}
     steps:
       # Pinned to a commit, not a tag: a tag can be moved to other code after review, a commit cannot.
       # The trailing comment names the release, so update tools can still read it. If this repo's own
-      # CI pins its checkout to another commit, use that one — one version of checkout per repo.
+      # CI pins its checkout to another commit, use that one in both jobs — one version per repo.
       # persist-credentials: false leaves no token behind for the steps after it; the agent runs in
       # those steps, and nothing a case does needs to push.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: List the cases
+        id: list
+        env:
+          HAS_KEY: ${{ secrets.ANTHROPIC_API_KEY != '' }}
+        run: |
+          set -uo pipefail
+          shopt -s nullglob
+          names=()
+          if [ "$HAS_KEY" != true ]; then
+            echo "::notice::No ANTHROPIC_API_KEY in this run (a fork's pull request, or the secret is unset) — cases skipped."
+          else
+            for dir in evals/cases/*/; do names+=("$(basename "$dir")"); done
+            if [ "${#names[@]}" -eq 0 ]; then
+              echo "::notice::evals/cases/ holds no cases yet — add one folder per real past task, with prompt.md and accept.sh."
+            fi
+          fi
+          echo "cases=$(jq -cn '$ARGS.positional' --args ${names[@]+"${names[@]}"})" >> "$GITHUB_OUTPUT"
+  cases:
+    needs: list
+    if: needs.list.outputs.cases != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        case: ${{ fromJSON(needs.list.outputs.cases) }}
+    env:
+      CASE: ${{ matrix.case }}
+    steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -55,64 +108,94 @@ jobs:
       {{SETUP_STEPS}}
       # A pinned version from npm, not a script piped from a URL: an npm version is immutable once
       # published, and npm checks the package against the registry's integrity hash, while a piped script is
-      # whatever the URL serves that minute — run with this job's ANTHROPIC_API_KEY in reach. The npm
+      # whatever the URL serves that minute — run in a job that holds ANTHROPIC_API_KEY. The npm
       # package installs the same native binary as the installer (code.claude.com/docs/en/setup,
       # "Install with npm"). Raise the version on purpose, in a reviewed change; the auto-updater is
       # off so the run stays on the version reviewed.
       - name: Install Claude Code
-        run: npm install -g @anthropic-ai/claude-code@2.1.308
+        run: npm install -g @anthropic-ai/claude-code@2.1.352
         env:
           DISABLE_AUTOUPDATER: "1"
-      - name: Run every case
+      # The scrub also takes other variables that look like credentials, such as NPM_TOKEN, from the
+      # commands Claude runs. Delete that line only if the test command needs one.
+      - name: Run the case
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
+          DISABLE_AUTOUPDATER: "1"
         run: |
           set -uo pipefail
-          shopt -s nullglob
-          if [ -z "${ANTHROPIC_API_KEY:-}" ]; then
-            echo "::notice::No ANTHROPIC_API_KEY in this run (a fork's pull request, or the secret is unset) — cases skipped."
-            exit 0
+          dir="evals/cases/$CASE"
+          out="$RUNNER_TEMP/case.json"
+          if [ ! -f "$dir/prompt.md" ] || [ ! -f "$dir/accept.sh" ]; then
+            echo "FAIL  $CASE — a case needs prompt.md and accept.sh"; exit 1
           fi
-          cases=(evals/cases/*/)
-          if [ "${#cases[@]}" -eq 0 ]; then
-            echo "::notice::evals/cases/ holds no cases yet — add one folder per real past task, with prompt.md and accept.sh."
-            exit 0
+          loaded="$RUNNER_TEMP/config-loaded"
+          settings="{\"hooks\":{\"SessionStart\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"touch '$loaded'\"}]}]}}"
+          if ! claude -p "$(cat "$dir/prompt.md")" --settings "$settings" --model "$MODEL" --max-turns "$MAX_TURNS" --max-budget-usd "$MAX_BUDGET_USD" \
+            --permission-mode dontAsk --allowedTools "Read,Edit,$TEST_RULE" --output-format json > "$out"; then
+            echo "FAIL  $CASE — claude exited non-zero: $(head -c 400 "$out")"; exit 1
           fi
-          flags=(--permission-mode dontAsk --allowedTools "Read,Edit,Bash({{TEST_CMD}} *)" --output-format json)
-          max_continuations=2
+          if [ ! -f "$loaded" ]; then
+            echo "FAIL  $CASE — this run loaded no hooks, so it tested nothing: either this Claude Code version runs -p in bare mode, without CLAUDE.md, skills or hooks, or the repo's settings turn hooks off (disableAllHooks)"; exit 1
+          fi
+      - name: Judge the work
+        id: first
+        run: |
+          set -uo pipefail
+          out="$RUNNER_TEMP/case.json"
+          if bash "evals/cases/$CASE/accept.sh" "$out"; then echo "pass  $CASE"; exit 0; fi
+          # Only a clean end of turn is a report to continue from; an error is a result.
+          if ! grep -Eq '"is_error"[[:space:]]*:[[:space:]]*false' "$out"; then
+            echo "FAIL  $CASE — the run ended in an error: $(head -c 400 "$out")"; exit 1
+          fi
+          echo "open=true" >> "$GITHUB_OUTPUT"
+      - name: Continue the case, first time
+        if: steps.first.outputs.open == 'true'
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
+          DISABLE_AUTOUPDATER: "1"
+        run: |
+          set -uo pipefail
+          out="$RUNNER_TEMP/case.json"
           nudge="Your last turn ended, but the task is not finished yet. Continue it to completion, then stop."
-          failed=0
-          for dir in "${cases[@]}"; do
-            dir="${dir%/}"
-            name="$(basename "$dir")"
-            out="$RUNNER_TEMP/$name.json"
-            if [ ! -f "$dir/prompt.md" ] || [ ! -f "$dir/accept.sh" ]; then
-              echo "FAIL  $name — a case needs prompt.md and accept.sh"; failed=1; continue
-            fi
-            status="FAIL "; note=""; continued=0
-            if ! claude -p "$(cat "$dir/prompt.md")" "${flags[@]}" > "$out"; then
-              note=" — claude exited non-zero: $(head -c 400 "$out")"
-            else
-              while :; do
-                if bash "$dir/accept.sh" "$out"; then status="pass "; break; fi
-                # Only a clean end of turn is a report to continue from; an error is a result.
-                if ! grep -Eq '"is_error"[[:space:]]*:[[:space:]]*false' "$out"; then
-                  note=" — the run ended in an error: $(head -c 400 "$out")"; break
-                fi
-                if [ "$continued" -ge "$max_continuations" ]; then
-                  status="PARTIAL"; note=" — accept.sh still rejects the work after $continued continuations"; break
-                fi
-                continued=$((continued + 1))
-                if ! claude -p "$nudge" --continue "${flags[@]}" > "$out"; then
-                  note=" — claude exited non-zero on continuation $continued: $(head -c 400 "$out")"; break
-                fi
-              done
-            fi
-            [ "$status" = "pass " ] || failed=1
-            [ "$status" = "pass " ] && [ "$continued" -gt 0 ] && note=" (after $continued continuation(s))"
-            echo "$status $name$note"
-            # The next case starts from the committed tree. Ignored files — installed dependencies —
-            # survive, because clean without -x leaves them.
-            git reset --hard -q && git clean -fdq
-          done
-          exit "$failed"
+          if ! claude -p "$nudge" --continue --model "$MODEL" --max-turns "$MAX_TURNS" --max-budget-usd "$MAX_BUDGET_USD" \
+            --permission-mode dontAsk --allowedTools "Read,Edit,$TEST_RULE" --output-format json > "$out"; then
+            echo "FAIL  $CASE — claude exited non-zero on the first continuation: $(head -c 400 "$out")"; exit 1
+          fi
+      - name: Judge the first continuation
+        id: second
+        if: steps.first.outputs.open == 'true'
+        run: |
+          set -uo pipefail
+          out="$RUNNER_TEMP/case.json"
+          if bash "evals/cases/$CASE/accept.sh" "$out"; then echo "pass  $CASE (after 1 continuation)"; exit 0; fi
+          if ! grep -Eq '"is_error"[[:space:]]*:[[:space:]]*false' "$out"; then
+            echo "FAIL  $CASE — the run ended in an error: $(head -c 400 "$out")"; exit 1
+          fi
+          echo "open=true" >> "$GITHUB_OUTPUT"
+      - name: Continue the case, second time
+        if: steps.second.outputs.open == 'true'
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
+          DISABLE_AUTOUPDATER: "1"
+        run: |
+          set -uo pipefail
+          out="$RUNNER_TEMP/case.json"
+          nudge="Your last turn ended, but the task is not finished yet. Continue it to completion, then stop."
+          if ! claude -p "$nudge" --continue --model "$MODEL" --max-turns "$MAX_TURNS" --max-budget-usd "$MAX_BUDGET_USD" \
+            --permission-mode dontAsk --allowedTools "Read,Edit,$TEST_RULE" --output-format json > "$out"; then
+            echo "FAIL  $CASE — claude exited non-zero on the second continuation: $(head -c 400 "$out")"; exit 1
+          fi
+      - name: Judge the second continuation
+        if: steps.second.outputs.open == 'true'
+        run: |
+          set -uo pipefail
+          out="$RUNNER_TEMP/case.json"
+          if bash "evals/cases/$CASE/accept.sh" "$out"; then echo "pass  $CASE (after 2 continuations)"; exit 0; fi
+          if ! grep -Eq '"is_error"[[:space:]]*:[[:space:]]*false' "$out"; then
+            echo "FAIL  $CASE — the run ended in an error: $(head -c 400 "$out")"; exit 1
+          fi
+          echo "PARTIAL $CASE — accept.sh still rejects the work after 2 continuations"; exit 1

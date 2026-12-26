@@ -1141,6 +1141,16 @@ test("the verifier template cannot reach the editing tools", () => {
   assert.match(src, /Change nothing/);
 });
 
+test("the verifier's reply starts with a verdict a script can read, and names the case where it could not check", () => {
+  const src = fsRead(new URL("../../templates/loop/verifier.md", import.meta.url), "utf8");
+  assert.match(src, /first word of your reply is the verdict/i);
+  for (const word of ["PASS", "FAIL", "BLOCKED"]) assert.match(src, new RegExp(`^- \\*\\*${word}\\*\\*`, "m"), `${word} is defined`);
+  // BLOCKED exists so that a check that never ran cannot read as a pass.
+  assert.match(src, /never PASS/);
+  // /verify is Claude Code's own; Claude cannot start it, so the text must not tell the agent to.
+  assert.match(src, /`\/verify`[^.]*(you|developer|person) types?|only a person can start/i);
+});
+
 test("every template a row or the /setup-repo skill names exists on disk", () => {
   // `/setup-repo` applies from templates/loop/ in step 7, after the user has already said yes. A
   // renamed template would surface there — mid-apply, with half the chain written — rather than here.
@@ -1208,26 +1218,47 @@ test("agent-evals.yml, stamped, parses as a workflow with every field a job need
   assert.equal(install.env?.DISABLE_AUTOUPDATER, "1", "and the run stays on the version reviewed");
   assert.doesNotMatch(fsRead(new URL("../../templates/loop/agent-evals.yml", import.meta.url), "utf8"), /curl[^\n]*\|\s*(ba)?sh/, "nothing is piped into a shell");
 
-  const cases = job.steps.find((s) => /claude -p/.test(s.run ?? ""));
-  assert.ok(cases, "a step runs the cases");
-  assert.equal(cases.env?.ANTHROPIC_API_KEY, "${{ secrets.ANTHROPIC_API_KEY }}");
-  const run = cases.run;
+  const claude = job.steps.filter((s) => /claude -p/.test(s.run ?? ""));
+  assert.ok(claude.length >= 2, "steps run the case and continue it");
   // The test command as a prefix rule: an exact rule denies `./mvnw test -Dtest=OneTest`.
-  assert.match(run, /--allowedTools "Read,Edit,Bash\(\.\/mvnw test \*\)"/);
-  assert.match(run, /--permission-mode dontAsk/, "anything not allowed is denied, never left waiting on a prompt");
-  // --bare skips CLAUDE.md, skills and hooks — the very configuration these cases regress.
-  assert.doesNotMatch(run, /--bare/);
-  assert.match(run, /bash "\$dir\/accept\.sh"/, "accept.sh runs through bash, so a missing executable bit cannot fail it");
-  assert.match(run, /shopt -s nullglob/, "an empty evals/cases/ is not iterated as a literal glob");
-  assert.match(run, /-z "\$\{ANTHROPIC_API_KEY:-\}"/, "a run without the secret (a fork's PR) is skipped, not failed");
-  assert.doesNotMatch(run, /set -e/, "one failing case must not abort the cases after it");
-  assert.match(run, /reset --hard/, "each case starts from the committed tree, not the last case's edits");
+  assert.equal(wf.env.TEST_RULE, "Bash(./mvnw test *)");
+  // A model by its full name: an alias moves to a newer model and changes what a case tests.
+  assert.match(wf.env.MODEL, /^claude-[a-z]+-\d/);
+  for (const [k, max] of [["MAX_TURNS", 200], ["MAX_BUDGET_USD", 20]]) assert.ok(Number(wf.env[k]) > 0 && Number(wf.env[k]) <= max, `${k} is ${wf.env[k]}`);
+  for (const { run } of claude) {
+    assert.match(run, /--allowedTools "Read,Edit,\$TEST_RULE"/);
+    assert.match(run, /--permission-mode dontAsk/, "anything not allowed is denied, never left waiting on a prompt");
+    assert.match(run, /--model "\$MODEL" --max-turns "\$MAX_TURNS" --max-budget-usd "\$MAX_BUDGET_USD"/, "every run is capped");
+    // --bare skips CLAUDE.md, skills and hooks — the very configuration these cases regress.
+    assert.doesNotMatch(run, /--bare/);
+  }
+  assert.match(claude[0].run, /SessionStart/, "and the first run proves it was not bare, rather than trusting -p's default");
+
+  // The key reaches the steps that run Claude and nothing else: accept.sh is the pull request's code.
+  const steps = Object.values(wf.jobs).flatMap((j) => { assert.equal(j.env?.ANTHROPIC_API_KEY, undefined); return j.steps; });
+  assert.equal(wf.env.ANTHROPIC_API_KEY, undefined);
+  for (const s of steps) {
+    const runsClaude = /claude -p/.test(s.run ?? "");
+    assert.equal(s.env?.ANTHROPIC_API_KEY, runsClaude ? "${{ secrets.ANTHROPIC_API_KEY }}" : undefined, s.name ?? s.uses);
+    if (runsClaude) {
+      assert.equal(s.env.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB, "1", "nor does it reach the commands and hooks Claude starts");
+      assert.doesNotMatch(s.run, /(bash|sh) "[^"]*accept\.sh"/, `${s.name} runs accept.sh beside the key`);
+    }
+  }
+  const judges = job.steps.filter((s) => /accept\.sh" "\$out"/.test(s.run ?? ""));
+  for (const j of judges) assert.match(j.run, /if bash "evals\/cases\/\$CASE\/accept\.sh"/, "accept.sh runs through bash, so a missing executable bit cannot fail it");
+  assert.equal(judges.length, claude.length, "every run is judged");
+
+  const list = wf.jobs.list.steps.find((s) => s.id === "list");
+  assert.match(list.run, /shopt -s nullglob/, "an empty evals/cases/ is not iterated as a literal glob");
+  assert.equal(list.env.HAS_KEY, "${{ secrets.ANTHROPIC_API_KEY != '' }}", "a run without the secret (a fork's PR) is skipped, not failed");
+  assert.equal(job.strategy["fail-fast"], false, "one failing case must not stop the others");
   // A text-only end of turn is a report, so open work is continued — within the documented cap.
   const { limit } = await import("../../core/claude-code.js");
-  const cap = Number(run.match(/max_continuations=(\d+)/)?.[1]);
-  assert.ok(cap >= 1 && cap <= limit("model.agentic.continuation-cap"), `continuations capped at ${cap}, within the docs' "two or three"`);
-  assert.match(run, /claude -p "\$nudge" --continue/, "a continuation resumes the same session");
-  assert.match(run, /PARTIAL/, "a case still open after the cap is reported partial");
+  const continued = claude.filter((s) => /claude -p "\$nudge" --continue/.test(s.run));
+  assert.equal(continued.length, claude.length - 1, "a continuation resumes the same session");
+  assert.ok(continued.length >= 1 && continued.length <= limit("model.agentic.continuation-cap"), `continued at most ${continued.length} times, within the docs' "two or three"`);
+  assert.match(judges.at(-1).run, /PARTIAL/, "a case still open after the cap is reported partial");
 });
 
 test("an unfilled setup placeholder is a parse error, not a workflow that runs without its toolchain", async () => {
@@ -1651,6 +1682,21 @@ test("has and filesIn answer for a missing directory, and filesIn sorts and filt
   assert.deepEqual(filesIn(root, "docs/none"), []);
   assert.deepEqual(filesIn(root, "docs/adr/0001-a.md"), [], "a file is not a directory of files");
   rmSync(root, { recursive: true, force: true });
+});
+
+test("every stamped guard that can refuse an action also refuses when it times out, and covers every tool that does it", () => {
+  // `|| exit 2` turns a crash or a missing script into a block. A timeout never reaches it: Claude Code
+  // lets the call through unless the hook sets onFailure: "block" (hooks reference). The field has no
+  // effect on Stop and TaskCompleted, so only PreToolUse is held to it.
+  const here = new URL("../../templates/loop/", import.meta.url);
+  const pre = [];
+  for (const name of readdirSync(here).filter((n) => /^settings\..*\.json$/.test(n))) {
+    for (const g of JSON.parse(fsRead(new URL(name, here), "utf8")).hooks?.PreToolUse ?? []) pre.push([name, g]);
+  }
+  assert.ok(pre.length >= 2, "found the stamped PreToolUse hooks");
+  for (const [name, g] of pre) for (const h of g.hooks) assert.equal(h.onFailure, "block", `${name}: ${h.command}`);
+  const edits = pre.find(([, g]) => g.hooks.some((h) => h.command.includes("protected-paths.sh")))[1];
+  assert.deepEqual(edits.matcher.split("|").sort(), ["Edit", "NotebookEdit", "Write"]);
 });
 
 test("the protected-paths guard blocks when its script is missing or crashes", () => {

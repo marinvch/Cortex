@@ -1134,7 +1134,8 @@ export const LOOP_ARTIFACTS = [
       `${evidence(s.commands.test ?? s.commands.build, "no runnable command declared yet")} — a verdict from a fresh context is not coloured by the assumptions that produced the code`,
     brief:
       "Report-only. It runs the change and the two nearest neighbouring flows, says what it ran " +
-      "and what it saw, and fixes nothing — a verifier that repairs what it finds has no verdict.",
+      "and what it saw, and fixes nothing — a verifier that repairs what it finds has no verdict. Its first word is the " +
+      "verdict: PASS, FAIL or BLOCKED.",
   },
   {
     id: "team",
@@ -1348,18 +1349,21 @@ export const LOOP_ARTIFACTS = [
       const stacks = g.stacks.length
         ? `; ${g.stacks.map((x) => `${x.label} detected (${x.evidence}), so its reset is denied too`).join("; ")}`
         : "";
-      const hook = g.hookWired ? `, and runs ${GUARD_SCRIPT_REL} before each Bash call` : "";
+      const hook = g.hookWired ? `, and runs ${GUARD_SCRIPT_REL} before each Bash and PowerShell call` : "";
       if (g.served) return `.claude/settings.json denies all ${g.wanted.length} entries${hook}${stacks}`;
-      if (g.hookBroken) return `.claude/settings.json runs ${GUARD_SCRIPT_REL}, which is not there, so every Bash call is blocked${stacks}`;
+      if (g.hookBroken) return `.claude/settings.json runs ${GUARD_SCRIPT_REL}, which is not there, so every shell call is blocked${stacks}`;
+      if (g.hookOutdated && !g.missing.length) return `.claude/settings.json runs ${GUARD_SCRIPT_REL} before Bash calls only, so a PowerShell call goes past it${stacks}`;
       return `a force push, git reset --hard, git clean -f and rm -rf cannot be undone, and .claude/settings.json denies ${g.wanted.length - g.missing.length} of the ${g.wanted.length} entries that stop them${stacks}`;
     },
     command: () => `node "\${CLAUDE_PLUGIN_ROOT}/index/cortex-guards.mjs" . --write`,
     effect:
-      "Claude Code refuses these commands, and its file tools refuse to read .env files (not .env.example), in every later session in this repo. " +
-      "The rules refuse rm -rf only of /, ~, ., .. and .git written plainly, so rm -rf node_modules still runs, and so does an rm -rf " +
+      "Claude Code refuses these commands in Bash and PowerShell, and its file tools refuse to read .env files (not .env.example), in every " +
+      "later session that reads this repo's .claude/settings.json. A Claude Tag session, a cloud project thread and an organisation's " +
+      "managed-only policy do not; Cortex's docs/reference/what-lands.md, Where the guards hold, lists them. " +
+      "The rules refuse rm -rf and Remove-Item only of /, ~, ., .. and .git written plainly, so rm -rf node_modules still runs, and so does a delete " +
       "of any other path, spelled any way, unless you take the hook. The hook is a " +
       "separate yes/no: it refuses the same actions however they are spelled, and a command that only mentions one, and " +
-      "while it is in .claude/settings.json a /ship or /steward watch does not start in this repo. Removing the entries " +
+      "while it is in .claude/settings.json a /ship or /steward watch does not start in this repo; on Windows it needs Git Bash. Removing the entries " +
       "from .claude/settings.json undoes it.",
     brief:
       "Run the row's `command` as it is, never write these files by hand: it merges the deny entries, plus the detected " +
@@ -1367,7 +1371,8 @@ export const LOOP_ARTIFACTS = [
       "its own yes/no in the confirmation, unticked by default: `[ ] hook — refuses these actions however they are spelled; " +
       "a /ship or /steward watch will not start in this repo`. Only a yes adds --hook, which stamps " +
       ".claude/hooks/guard-irreversible.sh first. Exit 3 means that script is already there and Cortex did not write it: " +
-      "show the diff and ask, and on a yes add --force. Say the row's `effect` in the offer.",
+      "show the diff and ask, and on a yes add --force. Say the row's `effect` in the offer, and that a rule nobody may " +
+      "break belongs on the git host too: branch protection and required checks hold where these files are not read.",
   },
   {
     id: "safe-to-run",

@@ -9,7 +9,7 @@
 //     allow rule can carve an exception out of one (core/claude-code.js, permission.order.deny-ask-allow).
 //     The base list is `templates/loop/settings.guards.json`; a stack's entries are added only where
 //     the stack is detected, because a rule for a tool the repo does not use is noise in the file.
-//   - a PreToolUse Bash hook, `guard-irreversible.sh`. A Bash rule matches the command as written
+//   - a PreToolUse hook on both shell tools, `guard-irreversible.sh`. A Bash rule matches the command as written
 //     and "isn't a security boundary around the program" (permission.bash.not-a-boundary): `git -C .
 //     push --force` passes `Bash(git push --force *)`. The hook reads every word of the command and
 //     refuses the same actions however they are spelled, and the stack ones on every repo, since
@@ -26,12 +26,20 @@
 // first and refuse a file that is not a JSON object (or whose `permissions`, `deny`, `hooks` or
 // `PreToolUse` is the wrong shape); add only what is missing, as text, in the file's own style;
 // parse the result again and require it to equal the original plus exactly the added entries.
+//
+// Two shell tools. A Bash rule says nothing about the PowerShell tool, and on Windows with Git Bash
+// installed a scoped Bash deny rule makes Claude Code turn that tool off for the session, without a
+// warning, unless a settings file holds a scoped PowerShell rule too (the tools reference, "Bash deny
+// rules also turn off the PowerShell tool"). So every Bash deny rule has a PowerShell one beside it:
+// the tool stays on, and the same actions are refused in it. 3.3.0 stamped Bash rules only, and a hook
+// on Bash only; the row reopens there, and `mergeGuards` brings a hook the developer already took up to
+// date without asking again. It never adds one nobody took.
 // Deterministic: no clock, no network.
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { appendItems, insertMember, memberAt, skipWs, textStyle } from "../../core/json-text.js";
+import { appendItems, arrayAt, insertMember, memberAt, skipWs, textStyle } from "../../core/json-text.js";
 import { SETTINGS_REL, SettingsUnreadable } from "./shared-plugin.mjs";
 
 export { SETTINGS_REL, SettingsUnreadable };
@@ -51,6 +59,10 @@ export const GUARD_TEMPLATE = `loop/${GUARD_SCRIPT}`;
 //
 // `rm -rf` is denied only for targets nobody deletes on purpose. `Bash(rm -rf *)` would refuse
 // `rm -rf node_modules` and `rm -rf dist` every day; judging any other target is the hook's job.
+// Remove-Item takes its flags on either side of the target, so each target has a rule for each side, and
+// neither names a flag: nobody deletes these without recursing. A rule for the cmdlet matches its aliases
+// (`rm`, `ri`, `del`, `rd`), and Claude Code itself denies Remove-Item on a trailing wildcard, a drive
+// root and the home directory in every mode, so those need no rule here.
 /** The deny entries every repo gets, in the template's order. */
 export const BASE_DENY = Object.freeze([
   "Read(./.env)",
@@ -70,7 +82,25 @@ export const BASE_DENY = Object.freeze([
   "Bash(rm -rf .)",
   "Bash(rm -rf ..)",
   "Bash(rm -rf .git)",
+  "PowerShell(git push --force *)",
+  "PowerShell(git push -f *)",
+  "PowerShell(git push --force-with-lease *)",
+  "PowerShell(git reset --hard *)",
+  "PowerShell(git clean -f*)",
+  "PowerShell(Remove-Item / *)",
+  "PowerShell(Remove-Item * /)",
+  "PowerShell(Remove-Item ~ *)",
+  "PowerShell(Remove-Item * ~)",
+  "PowerShell(Remove-Item . *)",
+  "PowerShell(Remove-Item * .)",
+  "PowerShell(Remove-Item .. *)",
+  "PowerShell(Remove-Item * ..)",
+  "PowerShell(Remove-Item .git *)",
+  "PowerShell(Remove-Item * .git)",
 ]);
+
+/** The PowerShell rule for the same command text as a `Bash(...)` rule: the two kinds take the same shape. */
+export const powershellTwin = (rule) => rule.replace(/^Bash\(/, "PowerShell(");
 
 // A dotenv file that holds secrets, and the committed templates of one that do not. Shared with the
 // claude-setup finding's idea of the same thing.
@@ -91,8 +121,8 @@ export function nestedEnvRules(index = null) {
 
 /** The PreToolUse group that runs the hook, as the template writes it. */
 export const GUARD_HOOK = Object.freeze({
-  matcher: "Bash",
-  hooks: [{ type: "command", command: `bash "\${CLAUDE_PROJECT_DIR}/${GUARD_SCRIPT_REL}" || exit 2` }],
+  matcher: "Bash|PowerShell",
+  hooks: [{ type: "command", command: `bash "\${CLAUDE_PROJECT_DIR}/${GUARD_SCRIPT_REL}" || exit 2`, onFailure: "block" }],
 });
 
 const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -178,7 +208,7 @@ export const STACK_GUARDS = [
 export function detectedStacks(root, index = null) {
   return STACK_GUARDS.flatMap((g) => {
     const evidence = g.detect(root, index);
-    return evidence ? [{ id: g.id, label: g.label, evidence, deny: [...g.deny] }] : [];
+    return evidence ? [{ id: g.id, label: g.label, evidence, deny: [...g.deny, ...g.deny.map(powershellTwin)] }] : [];
   });
 }
 
@@ -214,34 +244,38 @@ function shapeOf(doc) {
   };
 }
 
-// Whether a matcher selects the Bash tool: absent, empty or `*` match everything; otherwise the docs'
+// Whether a matcher selects a tool: absent, empty or `*` match everything; otherwise the docs'
 // matcher is a tool name or a regex over tool names.
-function matchesBash(matcher) {
+function matchesTool(matcher, tool) {
   if (matcher === undefined || matcher === null || matcher === "" || matcher === "*") return true;
   if (typeof matcher !== "string") return false;
   try {
-    return new RegExp(`^(?:${matcher})$`).test("Bash");
+    return new RegExp(`^(?:${matcher})$`).test(tool);
   } catch {
-    return matcher === "Bash";
+    return matcher === tool;
   }
 }
 
+const hooksOf = (g) => (Array.isArray(g?.hooks) ? g.hooks : []);
+const runsGuard = (h) => typeof h?.command === "string" && h.command.replace(/\\+/g, "/").includes(GUARD_SCRIPT_REL);
+const covers = (pre, tool) => (Array.isArray(pre) ? pre : []).some((g) => matchesTool(g?.matcher, tool) && hooksOf(g).some(runsGuard));
+
 /** Whether a PreToolUse list already runs the guard on Bash, whatever separators its path is written with. */
-export function guardWired(pre) {
-  return (Array.isArray(pre) ? pre : []).some(
-    (g) =>
-      matchesBash(g?.matcher) &&
-      (Array.isArray(g?.hooks) ? g.hooks : []).some(
-        (h) => typeof h?.command === "string" && h.command.replace(/\\+/g, "/").includes(GUARD_SCRIPT_REL),
-      ),
-  );
-}
+export const guardWired = (pre) => covers(pre, "Bash");
+
+// A group that runs the guard on Bash and nothing else, as 3.3.0 wrote it. It is brought up to date in
+// place. Any other group is one the team shaped, and is never edited.
+const guardOnBashOnly = (g) => g?.matcher === "Bash" && hooksOf(g).length === 1 && runsGuard(g.hooks[0]);
+
+/** Whether a wired guard is behind this release: PowerShell calls do not reach it. */
+export const guardOutdated = (pre) => guardWired(pre) && !covers(pre, "PowerShell");
 
 /**
- * `{ settings: "absent" | "ok" | "unreadable", problem, wanted, missing, hookWired, script, stacks, served }`
+ * `{ settings: "absent" | "ok" | "unreadable", problem, wanted, missing, hookWired, hookOutdated, hookBroken, script, stacks, served }`
  * for this repo. `missing` lists the wanted deny entries the file lacks. `served` is every one of them
- * there, and — only where the hook is wired, since the hook is the developer's own yes/no — its script
- * on disk: a hook naming a missing script blocks every Bash call. `hookBroken` names that case.
+ * there, and — only where the hook is wired, since the hook is the developer's own yes/no — its script on
+ * disk and PowerShell calls reaching it. A hook naming a missing script blocks every shell call
+ * (`hookBroken`); one 3.3.0 wired runs on Bash only (`hookOutdated`).
  */
 export function guardsStatus(root, index = null) {
   const wanted = wantedDeny(root, index);
@@ -250,17 +284,18 @@ export function guardsStatus(root, index = null) {
   const text = read(root, SETTINGS_REL);
   const base = { wanted, stacks, script };
   if (text === null) {
-    return { ...base, settings: "absent", problem: null, missing: [...wanted], hookWired: false, hookBroken: false, served: false };
+    return { ...base, settings: "absent", problem: null, missing: [...wanted], hookWired: false, hookOutdated: false, hookBroken: false, served: false };
   }
   try {
     const { deny, pre } = shapeOf(parseSettings(text));
     const missing = wanted.filter((d) => !deny.includes(d));
     const hookWired = guardWired(pre);
     const hookBroken = hookWired && !script;
-    return { ...base, settings: "ok", problem: null, missing, hookWired, hookBroken, served: missing.length === 0 && !hookBroken };
+    const hookOutdated = guardOutdated(pre);
+    return { ...base, settings: "ok", problem: null, missing, hookWired, hookOutdated, hookBroken, served: missing.length === 0 && !hookBroken && !hookOutdated };
   } catch (e) {
     if (e.code !== "settings_unreadable") throw e;
-    return { ...base, settings: "unreadable", problem: e.message, missing: [], hookWired: false, hookBroken: false, served: false };
+    return { ...base, settings: "unreadable", problem: e.message, missing: [], hookWired: false, hookOutdated: false, hookBroken: false, served: false };
   }
 }
 
@@ -268,17 +303,20 @@ export function guardsStatus(root, index = null) {
 
 /**
  * Merge `deny` (default: the base list), and the guard hook when `{ hook: true }`, into a
- * `.claude/settings.json` text (`null` when there is no file). Returns `{ text, added, kept, hook }`,
- * with `added` and `kept` as deny entries and `hook` one of "added", "kept" (already wired) or "not
- * asked". Throws `SettingsUnreadable` for a file it will not write into. Pure: the caller writes
- * `text`, and only when something was added.
+ * `.claude/settings.json` text (`null` when there is no file). Returns `{ text, steps, added, kept, hook }`,
+ * with `added` and `kept` as deny entries and `hook` one of "added", "kept" (already wired), "updated"
+ * (wired on Bash alone, and now on PowerShell too, asked or not: that yes was given already) or "not
+ * asked". `steps` holds the texts to write in order, the last one `text`; the deny rules and the hook are
+ * apart, so no recorded edit spans the lines between them. Throws `SettingsUnreadable` for a file it will
+ * not write into. Pure: the caller writes `steps`, which is empty when nothing changes.
  */
 export function mergeGuards(text, { deny = BASE_DENY, hook = false } = {}) {
   const wanted = [...new Set(deny)];
   if (text === null || text === undefined) {
     const doc = { permissions: { deny: wanted } };
     if (hook) doc.hooks = { PreToolUse: [structuredClone(GUARD_HOOK)] };
-    return { text: JSON.stringify(doc, null, 2) + "\n", added: wanted, kept: [], hook: hook ? "added" : "not asked" };
+    const created = JSON.stringify(doc, null, 2) + "\n";
+    return { text: created, steps: [created], added: wanted, kept: [], hook: hook ? "added" : "not asked" };
   }
 
   const doc = parseSettings(text);
@@ -286,6 +324,8 @@ export function mergeGuards(text, { deny = BASE_DENY, hook = false } = {}) {
   const added = wanted.filter((d) => !shape.deny.includes(d));
   const kept = wanted.filter((d) => shape.deny.includes(d));
   const wired = guardWired(shape.pre);
+  const outdated = guardOutdated(shape.pre);
+  const steps = [];
 
   const bom = text.startsWith("﻿") ? "﻿" : "";
   let t = text.slice(bom.length);
@@ -308,6 +348,7 @@ export function mergeGuards(text, { deny = BASE_DENY, hook = false } = {}) {
         expected.permissions.deny.push(...added);
       }
     }
+    steps.push(t);
   }
 
   if (hook && !wired) {
@@ -326,11 +367,33 @@ export function mergeGuards(text, { deny = BASE_DENY, hook = false } = {}) {
         expected.hooks.PreToolUse.push(group);
       }
     }
+    steps.push(t);
+  }
+
+  if (outdated) {
+    const list = () => memberAt(t, memberAt(t, root, "hooks").valueStart, "PreToolUse").valueStart;
+    const pre = expected.hooks.PreToolUse;
+    const i = pre.findIndex(guardOnBashOnly);
+    if (i === -1) {
+      const group = { ...structuredClone(GUARD_HOOK), matcher: "PowerShell" };
+      t = appendItems(t, list(), [group], style);
+      pre.push(group);
+    } else {
+      const at = arrayAt(t, list()).items[i].start;
+      const matcher = memberAt(t, at, "matcher");
+      t = t.slice(0, matcher.valueStart) + JSON.stringify(GUARD_HOOK.matcher) + t.slice(matcher.valueEnd);
+      pre[i].matcher = GUARD_HOOK.matcher;
+      if (!own(pre[i].hooks[0], "onFailure")) {
+        t = insertMember(t, arrayAt(t, memberAt(t, at, "hooks").valueStart).items[0].start, "onFailure", "block", style);
+        pre[i].hooks[0].onFailure = "block";
+      }
+    }
+    steps.push(t);
   }
 
   // The text edit is trusted only once the parser agrees it is exactly the intended merge.
   if (!isDeepStrictEqual(JSON.parse(t), expected)) {
     throw new Error(`merging into ${SETTINGS_REL} produced something other than the intended entries — nothing was written`);
   }
-  return { text: bom + t, added, kept, hook: wired ? "kept" : hook ? "added" : "not asked" };
+  return { text: bom + t, steps: steps.map((s) => bom + s), added, kept, hook: outdated ? "updated" : wired ? "kept" : hook ? "added" : "not asked" };
 }

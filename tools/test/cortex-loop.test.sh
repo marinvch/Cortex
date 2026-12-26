@@ -169,6 +169,17 @@ for mode in default nojq; do
   assert_eq "0" "$(hook_exit "$mode" '{"tool_input":{"command":"ls"}}')" \
     "hook ($mode): input with no file_path is not its business"
 done
+# NotebookEdit names its file notebook_path. A matcher alone would run the hook and wave the edit on.
+for mode in default nojq; do
+  assert_eq "2" "$(hook_exit "$mode" '{"tool_name":"NotebookEdit","tool_input":{"notebook_path":"C:\\repo\\src\\gen\\api.ipynb","new_source":"x"}}')" \
+    "hook ($mode): a notebook under a protected path is blocked"
+  assert_eq "0" "$(hook_exit "$mode" '{"tool_name":"NotebookEdit","tool_input":{"notebook_path":"/r/notes/a.ipynb","new_source":"x"}}')" \
+    "hook ($mode): any other notebook is let through"
+  assert_eq "0" "$(hook_exit "$mode" '{"tool_name":"Edit","tool_input":{"file_path":"/r/src/a.py","new_string":"{\"notebook_path\": \"/r/gen/a\"}"}}')" \
+    "hook ($mode): an edit whose text mentions notebook_path is judged by its own path"
+done
+assert_eq "2" "$(hook_exit nojq '{"tool_input":{"notebook_path": 42}}')" \
+  "hook: a notebook_path it cannot read is refused"
 assert_eq "2" "$(hook_exit nojq '{"tool_input":{"file_path": 42}}')" \
   "hook: a file_path it cannot read is refused, never waved on"
 
@@ -276,9 +287,11 @@ assert_contains "$cortex_skill" "reconcile" "and reads the reconcile step off co
 # Found by the Harbor proving ground: the stamped workflow failed the PR that added AGENTS.md, since
 # with no cases the glob ran literally under `set -e`. One failing case also aborted every case
 # after it, accept.sh needed an executable bit nobody sets, and each case ran on the last one's
-# edits. The step's own script is run here, lifted out of the parsed template, against a stub
-# `claude` — the index test checks the workflow's shape, this checks what the script does.
+# edits. Each case is a job now. The steps' own scripts are run here, lifted out of the parsed template
+# and driven the way GitHub drives them — `bash -e`, each step's `if`, only the env that step declares —
+# against a stub `claude`. The index test checks the workflow's shape, this checks what it does.
 
+mkdir -p "$WORK/evals-steps"
 node --input-type=module -e '
   import { readFileSync, writeFileSync } from "node:fs";
   import { pathToFileURL } from "node:url";
@@ -287,15 +300,35 @@ node --input-type=module -e '
   const src = readFileSync(root + "/templates/loop/agent-evals.yml", "utf8")
     .replace(/^[ \t]*\{\{SETUP_STEPS\}\}[ \t]*$/m, "")
     .replaceAll("{{TEST_CMD}}", "make test");
-  writeFileSync(out, parseYaml(src).jobs.cases.steps.find((s) => /claude -p/.test(s.run ?? "")).run);
-' "$REPO_ROOT" "$WORK/evals-run.sh"
+  const wf = parseYaml(src);
+  writeFileSync(out + "/list.sh", wf.jobs.list.steps.find((s) => s.id === "list").run);
+  // Everything after the install: one script per step, and its id, `if` and whether it holds the key.
+  const from = wf.jobs.cases.steps.findIndex((s) => /npm install/.test(s.run ?? "")) + 1;
+  const plan = wf.jobs.cases.steps.slice(from).map((s, i) => {
+    writeFileSync(`${out}/step-${i}.sh`, s.run);
+    const when = /^steps\.(\w+)\.outputs\.open == .true.$/.exec(s.if ?? "");
+    if (s.if && !when) throw new Error("a step condition this driver does not read: " + s.if);
+    return [i, s.id ?? "-", when?.[1] ?? "-", s.env?.ANTHROPIC_API_KEY ? "key" : "nokey"].join(" ");
+  });
+  writeFileSync(out + "/plan", plan.join("\n") + "\n");
+  writeFileSync(out + "/env", Object.entries(wf.env).map(([k, v]) => `export ${k}=\x27${v}\x27`).join("\n") + "\n");
+' "$REPO_ROOT" "$WORK/evals-steps"
 
 mkdir -p "$WORK/evals-bin" "$WORK/evals-tmp"
 # The stub remembers each case's prompt across `--continue`, the way a resumed session would, and
-# logs every continuation as `cont:<prompt>` so the cap can be counted per case.
+# logs every continuation as `cont:<prompt>` so the cap can be counted per case. It runs the
+# SessionStart hook it is handed, unless STUB_BARE says to behave as bare mode does.
 cat > "$WORK/evals-bin/claude" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$STUB_LOG"
+[ -n "${ANTHROPIC_API_KEY:-}" ] || { echo '{"is_error":true,"result":"no key"}'; exit 1; }
+prev=""
+for a in "$@"; do
+  if [ "$prev" = "--settings" ] && [ -z "${STUB_BARE:-}" ]; then
+    bash -c "$(printf '%s' "$a" | node -e 'console.log(JSON.parse(require("fs").readFileSync(0, "utf8")).hooks.SessionStart[0].hooks[0].command)')"
+  fi
+  prev="$a"
+done
 case " $* " in
   *" --continue "*) task="$(cat "$STUB_STATE")"; cont=1; printf 'cont:%s\n' "$task" >> "$STUB_LOG" ;;
   *) task="$2"; cont=0; printf '%s' "$task" > "$STUB_STATE" ;;
@@ -318,17 +351,43 @@ mkrepo "$evals_repo"
 printf '# r\n' > "$evals_repo/README.md"
 git -C "$evals_repo" add -A && git -C "$evals_repo" commit -q -m readme
 
-evals() { # key → "<exit>\n<output>", run from the repo root the way the job runs it
-  (
-    cd "$evals_repo" || exit 1
-    PATH="$WORK/evals-bin:$PATH" ANTHROPIC_API_KEY="$1" RUNNER_TEMP="$WORK/evals-tmp" \
-      STUB_LOG="$WORK/evals-stub.log" STUB_STATE="$WORK/evals-stub.state" bash "$WORK/evals-run.sh" 2>&1
-    echo "exit=$?"
-  )
+# One case's job: a fresh clone, then each step whose `if` holds, until one fails.
+eval_case() { # key case
+  local key="$1" name="$2" i id when holds rc
+  rm -rf "$WORK/evals-job" "$WORK/evals-tmp"; mkdir -p "$WORK/evals-tmp"
+  git clone -q "$evals_repo" "$WORK/evals-job"
+  while read -r i id when holds; do
+    if [ "$when" != "-" ] && [ "$(cat "$WORK/evals-tmp/out-$when" 2>/dev/null)" != "open=true" ]; then continue; fi
+    : > "$WORK/evals-tmp/out-$id"
+    (
+      cd "$WORK/evals-job" || exit 1
+      # shellcheck disable=SC1091
+      . "$WORK/evals-steps/env"
+      unset ANTHROPIC_API_KEY
+      [ "$holds" = key ] && export ANTHROPIC_API_KEY="$key"
+      CASE="$name" GITHUB_OUTPUT="$WORK/evals-tmp/out-$id" PATH="$WORK/evals-bin:$PATH" RUNNER_TEMP="$WORK/evals-tmp" \
+        STUB_LOG="$WORK/evals-stub.log" STUB_STATE="$WORK/evals-stub.state" bash -e "$WORK/evals-steps/step-$i.sh" 2>&1 </dev/null
+    )
+    rc=$?
+    [ "$rc" = 0 ] || return "$rc"
+  done < "$WORK/evals-steps/plan"
+}
+evals() { # key → "<output>\nexit=<n>", non-zero when any case's job failed
+  local cases failed=0 name
+  : > "$WORK/evals-list-out"
+  ( cd "$evals_repo" && HAS_KEY="$([ -n "$1" ] && echo true || echo false)" GITHUB_OUTPUT="$WORK/evals-list-out" bash -e "$WORK/evals-steps/list.sh" 2>&1 ) || failed=1
+  cases="$(sed -n 's/^cases=//p' "$WORK/evals-list-out" | tr -d '\r')"
+  echo "cases=$cases"
+  while IFS= read -r name; do
+    [ -n "$name" ] || continue
+    eval_case "$1" "$name" || failed=1
+  done < <(printf '%s' "$cases" | node -e 'console.log(JSON.parse(require("fs").readFileSync(0, "utf8")).join("\n"))')
+  echo "exit=$failed"
 }
 
 out="$(evals "")"
 assert_contains "$out" "exit=0" "evals: a run with no API key (a fork's PR) exits 0"
+assert_contains "$out" "cases=[]" "and lists no case, so no case's job starts"
 assert_contains "$out" "cases skipped" "and says why it ran nothing"
 
 out="$(evals "k")"
@@ -354,7 +413,12 @@ printf 'status always\n' > "$evals_repo/evals/cases/f-stuck/prompt.md"
 printf 'grep -q "^edit$" README.md\n' > "$evals_repo/evals/cases/f-stuck/accept.sh"
 printf 'error-turn\n'   > "$evals_repo/evals/cases/g-error/prompt.md"
 printf 'exit 1\n'       > "$evals_repo/evals/cases/g-error/accept.sh"
+# h passes only when accept.sh cannot see the API key in its environment.
+mkdir -p "$evals_repo/evals/cases/h key"
+printf 'do it\n'        > "$evals_repo/evals/cases/h key/prompt.md"
+printf '[ -z "${ANTHROPIC_API_KEY:-}" ]\n' > "$evals_repo/evals/cases/h key/accept.sh"
 chmod -x "$evals_repo"/evals/cases/*/accept.sh
+mkdir -p "$evals_repo/evals/cases/i-half"; printf 'do it\n' > "$evals_repo/evals/cases/i-half/prompt.md"
 git -C "$evals_repo" add -A && git -C "$evals_repo" commit -q -m cases
 
 out="$(evals "k")"
@@ -366,13 +430,16 @@ assert_contains "$out" "pass  b-good" "and the cases after it still run, with ac
 assert_eq "0" "$(conts 'do it')" "work accepted on the first turn is not continued"
 assert_contains "$out" "pass  d-clean" "each case starts from the committed tree, not the last case's edits"
 assert_contains "$out" "exit=1" "and any failure fails the job"
+assert_contains "$out" "pass  h key" "accept.sh runs without the API key, and a case's name may hold a space"
+assert_contains "$out" "FAIL  i-half — a case needs prompt.md and accept.sh" "a half-written case fails and says why"
 assert_contains "$log" "Bash(make test *)" "the test command is allowed as a prefix rule"
+assert_eq "" "$(printf '%s\n' "$log" | grep -E '^-p ' | grep -v -e '--max-turns [0-9]* --max-budget-usd [0-9]')" "every run is capped in turns and in spend"
 assert_contains "$log" "--permission-mode dontAsk" "and nothing else is left waiting on a prompt"
 
 # A text-only end of turn is a report, not proof the task is done (model.agentic.end-turn-is-a-report)
 # — and continuing is capped at two, so a stuck run ends and can be reviewed
 # (model.agentic.continuation-cap).
-assert_contains "$out" "pass  e-status (after 1 continuation(s))" \
+assert_contains "$out" "pass  e-status (after 1 continuation)" \
   "evals: a status-only end of turn with the work open is continued, and passes once the work is done"
 assert_eq "1" "$(conts 'status once')" "and is continued exactly as often as it needed"
 assert_contains "$out" "PARTIAL f-stuck" "a case that only ever reports status is reported partial"
@@ -382,6 +449,12 @@ assert_eq "2" "$(conts 'do it, rejected')" "also after two continuations"
 assert_contains "$out" "FAIL  g-error" "a turn that ended in an error fails"
 assert_eq "0" "$(conts 'error-turn')" "and is not continued — an error is a result, not a report"
 assert_contains "$log" "--continue" "a continuation resumes the same session rather than starting over"
+
+# The docs say bare mode will become the default for `-p`. A run that loaded no configuration would
+# still pass cases that need none, so it is failed instead.
+out="$(STUB_BARE=1 eval_case k b-good; echo "exit=$?")"
+assert_contains "$out" "loaded no hooks, so it tested nothing" "evals: a bare run is caught rather than passed"
+assert_contains "$out" "exit=1" "and fails the case"
 
 # --- cortex-review.yml reviews the PR's diff, and only blocks when the repo opted in ---------------
 #

@@ -67,6 +67,17 @@ refused=(
   'terraform apply -destroy'
   'bin/rails db:drop'
   'python manage.py flush --no-input'
+  # Everything in .git, or in the repo, is the same loss as the directory itself.
+  'rm -rf .git/*'
+  'rm -rf ./.git/.'
+  'rm -rf .*'
+  'rm -rf ./.'
+  'rm -rf .//'
+  'rm -rf ./*/'
+  'rm -rf .>/dev/null'
+  'rm -rf *>/dev/null'
+  'rm -rf *>$null'
+  "cmd //c 'rd /q/s .git'"
 )
 allowed=(
   'git push'
@@ -91,6 +102,9 @@ allowed=(
   'npx prisma migrate dev'
   'terraform plan'
   'python manage.py migrate'
+  'rm -rf dist/*'
+  'rm -rf ./.cache/'
+  'rm -rf dist > /dev/null 2>&1'
 )
 
 for mode in default nojq; do
@@ -111,6 +125,91 @@ for mode in default nojq; do
   assert_eq "2" "$(guard_exit "$mode" '{"tool_name":"Bash","tool_input":{"command":42}}')" "guard ($mode): a command that is not a string is refused"
 done
 
+# The PowerShell tool sends the same fields. Remove-Item is `rm`, `ri`, `del`, `rd` and `rmdir` there, takes
+# its flags on either side of the target and by any prefix, and deletes for good without -Force too.
+ps_json() { bash_json "$1" | sed 's/"tool_name":"Bash"/"tool_name":"PowerShell"/'; }
+ps_refused=(
+  'git push --force'
+  '& git.exe push -f origin main'
+  'git push origin "+main"'
+  'git reset --hard'
+  'git clean -fdx'
+  'Remove-Item -Recurse -Force .git'
+  'Remove-Item .git -Recurse -Force'
+  'remove-item -Path .\.git -Force -Recurse'
+  'Remove-Item -LiteralPath:.git -Recurse'
+  'Remove-Item -Recurse .'
+  'Remove-Item ..\ -r -fo'
+  'Remove-Item -Rec -Fo ~'
+  'Remove-Item -Recurse -Force $HOME'
+  'Remove-Item -Recurse -Force $env:USERPROFILE'
+  'Remove-Item -Recurse -Force C:\'
+  'Remove-Item -Recurse -Force C:'
+  'Remove-Item -Recurse -Force *'
+  'Remove-Item -Recurse -Force .\*'
+  'Remove-Item -Recurse -Force dist,.git'
+  'Remove-Item (Get-Location) -Recurse -Force'
+  'ri -r -fo .git'
+  'rm -r -fo ..'
+  'rm -Recurse .git'
+  'rmdir .git -Recurse'
+  'del -Recurse ~'
+  'cmd /c rd /s /q .git'
+  'cmd /c rmdir /S /Q C:\'
+  'Get-ChildItem . | Remove-Item -Recurse -Force'
+  'if ($x) { Remove-Item -Recurse -Force .git }'
+  'npx prisma migrate reset --force'
+  'terraform destroy -auto-approve'
+  'git push --fo`rce'
+  'Remove-Item .git\* -Recurse -Force'
+  'Remove-Item .\.git\* -Recurse -Force'
+  'Remove-Item .\.\ -Recurse -Force'
+  'Remove-Item . -Recurse -Force -Confirm:$false'
+  'Remove-Item .git -Recurse -Force 2>$null'
+  'Remove-Item -Recurse -ErrorAction SilentlyContinue -Force .git'
+  'cmd /c "rd /s/q .git"'
+  'cmd /c "del /f/s/q *"'
+  'Remove-Item HKCU:\Software\Example -Recurse'
+)
+ps_allowed=(
+  'git push origin main'
+  'git status; Get-ChildItem -Force'
+  'Remove-Item notes.txt'
+  'Remove-Item -Force notes.txt'
+  'Remove-Item -Recurse -Force node_modules'
+  'Remove-Item .\dist -Recurse -Force -ErrorAction SilentlyContinue'
+  'Remove-Item -Recurse -Force dist, build'
+  'rm -r -fo node_modules'
+  'cmd /c rd /s /q dist'
+  'Get-ChildItem -Recurse -Filter *.log | Remove-Item'
+  'npm test'
+  # A switch's value and a stream sent to nothing are not targets, nor is what -Exclude lists.
+  'Remove-Item dist -Recurse -Force -Confirm:$false'
+  'Remove-Item dist -Recurse -Force:$true'
+  'Remove-Item dist -Recurse -Force 2>$null'
+  'Remove-Item dist -Recurse -Force *>$null'
+  'Remove-Item dist -Recurse -Force *> $null'
+  'Remove-Item -Recurse dist -Exclude keep, .git'
+  'cmd /c "rd /s/q dist"'
+)
+for mode in default nojq; do
+  for c in "${ps_refused[@]}"; do
+    assert_eq "2" "$(guard_exit "$mode" "$(ps_json "$c")")" "guard ($mode, PowerShell): refuses: $c"
+  done
+  for c in "${ps_allowed[@]}"; do
+    assert_eq "0" "$(guard_exit "$mode" "$(ps_json "$c")")" "guard ($mode, PowerShell): allows: $c"
+  done
+  # A command carried over a line break is one command, in each shell's own way of writing it.
+  assert_eq "2" "$(guard_exit "$mode" "$(bash_json "$(printf 'git push \\\n  --force')")")" "guard ($mode): a flag after a Bash line continuation"
+  assert_eq "2" "$(guard_exit "$mode" "$(ps_json "$(printf 'Remove-Item .git `\n  -Recurse -Force')")")" "guard ($mode): a flag after a PowerShell line continuation"
+  # A Windows jq doubles the CR of a CRLF inside the command.
+  assert_eq "2" "$(guard_exit "$mode" '{"tool_name":"PowerShell","tool_input":{"command":"git push origin main `\r\n  --force"}}')" "guard ($mode): a PowerShell continuation over CRLF"
+  assert_eq "2" "$(guard_exit "$mode" '{"tool_name":"Bash","tool_input":{"command":"git push \\\r\n  --force"}}')" "guard ($mode): a Bash continuation over CRLF"
+done
+# A Bash call may use Remove-Item only through pwsh, and `rmdir build` there is not a tree delete.
+assert_eq "2" "$(guard_exit default "$(bash_json 'pwsh -c "Remove-Item -Recurse -Force .git"')")" "guard: Remove-Item handed to pwsh from Bash"
+assert_eq "0" "$(guard_exit default "$(bash_json 'rmdir build')")" "guard: a plain rmdir passes"
+
 msg="$(bash_json 'git -C . push --force' | bash "$G/hook-default.sh" 2>&1 >/dev/null)"
 assert_contains "$msg" "git push --force" "guard: the block names what it refused"
 assert_contains "$msg" "rewrites the remote's history" "guard: and why"
@@ -121,6 +220,9 @@ assert_contains "$msg" "run it yourself" "guard: and the way past it"
 in_proj() { printf '%s' "$(bash_json "$2")" | CLAUDE_PROJECT_DIR="$1" bash "$G/hook-default.sh" >/dev/null 2>&1; echo "$?"; }
 assert_eq "0" "$(in_proj /work/app 'rm -rf /work/app/dist')" "guard: an absolute path inside the repo may be deleted"
 assert_eq "2" "$(in_proj /work/app 'rm -rf /work/app')" "guard: the repo itself may not"
+assert_eq "2" "$(in_proj /work/app 'rm -rf /work/app/*')" "guard: nor everything in it"
+assert_eq "2" "$(in_proj /work/app 'rm -rf /work/app/./')" "guard: nor the repo spelled with a trailing dot"
+assert_eq "0" "$(in_proj /work/app 'rm -rf /work/app/dist/*')" "guard: everything in a build directory may go"
 assert_eq "2" "$(in_proj /work/app 'rm -rf /work/other/dist')" "guard: nor a path beside it"
 assert_eq "0" "$(in_proj 'C:\Work\App' 'rm -rf /c/work/app/build')" "guard: a drive-letter project and a /c/ path compare equal"
 assert_eq "2" "$(in_proj '' 'rm -rf /work/app/dist')" "guard: with no project directory, an absolute path cannot be placed"
@@ -143,7 +245,7 @@ fi
 
 # The command the settings block runs, run as Claude Code runs it (`sh -c`), with the script stamped
 # where the block says. `|| exit 2` is what makes a missing or crashing script block.
-cmd="$(sed -n 's/^ *"command": "\(.*\)"$/\1/p' "$REPO_ROOT/templates/loop/settings.guards.json" | sed 's/\\"/"/g')"
+cmd="$(sed -n 's/^ *"command": "\(.*\)",\{0,1\}$/\1/p' "$REPO_ROOT/templates/loop/settings.guards.json" | sed 's/\\"/"/g')"
 assert_contains "$cmd" '.claude/hooks/guard-irreversible.sh' "settings.guards.json: the hook runs the stamped guard"
 P="$G/proj"
 mkdir -p "$P/.claude/hooks"

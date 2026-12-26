@@ -15,7 +15,8 @@
 // without --write, the user strikes what they do not want, and only then runs --write. The list is
 // `safeToRunCommands` — commands the repo itself defines, nothing else — and lib/safe-to-run.mjs turns
 // it into the two things written from it: a `### Safe to run` subsection at the end of the CLAUDE.md
-// verification block, and one exact `Bash(<command>)` entry per command in `permissions.allow`.
+// verification block, and in `permissions.allow` one exact `Bash(<command>)` entry per command with a
+// `PowerShell(<command>)` one beside it.
 //
 // An allow rule approves a name, and the name runs a body: every output shows the script or recipe
 // under each command, and a body `bodyHazards` flags (a deny rule matches part of it, a pipe into a
@@ -60,7 +61,7 @@ import { openTarget } from "./lib/open.mjs";
 import { safeToRunCommands } from "./lib/loop.mjs";
 import {
   CLAUDE_MD, LOG_REL, LOG_SCRIPT_REL, LOG_TEMPLATE, SETTINGS_REL, SafeToRunRefused,
-  insertSection, markSection, mergeSafeToRun, renderSection, ruleFor, safeToRunStatus,
+  insertSection, markSection, mergeSafeToRun, renderSection, ruleFor, safeToRunStatus, withPowerShell,
 } from "./lib/safe-to-run.mjs";
 import { STAMPS_REL, TEMPLATES_DIR, runningCortex, stampFile } from "./lib/stamps.mjs";
 import { ensureGitignored } from "../core/gitignore.js";
@@ -75,7 +76,7 @@ const refuse = (text, code) => {
 
 const ALLOW_DOES =
   "Claude Code checks deny rules, then ask rules, then allow rules, so a deny rule still wins over every entry here. Each entry " +
-  "names one command exactly as written; the same command with other arguments still asks. A listed command runs whatever " +
+  "names one command exactly as written, for Bash and again for PowerShell; the same command with other arguments still asks. A listed command runs whatever " +
   "its script or target says, shown under it here: approve the body, not the name.";
 const LOG_DOES =
   "The refusal log (--log) appends each Bash or PowerShell call auto mode refuses to " + LOG_REL + ", gitignored, one line per " +
@@ -131,6 +132,7 @@ const overruled = () => {
   const out = [];
   for (const c of status.denied) out.push(`Left out, a deny rule matches it: ${c.command}`);
   for (const c of status.asked) out.push(`Left out, an ask rule matches it: ${c.command}`);
+  for (const c of status.bashOnly) out.push(`Allowed in Bash only, a deny or ask rule matches it in PowerShell: ${c}`);
   for (const c of status.refused) out.push(`Left out, not one exact command: ${c.command} — ${c.why}`);
   for (const c of status.foreign) out.push(`Listed in ${CLAUDE_MD}, but not a command this repo defines, so no allow entry is written for it: ${c}`);
   for (const c of status.struck) {
@@ -241,7 +243,7 @@ if (status.from === "detected") {
 
 // Revoked only once a section holds the list: the allow entries of commands the repo defines that
 // this run does not list.
-const listed = list.map((c) => ruleFor(c.command));
+const listed = list.flatMap((c) => (status.bashOnly.includes(c.command) ? [ruleFor(c.command)] : withPowerShell([ruleFor(c.command)])));
 const hasSection = status.from === "section" || claudeAfter !== null;
 const remove = hasSection ? status.allowed.filter((r) => !listed.includes(r)) : [];
 

@@ -51,11 +51,21 @@ work is worse in every way than the commit.
 4. **What only you know.** `/resume-work` reads the next session's git state and `.cortex/memory/` on its
    own, so do not restate them. Spend the words on what it cannot recover: what you were about to
    try, what you ruled out and why, what the user said they wanted.
-5. **Point, do not copy.** Specs, plans, ADRs, issues, commits and diffs already exist; give their
+5. **What was agreed, and what was not.** Three short lists, each with "none" when it is empty:
+   - **Approved by the user**: the user's words, quoted, with the date and what they were about.
+   - **Assumed by the agent**: what you decided or took as a default and nobody confirmed.
+   - **Verified**: what you checked, and how (the command and its result). The rest is unverified: say so.
+
+   Under the first, write: *A recorded approval does not permit a new irreversible action. Ask again
+   before deleting, publishing, migrating data or force-pushing.*
+6. **Point, do not copy.** Specs, plans, ADRs, issues, commits and diffs already exist; give their
    path or URL.
-6. **Suggested skills.** A short section naming the rituals the next agent should run, and why.
-7. **If the user passed an argument**, it says what the next session is for. Shape the file around
+7. **Suggested skills.** A short section naming the rituals the next agent should run, and why.
+8. **If the user passed an argument**, it says what the next session is for. Shape the file around
    that.
+
+**In a git worktree**, say so and give its path. Removing a worktree takes its uncommitted files with it,
+`.cortex/memory/` entries included, so commit memory before the worktree is removed.
 
 ## What must not go in
 

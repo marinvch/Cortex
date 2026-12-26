@@ -18,7 +18,7 @@ installer copied into other repos — so it keeps its own copy of the slug rule,
 ## `cortex-init.sh` — install a codebase brain into any repo
 
 Run one command inside a target repo and it scaffolds an `AGENTS.md` + agent shims
-(Claude/Gemini/Copilot/Cursor) + dev-cycle skills + `docs/decisions.md`.
+(Claude/Gemini/Copilot/Cursor) + dev-cycle skills. Decisions go in `docs/adr/`, one file each, which it does not create.
 
 ```bash
 # from a clone of Cortex, inside the target repo:
@@ -63,7 +63,7 @@ bash tools/cortex-init.sh --yes
    `ai-os` that runs Cortex's own `mcp/server.js` is a current registration, not the engine.
 3. **Suggests skills** for the stack (e.g. React → `vercel-react-best-practices`).
 4. **Scaffolds** into the current repo only (existing files → `*.bak`): `AGENTS.md` (source of
-   truth), shims, `.claude/skills/plan-feature` + `investigate-bug`, `docs/decisions.md`.
+   truth), shims, `.claude/skills/plan-feature` + `investigate-bug`.
 
 ### Safety on re-run / brownfield
 - Never clobbers a curated `AGENTS.md` (writes `AGENTS.generated.md` to diff); curated shims kept.

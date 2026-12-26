@@ -6,6 +6,8 @@
 //   node index/cortex-guards.mjs <repo> --write --hook # ...and stamp guard-irreversible.sh and wire it
 //   node index/cortex-guards.mjs <repo> --write --hook --force
 //                                                       # ...replacing a guard script Cortex did not record
+//   node index/cortex-guards.mjs <repo> --write --ask-mcp
+//                                                       # ...and ask before a merge or push through a GitHub MCP server
 //
 // `/setup-repo` offers this as the `guards` row (lib/loop.mjs) and runs `--write` only when the user
 // picked it. Both halves come from templates/loop/: `settings.guards.json` holds the deny entries and the
@@ -19,6 +21,13 @@
 // (core/claude-code.js, ship.watch.no-project-hook-on-shell). Every output that offers it says so.
 // Once a repo has the hook, a plain --write keeps it current: 3.3.0 wired it on Bash alone, and it is
 // extended to PowerShell, with its script stamped again when nobody edited it. That yes was given.
+//
+// `--ask-mcp` is its own choice too. The deny entries cover a repository or file deleted through any MCP
+// server; merging, pushing and starting a workflow through one are ordinary work, so they get ask rules,
+// and an ask rule stops a session nobody is watching.
+//
+// `--hook` is refused on a Windows machine with no Git Bash (exit 4): the script could not run there and
+// every shell call would be blocked. For the same reason a plain --write there leaves a 3.3.0 hook on Bash alone.
 //
 // The order is what keeps a refusal from writing anything: the merge is computed first, so a settings
 // file it will not write into stops the run before anything else; with --hook the script is stamped
@@ -35,16 +44,17 @@
 // What it adds to settings.json is recorded in `.cortex/edits.json`, which is how removal undoes it.
 //
 // Exit codes: 1 for a bad argument, 2 for a settings file it will not write into, 3 for a guard
-// script it will not write over (the code `cortex-stamps.mjs stamp` uses for the same refusal).
+// script it will not write over (the code `cortex-stamps.mjs stamp` uses for the same refusal), 4 for
+// --hook on Windows without Git Bash.
 
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { readEdits, writeTracked } from "../core/edit-record.js";
 import { openTarget } from "./lib/open.mjs";
-import { GUARD_SCRIPT_REL, GUARD_TEMPLATE, SETTINGS_REL, guardsStatus, mergeGuards } from "./lib/guards.mjs";
+import { GUARD_SCRIPT_REL, GUARD_TEMPLATE, MCP_ASK, SETTINGS_REL, gitBashMissing, guardsStatus, mergeGuards } from "./lib/guards.mjs";
 import { STAMPS_REL, TEMPLATES_DIR, olderPlugin, readStamps, runningCortex, stampFile } from "./lib/stamps.mjs";
 
-const USAGE = "usage: node index/cortex-guards.mjs <repo> [--json] [--write [--hook [--force]]] [--index PATH]";
+const USAGE = "usage: node index/cortex-guards.mjs <repo> [--json] [--write [--ask-mcp] [--hook [--force]]] [--index PATH]";
 
 const refuse = (text, code) => {
   process.stderr.write(text.endsWith("\n") ? text : text + "\n");
@@ -59,18 +69,35 @@ const DENY_DOES =
 const HOOK_COSTS =
   "The hook (--hook) refuses the same actions however they are spelled, and refuses a command that only mentions one, " +
   "such as a commit message. It also stops a /ship or /steward watch from starting in this repo: Claude Code does not " +
-  "start a watch where a project hook could approve shell commands. On Windows it needs Git Bash: without it the hook " +
-  "cannot run, and every shell call is blocked.";
+  "start a watch where a project hook could approve shell commands. Everyone who opens this repo on Windows needs Git for " +
+  "Windows (Git Bash): without it the hook cannot run, and every shell call is blocked.";
+const NOT_EXTENDED =
+  `${SETTINGS_REL} runs ${GUARD_SCRIPT_REL} before each Bash call but not before a PowerShell call. This Windows machine has no Git Bash that ` +
+  "Cortex can find, so extending it here would block every shell call you make: run --write on a machine that has it.";
+const ASK_DOES =
+  `Ask rules (--ask-mcp) for ${MCP_ASK.map((r) => r.replace("mcp__*__", "")).join(", ")} make Claude ask before it does one through an MCP server, ` +
+  "in every permission mode. A session nobody is watching waits for an answer there, and a claude -p run is refused the call.";
 
 const { root, args, index } = openTarget(process.argv.slice(2), {
   usage: USAGE,
-  flags: { "--json": "boolean", "--write": "boolean", "--hook": "boolean", "--force": "boolean", "--index": "value" },
+  flags: { "--json": "boolean", "--write": "boolean", "--hook": "boolean", "--ask-mcp": "boolean", "--force": "boolean", "--index": "value" },
   root: "positional",
   index: "optional",
 });
 
-if ((args.hook || args.force) && !args.write) refuse(`--hook and --force go with --write\n${USAGE}`, 1);
+const askMcp = args.askMcp === true;
+if ((args.hook || args.force || askMcp) && !args.write) refuse(`--hook, --ask-mcp and --force go with --write\n${USAGE}`, 1);
 if (args.force && !args.hook) refuse(`--force replaces the guard script, which only --hook writes\n${USAGE}`, 1);
+
+const noGitBash = gitBashMissing();
+if (args.hook && noGitBash) {
+  refuse(
+    "This Windows machine has no Git Bash that Cortex can find, so the hook could not run here and Claude Code would block every shell call.\n" +
+      "Install Git for Windows (https://git-scm.com/downloads/win), or set CLAUDE_CODE_GIT_BASH_PATH to its bash.exe, and run this again. " +
+      "Everyone else who opens this repo on Windows needs it too. Without --hook the deny rules need no Git Bash.\nNothing was written.",
+    4,
+  );
+}
 
 const abs = join(root, ...SETTINGS_REL.split("/"));
 
@@ -103,9 +130,11 @@ if (!args.write) {
   else console.log(`${SETTINGS_REL} already denies every entry.`);
   console.log(DENY_DOES);
   if (status.hookBroken) console.log(`${SETTINGS_REL} runs ${GUARD_SCRIPT_REL}, which is not there, so every shell call is blocked: --write --hook stamps it.`);
+  else if (status.hookOutdated && noGitBash) console.log(NOT_EXTENDED);
   else if (status.hookOutdated) console.log(`${SETTINGS_REL} runs ${GUARD_SCRIPT_REL} before each Bash call but not before a PowerShell call: --write extends it.`);
   else if (status.hookWired) console.log(`${SETTINGS_REL} already runs ${GUARD_SCRIPT_REL} before each Bash and PowerShell call.`);
   else console.log(HOOK_COSTS);
+  console.log(ASK_DOES);
   console.log("\nNothing was changed.");
   process.exit(0);
 }
@@ -114,7 +143,7 @@ if (!args.write) {
 const before = readSettings();
 let merged;
 try {
-  merged = mergeGuards(before, { deny: status.wanted, hook: args.hook === true });
+  merged = mergeGuards(before, { deny: status.wanted, hook: args.hook === true, ask: askMcp ? MCP_ASK : [], extend: !noGitBash });
 } catch (e) {
   if (e.code !== "settings_unreadable") throw e;
   refuse(`${e.message}\nNothing was written.`, 2);
@@ -172,13 +201,16 @@ if (changed) {
 console.log(stackLine());
 if (merged.added.length) console.log(`Added to permissions.deny in ${SETTINGS_REL}: ${merged.added.join(", ")}; every other key is as it was.`);
 if (merged.kept.length) console.log(`Already there, left as they were: ${merged.kept.join(", ")}.`);
+if (merged.addedAsk.length) console.log(`Added to permissions.ask: ${merged.addedAsk.join(", ")}.`);
+console.log(ASK_DOES);
 if (stamped) {
   const said = { created: "Stamped", replaced: "Stamped again", unchanged: "Already current:" }[stamped.action];
   console.log(`${said} ${GUARD_SCRIPT_REL}, recorded in ${STAMPS_REL}.`);
 }
 if (left) console.log(`${GUARD_SCRIPT_REL} was left as it is: ${left}`);
 if (merged.hook === "updated") console.log(`The hook that runs ${GUARD_SCRIPT_REL} now runs before PowerShell calls too.`);
-else if (merged.hook === "added") console.log(`Added a PreToolUse hook on Bash and PowerShell running ${GUARD_SCRIPT_REL}. A /ship or /steward watch will not start in this repo while it is there.`);
+else if (merged.hook === "added") console.log(`Added a PreToolUse hook on Bash and PowerShell running ${GUARD_SCRIPT_REL}. A /ship or /steward watch will not start in this repo while it is there, and everyone who opens it on Windows needs Git for Windows.`);
+else if (status.hookOutdated && noGitBash) console.log(NOT_EXTENDED);
 else if (merged.hook === "kept") console.log(`${SETTINGS_REL} already runs ${GUARD_SCRIPT_REL}; left as it was.`);
 else console.log(`No hook written. ${HOOK_COSTS}`);
 if (!changed) console.log(`Nothing to add to ${SETTINGS_REL}.`);

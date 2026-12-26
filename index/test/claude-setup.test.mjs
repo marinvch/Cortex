@@ -28,6 +28,8 @@ function check(files, { modes = {}, extra = [] } = {}) {
 }
 
 const kinds = (fs) => fs.map((f) => f.kind);
+/** All a sound Bash PreToolUse hook with no `onFailure` still reports: what Windows without Git Bash does with it. */
+const WINDOWS_NOTE = ["claude-setup/bash-hook-no-git-bash"];
 const only = (fs, kind) => fs.filter((f) => f.kind === `claude-setup/${kind}`);
 
 /** The finding exists, cites a real rule id and its source URL, and is never critical. */
@@ -449,11 +451,11 @@ test("a hook command naming a script that does not exist — direct and through 
   );
   assertFinding(check({ ".claude/settings.json": settings("PreToolUse", ".claude/hooks/guard.sh") }), "hook-script-missing");
   assert.deepEqual(
-    check({
+    kinds(check({
       ".claude/settings.json": settings("PreToolUse", 'bash "${CLAUDE_PROJECT_DIR}/.claude/hooks/guard.sh"'),
       ".claude/hooks/guard.sh": "exit 0\n",
-    }),
-    [],
+    })),
+    WINDOWS_NOTE,
   );
 });
 
@@ -465,8 +467,8 @@ test("a script run directly without its executable bit; through bash it does not
     "hook-script-not-executable",
   );
   assert.deepEqual(
-    check({ ...files, ".claude/settings.json": settings("PreToolUse", 'bash "${CLAUDE_PROJECT_DIR}/.claude/hooks/guard.sh"') }, { modes }),
-    [],
+    kinds(check({ ...files, ".claude/settings.json": settings("PreToolUse", 'bash "${CLAUDE_PROJECT_DIR}/.claude/hooks/guard.sh"') }, { modes })),
+    WINDOWS_NOTE,
   );
   // An unknown mode (an untracked file on Windows) is not a finding — nothing to report honestly.
   assert.deepEqual(
@@ -484,13 +486,37 @@ test("a PostToolUse hook that exits 2", () => {
   );
   // The same script in PreToolUse blocks as intended; a comment mentioning exit 2 is not an exit.
   assert.deepEqual(
-    check({ ".claude/settings.json": settings("PreToolUse", cmd), ".claude/hooks/lint.sh": "lint || exit 2\n" }),
-    [],
+    kinds(check({ ".claude/settings.json": settings("PreToolUse", cmd), ".claude/hooks/lint.sh": "lint || exit 2\n" })),
+    WINDOWS_NOTE,
   );
   assert.deepEqual(
     check({ ".claude/settings.json": settings("PostToolUse", cmd), ".claude/hooks/lint.sh": "# never exit 2 here\nexit 0\n" }),
     [],
   );
+});
+
+test("a Bash hook that Windows without Git Bash turns into a block on every call, unless the hook says what a failure does", () => {
+  const cmd = 'bash "${CLAUDE_PROJECT_DIR}/.claude/hooks/gate.sh"';
+  const files = (event, hook) => ({ ".claude/hooks/gate.sh": "exit 0\n", ".claude/settings.json": JSON.stringify({ hooks: { [event]: [{ matcher: "Edit", hooks: [{ type: "command", ...hook }] }] } }) });
+  const hits = (event, hook) => only(check(files(event, hook)), "bash-hook-no-git-bash");
+  for (const event of ["PreToolUse", "PermissionRequest", "PreSkillShellCommand"]) assert.equal(hits(event, { command: cmd }).length, 1, event);
+  for (const command of ["/bin/sh gate.sh", '"$CLAUDE_PROJECT_DIR"/.claude/hooks/gate.sh', "bash .claude/hooks/gate.sh || exit 2"]) {
+    assert.equal(hits("PreToolUse", { command }).length, 1, command);
+  }
+  const f = assertFinding(check(files("PreToolUse", { command: cmd })), "bash-hook-no-git-bash");
+  assert.equal(f.severity, "low");
+  assert.match(f.detail, /Git for Windows/);
+  // The hook made its choice, or does not block, or needs no Unix shell.
+  for (const [event, hook] of [
+    ["PreToolUse", { command: cmd, onFailure: "block" }],
+    ["PreToolUse", { command: cmd, onFailure: "continue" }],
+    ["PreToolUse", { command: cmd, shell: "bash" }],
+    ["PreToolUse", { command: cmd, async: true }],
+    ["PreToolUse", { command: "node", args: [".claude/hooks/gate.sh"] }],
+    ["PreToolUse", { command: 'node "$CLAUDE_PROJECT_DIR/.claude/hooks/gate.mjs"' }],
+    ["PostToolUse", { command: cmd }],
+    ["Stop", { command: cmd }],
+  ]) assert.deepEqual(hits(event, hook), [], `${event} ${JSON.stringify(hook)}`);
 });
 
 test("a hook on a blocking event that refuses with exit 1 (#731)", () => {
@@ -534,7 +560,7 @@ test("a hook on a blocking event that refuses with exit 1 (#731)", () => {
 
 test("an exit 1 that is not a refusal is not reported", () => {
   const cmd = 'bash "${CLAUDE_PROJECT_DIR}/.claude/hooks/gate.sh"';
-  const quiet = (body) => assert.deepEqual(check({ ".claude/settings.json": settings("PreToolUse", cmd), ".claude/hooks/gate.sh": body }), [], body);
+  const quiet = (body) => assert.deepEqual(kinds(check({ ".claude/settings.json": settings("PreToolUse", cmd), ".claude/hooks/gate.sh": body })), WINDOWS_NOTE, body);
   quiet('usage() { echo "usage: gate" >&2; exit 1; }\n[ -n "$1" ] || usage\nexit 0\n');
   quiet("usage() {\n  echo usage >&2\n  exit 1\n}\nexit 0\n");
   quiet("command -v jq >/dev/null || exit 1\nexit 0\n");
@@ -750,7 +776,7 @@ test("settings hooks in a plugin's hooks.json, with no modules key, are not a mo
     { hooks: { PreToolUse: [{ hooks: [{ type: "command", command: "${CLAUDE_PLUGIN_ROOT}/hooks/guard.sh" }] }] } },
     { "plugins/m/hooks/guard.sh": "exit 0\n" },
   );
-  assert.deepEqual(fs, []);
+  assert.deepEqual(kinds(fs), WINDOWS_NOTE);
 });
 
 test("a hooks.json with modules and no plugin manifest beside it is not a mod", () => {

@@ -215,7 +215,7 @@ json="$(run maven --json)"
 assert_contains "$json" '"mvnw.cmd"' "a Maven repo with no index: --json lists the wrapper as protected"
 assert_contains "$json" '".mvn/wrapper/"' "and the wrapper directory, as a tree"
 assert_contains "$(run maven)" "protected paths to block: mvnw, mvnw.cmd, .mvn/wrapper/" "and the hooks row names them rather than reading blocked"
-sed 's#{{PROTECTED_PATTERNS}}#  "*/mvnw"\n  "*/mvnw.cmd"\n  "*/.mvn/wrapper/*"#;s#{{PROTECTED_LIST}}#wrapper#' "$hook_src" > "$WORK/hook-mvnw.sh"
+sed 's#{{PROTECTED_PATTERNS}}#  "*/mvnw" "*/mvnw.cmd" "*/.mvn/wrapper/*"#;s#{{PROTECTED_LIST}}#wrapper#' "$hook_src" > "$WORK/hook-mvnw.sh"
 assert_eq "2" "$(hook_exit mvnw '{"tool_input":{"file_path":"C:\\repo\\mvnw.cmd"}}')" "hook: the wrapper script is blocked"
 assert_eq "2" "$(hook_exit mvnw '{"tool_input":{"file_path":"/home/u/repo/.mvn/wrapper/maven-wrapper.properties"}}')" "hook: and the wrapper directory"
 assert_eq "0" "$(hook_exit mvnw '{"tool_input":{"file_path":"/home/u/repo/.mvn/jvm.config"}}')" "hook: but not the rest of .mvn/, which a team writes by hand"
@@ -245,7 +245,7 @@ assert_contains "$blocked_msg" "Change the source it is generated from" \
 
 fmt_src="$REPO_ROOT/templates/loop/format-changed.sh"
 # A stub "formatter" that appends a marker, so the test can see exactly which files it touched.
-stub_case='  *.go) printf "formatted\\n" >> "$path" ;;\n  *.bad) false ;;'
+stub_case='  *.go) printf "formatted\\n" >> "$path" ;; *.bad) false ;;'
 sed "s#{{FORMAT_CASES}}#$stub_case#" "$fmt_src" > "$WORK/fmt-default.sh"
 sed "s#{{FORMAT_CASES}}#$stub_case#;s/if command -v jq >\/dev\/null 2>&1; then/if false; then/" "$fmt_src" > "$WORK/fmt-nojq.sh"
 sed "s#{{FORMAT_CASES}}##" "$fmt_src" > "$WORK/fmt-empty.sh"
@@ -469,7 +469,9 @@ node --input-type=module -e '
   const [root, out] = process.argv.slice(1);
   const { parseYaml } = await import(pathToFileURL(root + "/index/test/yaml-lite.mjs").href);
   const src = readFileSync(root + "/templates/loop/cortex-review.yml", "utf8").replaceAll("{{CORTEX_REF}}", "v0.0.0").replaceAll("{{CORTEX_REPO}}", "https://github.com/marinvch/Cortex.git").replaceAll("{{CORTEX_SHA256}}", "0".repeat(64));
-  writeFileSync(out, parseYaml(src).jobs.review.steps.find((s) => /cortex-review\.mjs/.test(s.run ?? "")).run);
+  const steps = parseYaml(src).jobs.review.steps.filter((s) => /cortex-review\.mjs/.test(s.run ?? ""));
+  writeFileSync(out, steps[0].run);
+  writeFileSync(out + ".monthly", steps[1].run);
 ' "$REPO_ROOT" "$WORK/review-run.sh"
 
 review_repo="$WORK/review-repo"
@@ -481,12 +483,14 @@ printf '# Brief\n\nThe entry point is `src/a.js` and it stays pure.\n' > "$revie
 git -C "$review_repo" add -A && git -C "$review_repo" commit -q -m base
 review_base="$(git -C "$review_repo" rev-parse HEAD)"
 
+# `bash -e`, because that is how GitHub runs a step that names no shell. Without it here, a step that
+# reads `$?` after a command that may fail passed every test and died on GitHub before it reported.
 review() { # base blocking → "<output>\nexit=<n>", run from the repo root the way the job runs it
   (
     cd "$review_repo" || exit 1
     rm -f "$WORK/review-summary.md"
     CORTEX="$REPO_ROOT" BASE="$1" BLOCKING="$2" RUNNER_TEMP="$WORK/review-tmp" \
-      GITHUB_STEP_SUMMARY="$WORK/review-summary.md" bash "$WORK/review-run.sh" 2>&1
+      GITHUB_STEP_SUMMARY="$WORK/review-summary.md" bash -e "$WORK/review-run.sh" 2>&1
     echo "exit=$?"
   )
 }
@@ -540,6 +544,25 @@ done
 out="$(review "" "true")"
 assert_contains "$out" "Not a pull request" "review workflow: without a base there is nothing to review"
 assert_contains "$out" "exit=0" "and that is not a failure"
+# An empty change set is exit 2 from cortex-review: nothing to report, not a failure.
+out="$(review "$(git -C "$review_repo" rev-parse HEAD)" "true")"
+assert_contains "$out" "exit=0" "review workflow: a PR with an empty diff passes"
+# The monthly step reads the whole repo, with no change set.
+monthly() {
+  (
+    cd "$review_repo" || exit 1
+    rm -f "$WORK/review-summary.md"
+    CORTEX="$REPO_ROOT" RUNNER_TEMP="$WORK/review-tmp" GITHUB_STEP_SUMMARY="$WORK/review-summary.md" bash -e "$WORK/review-run.sh.monthly" 2>&1
+    echo "exit=$?"
+  )
+}
+git -C "$review_repo" checkout -q "$review_base"
+assert_contains "$(monthly)" "exit=0" "review workflow, monthly: documents whose citations all hold pass"
+git -C "$review_repo" checkout -q move
+out="$(monthly)"
+assert_contains "$out" "AGENTS.md:3  cites src/a.js" "review workflow, monthly: a citation broken by an earlier commit is listed by file and line"
+assert_contains "$out" "exit=1" "and the run fails, which is how GitHub tells someone"
+assert_contains "$(cat "$WORK/review-summary.md" 2>/dev/null)" "src/b.js" "and the summary names where git recorded the file went"
 assert_eq "" "$(git -C "$review_repo" status --porcelain)" "review workflow: the reviewed checkout is left untouched"
 
 # --- the agents a repo already has (spec T6) -------------------------------------------------------

@@ -28,6 +28,8 @@ export const EMPHASIS_LINES = 3;
 export const MIN_MAX_TOKENS = 4096;
 
 export const EDIT_TOOLS = ["Edit", "Write", "MultiEdit", "NotebookEdit"];
+/** The first word of a command only a Unix shell runs: `bash`, `sh`, a path to either, or a shell script itself. */
+const RUNS_BASH = /(?:^|\/)(?:bash|sh|zsh)$|\.(?:sh|bash)$/;
 const SCRIPT_EXT = /\.(?:sh|bash|mjs|cjs|js|ts|py|ps1|rb)$/;
 /**
  * The events checked for a refusal written as `exit 1` (#731). A chosen subset — the ones where a
@@ -220,9 +222,9 @@ function shellWords(cmd) {
 function defaultModeOf(root) {
   return (rel) => {
     try {
-      const out = execFileSync("git", ["ls-files", "-s", "--", rel], {
+      const out = execFileSync("git", ["ls-files", "-s", "-z", "--", rel], {
         cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"],
-      }).trim();
+      }).split("\0")[0];
       if (out) return out.split(/\s+/)[0];
     } catch { /* not a git repo — fall through */ }
     // Untracked: the filesystem only knows the bit on a system that has one.
@@ -254,7 +256,7 @@ function gather(index, root, opts) {
     const marketRoot = posix.dirname(posix.dirname(p));
     let entries;
     try {
-      entries = JSON.parse(read(p))?.plugins;
+      entries = JSON.parse((read(p) ?? "").replace(/^\uFEFF/, ""))?.plugins;
     } catch {
       continue; // not JSON: `claude plugin validate` is what reports that
     }
@@ -832,6 +834,14 @@ const CHECKS = [
     run: (r, _m, hooks) => hooks.blockingExit1,
   },
   {
+    kind: "bash-hook-no-git-bash",
+    rule: "hook.windows.no-git-bash-can-block",
+    severity: "low",
+    title: (n) => `${n} Bash hook${n === 1 ? "" : "s"} that can block every matching call on Windows without Git Bash`,
+    what: "Claude Code no longer needs Git for Windows to start, and without it runs a hook like this in PowerShell, where a Bash command fails. On these events that failure stops the call, so a teammate with such a machine cannot use the tool at all; everywhere else the same failure lets the call through. Say which you mean: `onFailure: \"block\"` for a guard, with Git for Windows named as a requirement in the README, or `onFailure: \"continue\"` for a hook that only advises. A hook that must run on both can be a Node script in exec form (`command`: `node`, the path in `args`), where every developer has Node.",
+    run: (r, _m, hooks) => hooks.needsGitBash,
+  },
+  {
     kind: "post-tool-use-exit-2",
     rule: "hook.post-tool-use.cannot-block",
     severity: "medium",
@@ -956,7 +966,7 @@ const CHECKS = [
     rule: "model.thinking.cannot-disable",
     severity: "medium",
     title: (n) => `${n} request${n === 1 ? "" : "s"} disabling thinking`,
-    what: "Opus 5.5 does not accept thinking disabled; lower the effort level instead.",
+    what: "Opus 5.5 and later do not accept thinking disabled; lower the effort level instead.",
     run: (r) =>
       r.code.flatMap((p) => {
         const src = r.read(p);
@@ -1002,7 +1012,7 @@ function linesMatching(src, re) {
 }
 
 const noHooks = () => ({
-  unreadable: [], missing: [], notExecutable: [], postExit2: [], blockingExit1: [], neverMatched: [], modeIgnored: [],
+  unreadable: [], missing: [], notExecutable: [], postExit2: [], blockingExit1: [], needsGitBash: [], neverMatched: [], modeIgnored: [],
   modNotOne: [], modMissing: [], modExtension: [], modPresent: [],
 });
 
@@ -1079,6 +1089,14 @@ function inspectHooks(r) {
         for (const h of Array.isArray(g?.hooks) ? g.hooks : []) {
           if (h?.type !== "command" || typeof h.command !== "string") continue;
           const words = shellWords(h.command);
+          if (
+            limit("hook.windows.no-git-bash-can-block").includes(event) &&
+            !["args", "shell", "onFailure"].some((k) => k in h) &&
+            !limit("hook.async.cannot-block").some((k) => h[k] === true) &&
+            RUNS_BASH.test(words[0] ?? "")
+          ) {
+            res.needsGitBash.push(`${p} → ${event}: ${h.command}`);
+          }
           words.forEach((w, i) => {
             if (!SCRIPT_EXT.test(w)) return;
             let rel = null;

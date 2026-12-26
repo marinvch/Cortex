@@ -34,11 +34,11 @@ else
     v=$(printf '%s' "$input" | tr '\n' ' ' \
       | grep -oE '"'"$1"'"[[:space:]]*:[[:space:]]*"([^"\\]|\\.)*"' | head -n 1 \
       | sed -E 's/^"[^"]*"[[:space:]]*:[[:space:]]*"//; s/"$//')
-    v=${v//\\\\/$'\001'}
+    v=${v//\\\\/$'\002'}
     v=${v//\\n/ }
     v=${v//\\t/ }
     v=${v//\\\"/\"}
-    v=${v//$'\001'/\\}
+    v=${v//$'\002'/\\}
     printf '%s' "$v"
   }
   event=$(field hook_event_name)

@@ -28,7 +28,14 @@ everyone works from the same map and `.cortex/memory/` carries what one person l
 
 You need [Claude Code](https://code.claude.com/docs/en/setup), `git`, and
 [Node.js](https://nodejs.org) 20 or later on your `PATH`. The steps are the same on Windows, macOS and
-Linux. On Windows, use Git for Windows: a few rituals run a `bash` script, and it brings one.
+Linux. **On Windows, install [Git for Windows](https://git-scm.com/downloads/win)**: some rituals run a
+`bash` script, and it brings one. If your team takes the hooks `/setup-repo` offers, everyone who opens that
+repo on Windows needs it too. Without it Claude Code cannot run a Bash hook, and the ones that guard
+[block every edit or shell command](docs/reference/what-lands.md#hooks-on-windows).
+
+**What has been run where:** Cortex is developed on Windows, and its tests run on Windows and Linux for every change. macOS is **not yet verified by a run**: the scripts were read for the older `bash` and the BSD tools a Mac has, and
+the test workflows now include macOS. If something fails there, please
+[open an issue](https://github.com/marinvch/Cortex/issues).
 
 Start Claude Code in your repository by running `claude`, then type these at its prompt, one at a time:
 
@@ -53,7 +60,8 @@ The one-line install needs Claude Code 2.1.275 or later. On an older one, use tw
 
 **It did not work?** Run `node --version` and `git --version` in the same terminal; both must answer.
 Then `/plugin` lists what is installed and shows load errors, and `/mcp` shows whether the `cortex`
-server started. If your organisation restricts plugins or MCP servers, your administrator needs
+server started. Behind a company proxy, or with a company certificate, see
+[these settings](docs/reference/install.md#behind-a-company-proxy). If your organisation restricts plugins or MCP servers, your administrator needs
 [this page](docs/reference/administrators.md). To take the plugin off the machine, run
 `/plugin uninstall cortex@cortex`. Your repos stay as they are: to clean one, first
 [take out what Cortex added to it](docs/reference/what-lands.md#checking-and-removing-a-delivery).
@@ -136,7 +144,7 @@ Build     spec.md becomes plan.md, then a diff
       AGENTS.md  CLAUDE.md  GEMINI.md
 Test      the diff proves itself
   → The verification block — how Claude checks its own work
-      test: npm test · lint: npm run lint — detected, so the block can name real commands
+      test: npm test · lint: npm run lint — detected, so there are real commands for the block to send Claude to
       CLAUDE.md#Verifying your work
   · evals/ — regression tests for the agent's own configuration
       .github/workflows is present — CLAUDE.md, skills and hooks steer the agent, so they deserve the regression testing code gets
@@ -173,9 +181,9 @@ has the full tree.
 | `/review-change` | before committing | Checks a change against the repo's own docs, and finds the docs it made wrong |
 | `/merge-work` | work is finished | Judges it against the repo's docs, merges pull requests in an order that strands none, cleans up |
 
-**That is 5 of 37.** The complete table — every ritual, when to run it, and the notes on which
-pairs are *not* interchangeable — lives in [`AGENTS.md`](AGENTS.md#the-rituals) and is the single
-source of truth. When you do not know which ritual you want, that is `/resume-work`.
+**That is 5 of 37.** The complete table — every ritual and when to run it — lives in
+[`AGENTS.md`](AGENTS.md#the-rituals) and is the single source of truth. Which pairs are *not*
+interchangeable is in [`references/choosing-a-ritual.md`](references/choosing-a-ritual.md). When you do not know which ritual you want, that is `/resume-work`.
 
 ### `/merge-work` is not Claude Code's `/ship`
 

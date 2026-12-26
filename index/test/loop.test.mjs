@@ -1124,7 +1124,7 @@ test("every hook command runs its script through bash, quoted — never relying 
   const scriptCommands = commands.filter((c) => /\.sh\b/.test(c));
   assert.ok(scriptCommands.length >= 2, "both hook scripts are found");
   for (const c of scriptCommands) {
-    assert.match(c, /^bash "\$\{CLAUDE_PROJECT_DIR\}\/\.claude\/hooks\/[\w.-]+\.sh"(?: \|\| exit 2)?$/, `hook command must be bash "<path>", got: ${c}`);
+    assert.match(c, /^bash "\$\{CLAUDE_PROJECT_DIR\}\/\.claude\/hooks\/[\w.-]+\.sh"(?: \|\| exit 2)?(?: # [\w ()]+)?$/, `hook command must be bash "<path>", got: ${c}`);
   }
 });
 
@@ -1414,6 +1414,13 @@ test("cortex-review.yml, stamped, is a PR workflow that needs no secret and bloc
   assert.doesNotMatch(verify.run, /\$CORTEX\/|RUNNER_TEMP\/cortex\/[a-z]/, "the check does not run code from the clone it checks");
   assert.doesNotMatch(verify.run, /BLOCKING/, "a mismatch fails whether or not the review blocks");
   assert.doesNotMatch(stamped, /npm (ci|install)|setup-node/, "nothing is installed: index/ has no dependencies");
+
+  // The monthly run is one the repo asks for, and it never touches the pull request's half.
+  assert.ok("schedule" in wf.on && "workflow_dispatch" in wf.on);
+  assert.equal(job.if, "github.event_name != 'schedule' || vars.CORTEX_REVIEW_MONTHLY == 'true'", "off until the repository variable is set");
+  const steps = job.steps.filter((s) => /cortex-review\.mjs/.test(s.run ?? ""));
+  assert.deepEqual(steps.map((s) => s.if), ["github.event_name == 'pull_request'", "github.event_name != 'pull_request'"]);
+  assert.doesNotMatch(steps[1].run, /--since|--fix|git (push|commit)|gh /, "it reads every citation and changes nothing");
 
   const review = job.steps.find((s) => /cortex-review\.mjs/.test(s.run ?? ""));
   assert.equal(review.env?.BASE, "${{ github.event.pull_request.base.sha }}", "the diff is base...head of the PR");
@@ -2085,4 +2092,72 @@ test("other agents: a broken Codex setup on this machine does not stop the row's
   assert.equal(run.status, 0, run.stdout + run.stderr);
   assert.ok(JSON.parse(fsRead(join(root, ".vscode/mcp.json"), "utf8")).servers.cortex);
   for (const d of [root, home]) rmSync(d, { recursive: true, force: true });
+});
+
+// --- a byte-order mark, and an order that is the same on every machine -----------------------------
+
+// Windows PowerShell 5.1 and some editors save JSON with a UTF-8 byte-order mark, which JSON.parse
+// refuses. Every read here treated that as "declares nothing", so a repo lost its commands in silence.
+test("package.json and settings.json saved with a byte-order mark read the same as without one", () => {
+  const manifest = JSON.stringify({ scripts: { test: "node --test", lint: "eslint .", typecheck: "tsc" }, prettier: {}, dependencies: { prisma: "^5" } });
+  const settings = JSON.stringify({ hooks: { TaskCompleted: [{ hooks: [{ type: "command", command: 'bash "${CLAUDE_PROJECT_DIR}/.claude/hooks/run-tests.sh" || exit 2' }] }] } });
+  const facts = (bom) => {
+    const root = repo(({ put }) => {
+      put("package.json", bom + manifest);
+      put(".claude/settings.json", bom + settings);
+      put(".claude/hooks/run-tests.sh", "exit 0\n");
+    });
+    const s = readLoopState(root, null);
+    const out = {
+      commands: s.commands, fast: s.fastCheck, formatters: s.formatters, taskTests: s.taskTests,
+      safe: s.safeToRun.detected.map((c) => c.command), stacks: s.guards.stacks.map((x) => x.id),
+    };
+    rmSync(root, { recursive: true, force: true });
+    return out;
+  };
+  const plain = facts("");
+  assert.equal(plain.commands.test, "npm test");
+  assert.equal(plain.taskTests, true);
+  assert.deepEqual(plain.stacks, ["prisma"]);
+  assert.deepEqual(facts("\uFEFF"), plain);
+});
+
+test("a connector saved with a byte-order mark still names its team", () => {
+  const root = repo(({ put }) => put(".cortex/connector.json", "\uFEFF" + JSON.stringify({ team: "harbor", project: "p" })));
+  assert.match(teamServed(root, {}).why, /the harbor team's brain/);
+  rmSync(root, { recursive: true, force: true });
+});
+
+test("the manifests the brief row cites are in code-unit order, whatever the machine's language", () => {
+  const root = repo(() => {});
+  const index = { files: [{ path: "a/package.json" }], stats: { files: 1 },
+    stack: { languages: [], frameworks: [], data: [], services: [], test: [], delivery: [], manifests: ["a/package.json", "B/package.json"] } };
+  const brief = loopPlan(root, index).missing.find((e) => e.id === "brief");
+  assert.match(brief.why, /\(B\/package\.json, a\/package\.json\)/, "localeCompare puts a before B");
+  rmSync(root, { recursive: true, force: true });
+});
+
+// --- the commands live in one place (#730) ----------------------------------------------------------
+
+test("verification.md points at the brief's commands instead of repeating them, and a safe-to-run list still lands under it", async () => {
+  const { insertSection, readSection, renderSection } = await import("../lib/safe-to-run.mjs");
+  const src = fsRead(new URL("../../templates/loop/verification.md", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  assert.doesNotMatch(src, /\{\{/, "no placeholder: a command written here is a second copy that drifts");
+  const block = src.slice(src.indexOf("## "));
+  assert.match(block, /^## Verifying your work\n/);
+  assert.match(block, /`AGENTS\.md` § Running it/);
+  assert.match(fsRead(new URL("../../templates/target-AGENTS.md", import.meta.url), "utf8"), /^## Running it\r?$/m, "the section it names is the one the brief's template writes");
+  assert.match(block, /none skipped/);
+  assert.match(block, /"Done" means these ran and passed in this session/);
+
+  const claude = "@AGENTS.md\n\n" + block;
+  const root = repo(({ put }) => put("CLAUDE.md", claude));
+  assert.equal(readLoopState(root, null).verification, true, "the row reads as served");
+  rmSync(root, { recursive: true, force: true });
+  const listed = insertSection(claude, renderSection([{ command: "npm test", kind: "test", source: "package.json" }]));
+  assert.deepEqual(readSection(listed).commands, ["npm test"]);
+  assert.ok(listed.startsWith(claude.trimEnd()), "after the block, which stays as it was");
+
+  const row = LOOP_ARTIFACTS.find((r) => r.id === "verification");
+  assert.match(row.brief, /AGENTS\.md/);
 });

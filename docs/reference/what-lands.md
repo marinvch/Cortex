@@ -76,6 +76,7 @@ Bash(rm -rf .)  Bash(rm -rf ..)  Bash(rm -rf .git)
 PowerShell(git push --force *)  PowerShell(git push -f *)  PowerShell(git push --force-with-lease *)
 PowerShell(git reset --hard *)  PowerShell(git clean -f*)
 PowerShell(Remove-Item <target> *)  PowerShell(Remove-Item * <target>)   for / ~ . .. and .git
+mcp__*__delete_repository  mcp__*__delete_file
 ```
 
 The three `!` rules carve the committed templates back out of `Read(./.env.*)`, so Claude can read
@@ -100,6 +101,25 @@ A repo stamped by 3.3.0 shows the `guards` row as open again. `--write` adds the
 only where the hook was already taken, extends it to PowerShell and stamps its script again. It
 leaves a script your team edited alone and says so.
 
+**MCP tools.** A tool of an MCP server is neither Bash nor PowerShell, so none of the rules above and
+not the hook below sees it: a session with a GitHub server can merge or delete without a shell command. The two `mcp__` rules
+deny a repository or a file deleted through any server, whatever the server is called. That includes a
+file server of your own with a `delete_file` tool; delete that line if you need it. Merging, pushing and
+starting a workflow are ordinary work, so they are a yes/no of their own, unticked by default.
+`--ask-mcp` adds these to `permissions.ask`:
+
+```
+mcp__*__merge_pull_request  mcp__*__push_files  mcp__*__create_or_update_file  mcp__*__actions_run_trigger
+```
+
+Claude Code auto-approves a call an ask rule matches in no mode, `auto` and `bypassPermissions` included. So
+a session nobody is watching waits there until you answer, or is refused at once if your own settings
+set `permissions.denyInsteadOfPrompting`. A `claude -p` run with nothing to answer for it is refused the
+call. The names are those of [GitHub's MCP server](https://github.com/github/github-mcp-server). Any other
+tool that changes something for good, on that server or another, is **not covered**: add a rule for it, or
+give the server a token that cannot do it. The rules were checked against the permissions docs and not
+tried in a live session.
+
 A detected stack adds its own reset: `prisma migrate reset` where there is a Prisma schema or
 dependency, `terraform destroy` beside a `.tf` file, `rails db:drop` and `db:reset` in a Rails app,
 `manage.py flush` in a Django one, each for both tools. Claude Code evaluates deny rules before ask and allow rules, so no
@@ -119,19 +139,55 @@ repo (`.git/*`), and a path outside the repo.
 It lets a named directory inside the repo through, such as `node_modules`. `git rm` is git's own
 subcommand and is not judged as `rm`. `Remove-Item` with `-Recurse`, under any of its names, is judged
 the same way, and so is `cmd /c rd /s`. The hook refuses input it cannot read, and a crash, a missing
-script or, from Claude Code 2.1.295, a timeout blocks the call too. It has four costs:
+script or, from Claude Code 2.1.295, a timeout blocks the call too. It has these costs and gaps:
 
 - A command that only mentions one of these actions is refused too, for example an `echo`, or a
   commit message that names `git push --force`. The message says to run it yourself.
 - **A `/ship` or `/steward` watch does not start in the repo while the hook is there.** Claude Code
   starts no watch where a project hook could approve shell commands. The deny rules do not have this
   cost, because a watch already refuses to force-push.
-- **On Windows it needs Git Bash.** Without it the hook cannot run, and every shell call is blocked.
-  Take the deny rules alone there.
+- **On Windows it needs Git Bash**, on the machine of everyone who opens the repo
+  ([below](#hooks-on-windows)). Without it every shell call is blocked. The deny rules need no Git Bash.
+- It does not see an MCP tool, as above.
 - It does not cover a script Claude writes first and then runs, a delete that walks the tree another
   way, such as `find . -delete` or `gci -Recurse | Remove-Item`, or a delete made without a delete
   command, such as .NET's `[IO.Directory]::Delete`. The sandbox is the boundary for those on macOS,
   Linux and WSL2. It does not run on native Windows: use WSL2, a container or a VM there.
+
+### Hooks on Windows
+
+Every hook `/setup-repo` stamps is a Bash script, and the settings that run it are committed, so they
+reach each teammate. Claude Code no longer needs Git for Windows to start. Without it, it runs a hook in
+PowerShell, where a Bash command fails, and this is what each one does:
+
+| Hook | Windows without Git Bash |
+|---|---|
+| the guard (`guard-irreversible.sh`) | every Bash and PowerShell call is blocked |
+| protected paths, and the Tester's fence | every edit is blocked |
+| tests at task completion, the check at the end of a turn | not run, and nothing is blocked |
+| formatting, the refusal log | not run |
+
+**So Git for Windows is a requirement for every Windows developer of a repo that takes these hooks.** Say
+it in the repo's README. The guards block rather than wave the call through because a guard that is
+silently off is worse than one that stops you: you find out at the first command, not after the force
+push. Four things keep it from being a puzzle:
+
+- On a Windows machine where Cortex finds no Git Bash, the loop holds the hook rows back and
+  `cortex-guards.mjs --hook` refuses (exit 4). Cortex cannot see a teammate's machine, so it says the
+  requirement in the offer. A plain `--write` from such a machine adds the deny rules and leaves a hook 3.3.0
+  wired on Bash alone as it is.
+- The guard commands end in a comment naming Git for Windows. Claude Code prints the command of a hook that
+  fails.
+- The findings report lists any other Bash hook in the repo that has this effect without saying so
+  (`claude-setup/bash-hook-no-git-bash`).
+- Two ways out for a blocked teammate: install [Git for Windows](https://git-scm.com/downloads/win) and
+  start a new session, or, if it is installed somewhere unusual, set `CLAUDE_CODE_GIT_BASH_PATH` to its
+  `bash.exe`. To open the repo without its hooks once, put `"disableAllHooks": true` in
+  `.claude/settings.local.json`, which git should ignore.
+
+A Node version of the scripts would need no Bash, but it would need Node on every machine, and a Python or
+Go team may have neither. The commands were run in PowerShell 5.1 and 7 with no `bash` on the path, and
+both fail with exit code 1, which blocks. That was not repeated inside a live Claude Code session.
 
 ### Where the guards hold
 
@@ -143,6 +199,7 @@ file. What the Claude Code and Claude Tag docs say, read in December 2026:
 | Your machine, macOS, Linux or WSL2 | yes | yes, once you trust the folder; `claude -p` counts as trusted |
 | Native Windows with Git Bash | yes, Bash and PowerShell | yes |
 | Native Windows without Git Bash | yes; there is only PowerShell | cannot run; the blocking ones stop every matching call |
+| Claude Desktop session in its own worktree | from the folder you opened, not from the worktree's branch | the same |
 | Cloud session started with one repo, none added since | yes | yes |
 | Cloud session with several repos, Anthropic-hosted | **no** | **no** |
 | Cloud thread in a Claude project | **no** | **no** |
@@ -150,6 +207,10 @@ file. What the Claude Code and Claude Tag docs say, read in December 2026:
 | `allowManagedPermissionRulesOnly` set by your organisation | only managed rules | not affected |
 | `allowManagedHooksOnly` set by your organisation, or `disableAllHooks` | not affected | **no**, only managed ones |
 | `claude --bare` | yes | **no** |
+
+**Test a new hook where it is.** A Claude Desktop session in a worktree reads settings and hooks from the
+main checkout, so one you stamped on that worktree's branch does not run there, and a test of it passes or
+fails for the wrong reason. Open a session on the checkout that holds the change, or merge it first.
 
 PR Steward sessions and Approvals classifier runs load less of the file too. So these rules catch
 mistakes in local work; they are not the last line. **Put a limit that must always
@@ -185,8 +246,8 @@ commands the repo itself defines:
 want, and `--write --drop "<command>,..."` writes the rest twice, from the same list:
 
 - a `### Safe to run` subsection at the end of the `## Verifying your work` block in `CLAUDE.md`,
-  one bullet per command. There is no third copy of the commands. The verification table says how
-  to check your work, and this list says which of those commands run without a prompt.
+  one bullet per command. The block itself names none: it sends Claude to the commands in
+  `AGENTS.md` § Running it. This list says which commands run without a prompt.
 - two `permissions.allow` entries per command in `.claude/settings.json`, such as `Bash(npm test)` and
   `PowerShell(npm test)`, because each tool has its own rules. Every other key stays as it was. A
   deny or ask rule that reaches the command only in PowerShell costs it the PowerShell entry alone.
@@ -196,6 +257,10 @@ Each entry names one exact command, with no wildcard. The permissions page says 
 refuses `Bash(*)`, `Bash(npm *)`, any `*`, a shell operator, and a command that starts with a shell,
 an interpreter, or a runner such as `npx`. Claude Code does not strip a runner before it matches a
 rule, so a rule starting with one would approve whatever follows.
+
+In auto mode the list can also be switched off: with `autoMode.classifyAllShell` set, by you or your
+organisation, Claude Code suspends every Bash and PowerShell allow rule while auto mode is on, and each
+command waits for the classifier. The deny rules still hold.
 
 Allow rules need a trusted folder, so an Anthropic-hosted cloud session, and `claude -p` in a folder
 nobody trusted, ignore this list and the commands ask there.
@@ -266,6 +331,29 @@ The log hook is not a `PreToolUse` or `PermissionRequest` hook, and a `Permissio
 cannot approve a call. That is why Cortex expects it not to stop a `/ship` or `/steward` watch. This is
 Cortex's reading: the troubleshooting page names only `PreToolUse` and `PermissionRequest` hooks on
 shell commands as examples of what stops a watch.
+
+## The pull request review
+
+`.github/workflows/cortex-review.yml` reads each pull request against the repo's own documents. It cites the
+lines that name what the change touched, and it passes. Two repository variables change that (Settings →
+Secrets and variables → Actions → Variables):
+
+- `CORTEX_REVIEW_BLOCKING` set to `true` fails a pull request that leaves a document naming a path git
+  recorded as moved.
+- `CORTEX_REVIEW_MONTHLY` set to `true` also reads the whole repo on the first of each month, for the documents
+  that go stale without a pull request. It lists each broken citation by file and line, changes nothing, and
+  fails when it finds one, so that GitHub tells someone. Without the variable that run is skipped.
+
+Both are deterministic, with no model and no API key. On another CI, or by hand, the monthly half is
+`node <cortex>/index/cortex-review.mjs --citations` after `cortex-index.mjs`; it exits 1 on the same findings.
+
+## The committed memory
+
+`.cortex/memory/` is shared once it is committed. An entry is written to the working tree and stays there until
+someone commits it, so **commit it before a worktree is removed**. A new entry is an untracked file, and when a
+pull request Claude opened in that session merges, Claude Desktop can delete the worktree and such files
+[without asking](https://code.claude.com/docs/en/desktop#keep-uncommitted-changes-when-a-session-is-archived).
+Files git ignores, the refusal log among them, go the same way. `/end-of-day-summary` writes the day's entry; the commit is yours.
 
 ## The verifier and the agent evals
 

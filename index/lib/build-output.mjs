@@ -1,0 +1,91 @@
+// build-output.mjs — is a committed file under `dist/` or `build/` written by hand, or by a build?
+//
+// The five names below mean build output nearly everywhere, and a package somewhere: `src/build/`,
+// Go's `internal/target/`, an ops repo's `out/`. The walker used to drop all of it and say nothing.
+// Git tracking alone does not settle it, as it does for `bin/`, because a published library or a
+// GitHub Action commits its `dist/` on purpose. So a tracked file there is source unless something
+// says otherwise, in the repo's own words first (`linguist-generated`), then in what a build leaves:
+// a map beside a file, a report's fixed file names, a mirror of `src/`, or marks in the file itself.
+//
+// A file with no such sign is indexed. That is the safe direction: an indexed bundle is a wrong row a
+// reader can see, and a dropped source file is a dependency nobody knows is missing.
+
+/** Directory names that mean build output unless git tracks the file and nothing marks it generated. */
+export const BUILD_DIRS = new Set(["dist", "build", "out", "target", "coverage"]);
+
+/** The build directory a path sits in, from the root down to the first such name, or null. */
+export function buildDirOf(rel) {
+  const parts = rel.split("/");
+  const at = parts.slice(0, -1).findIndex((p) => BUILD_DIRS.has(p));
+  return at < 0 ? null : parts.slice(0, at + 1).join("/");
+}
+
+// What one tool writes under a fixed name, and nobody writes by hand.
+const TOOL_FILES =
+  /(^|\/)(CACHEDIR\.TAG|\.rustc_info\.json|CMakeCache\.txt|lcov\.info|coverage-final\.json|coverage-summary\.json|clover\.xml|cobertura(?:-coverage)?\.xml|asset-manifest\.json|[^/]*\.tsbuildinfo)$|(^|\/)(lcov-report|_next|maven-status|surefire-reports)\//;
+const CODE = /\.(?:[cm]?[jt]sx?|css|vue|svelte|py|go|rs|java|kt|php|rb|cs|c|cc|cpp|h|hpp)$/i;
+const COMPILED_FROM = ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "vue", "svelte", "scss", "sass", "less", "coffee"];
+
+const HEADER = [
+  /^\s*(?:\/\/|\/?\*+|#|--|;|<!--)[^\n]*\bdo not (?:edit|modify)\b/im,
+  /^\s*(?:\/\/|\/?\*+|#|--|;|<!--)\W*@generated\b/im,
+  /^\s*(?:\/\/|\/?\*+|#|--|;|<!--)\W*(?:(?:this|the) (?:file|code|bundle)(?: is| was| has been)? )?(?:code )?(?:auto(?:matically)?[- ]?|machine[- ]?)?generated\b/im,
+];
+
+/** Whether a file's own text says a build wrote it. */
+export function looksGenerated(rel, text) {
+  if (/\.map$|\.min\.[a-z]+$|[.-](?=[0-9a-f]*\d)(?=\d*[a-f])[0-9a-f]{8,}\.(?:js|css|mjs)$/i.test(rel)) return true;
+  const head = text.slice(0, 1500);
+  if (HEADER.some((re) => re.test(head))) return true;
+  if (!CODE.test(rel)) return false;
+  if (/Object\.defineProperty\(exports, ?["']__esModule["']/.test(head)) return true;
+  if (/\b__(?:webpack|nccwpck)_require__\b/.test(text)) return true;
+  if (/\/[/*]# sourceMappingURL=\S+\s*(?:\*\/)?\s*$/.test(text.slice(-400))) return true;
+  return text.length > 1000 && text.length / text.split("\n").length > 500;
+}
+
+/** Whether the files' names alone show the whole directory is output. */
+function outputByName(dir, files, all) {
+  const has = new Set(files);
+  if (files.some((f) => TOOL_FILES.test(f.slice(dir.length)) || (f.endsWith(".map") && has.has(f.slice(0, -4))))) return true;
+  // `dist/a.js` beside `src/a.ts`. For the names a team is likelier to use itself, one shared
+  // `index` is a coincidence, so there it takes two.
+  const code = files.filter((f) => CODE.test(f));
+  const parent = dir.includes("/") ? `${dir.slice(0, dir.lastIndexOf("/"))}/` : "";
+  const mirrored = code.filter((f) => {
+    const stem = f.slice(dir.length + 1).replace(/^(?:esm|cjs|es|umd|types|src)\//, "").replace(/(?:\.d)?\.[^./]+$/, "");
+    return COMPILED_FROM.some((ext) => all.has(`${parent}src/${stem}.${ext}`));
+  }).length;
+  return mirrored >= (/(^|\/)dist$/.test(dir) ? 1 : 2) && mirrored * 2 >= code.length;
+}
+
+/**
+ * Which of `rels`, tracked files under a build directory, are generated.
+ *
+ * `all` is every tracked path, `read(rel)` a file's text or null, and `declared(rel)` what
+ * `.gitattributes` says: true, false or undefined. When half of a directory's code carries a mark,
+ * the rest of it, the HTML and the manifests, came out of the same build.
+ */
+export function generatedFiles(rels, { all, read, declared }) {
+  const out = new Set();
+  const groups = new Map();
+  for (const rel of rels) {
+    const said = declared(rel);
+    if (said === true) out.add(rel);
+    if (said !== undefined) continue;
+    const dir = buildDirOf(rel);
+    if (!groups.has(dir)) groups.set(dir, []);
+    groups.get(dir).push(rel);
+  }
+  for (const [dir, files] of groups) {
+    if (outputByName(dir, files, all)) {
+      for (const f of files) out.add(f);
+      continue;
+    }
+    const marked = files.filter((f) => looksGenerated(f, read(f) ?? ""));
+    const code = (list) => list.filter((f) => CODE.test(f)).length;
+    const whole = code(marked) > 0 && code(marked) * 2 >= code(files);
+    for (const f of whole ? files : marked) out.add(f);
+  }
+  return out;
+}

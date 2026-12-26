@@ -1,7 +1,9 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
-import { declaredOwn } from "./vendored.mjs";
+import { BUILD_DIRS, buildDirOf, generatedFiles } from "./build-output.mjs";
+import { byText } from "./order.mjs";
+import { declared, declaredOwn } from "./vendored.mjs";
 
 // Which files belong to a repository is a question git already answers, so in a git repo Cortex
 // asks git rather than reimplementing .gitignore. This deliberately does NOT consult
@@ -9,7 +11,7 @@ import { declaredOwn } from "./vendored.mjs";
 // and using it here would drop a repo's own source (tools/, skills/) from its index.
 
 export const CODE_SKIP_DIRS = new Set([
-  ".git", "node_modules", "dist", "build", "out", "target", "coverage",
+  ".git", "node_modules",
   ".next", ".nuxt", ".svelte-kit", ".turbo", ".cache", ".venv", "venv", "__pycache__",
   ".pytest_cache", ".mypy_cache", ".gradle", ".idea",
   ".cortex", ".ua", ".understand-anything",
@@ -46,6 +48,8 @@ export function isSkippedPath(rel, { tracked = false, ownVendor = false } = {}) 
   const parts = rel.split("/");
   for (const p of parts.slice(0, -1)) {
     if (CODE_SKIP_DIRS.has(p)) return true;
+    // Tracked files there are judged one directory at a time, by lib/build-output.mjs.
+    if (!tracked && BUILD_DIRS.has(p)) return true;
     if (!tracked && AMBIGUOUS_SKIP_DIRS.has(p)) return true;
     if (!ownVendor && p === VENDOR_DIR) return true;
   }
@@ -64,7 +68,7 @@ export function isSkippedPath(rel, { tracked = false, ownVendor = false } = {}) 
 export function ambiguousSkipReason(rel) {
   const dirs = rel.split("/").slice(0, -1);
   if (dirs.some((p) => CODE_SKIP_DIRS.has(p))) return null;
-  const dir = dirs.find((p) => AMBIGUOUS_SKIP_DIRS.has(p) || p === VENDOR_DIR);
+  const dir = dirs.find((p) => AMBIGUOUS_SKIP_DIRS.has(p) || BUILD_DIRS.has(p) || p === VENDOR_DIR);
   if (!dir) return null;
   return isSkippedPath(rel, { tracked: true, ownVendor: true }) ? null : dir;
 }
@@ -100,7 +104,7 @@ function walkFiles(root) {
     } catch {
       return;
     }
-    entries.sort((a, b) => a.name.localeCompare(b.name));
+    entries.sort((a, b) => byText(a.name, b.name));
     for (const e of entries) {
       const rel = relDir ? `${relDir}/${e.name}` : e.name;
       if (e.isDirectory()) {
@@ -108,7 +112,7 @@ function walkFiles(root) {
         // say how much it dropped. A certain one is pruned here: nobody needs a count of
         // node_modules, and walking it to produce one would cost the whole tree.
         // `vendor/` too: outside git there is no .gitattributes to declare it the team's own.
-        if (CODE_SKIP_DIRS.has(e.name) || e.name === VENDOR_DIR) continue;
+        if (CODE_SKIP_DIRS.has(e.name) || BUILD_DIRS.has(e.name) || e.name === VENDOR_DIR) continue;
         walk(join(absDir, e.name), rel);
       } else if (e.isFile()) {
         out.push(rel);
@@ -143,7 +147,8 @@ function measure(root, rel, maxBytes) {
  * Deterministic: the same tree always yields the same result.
  *
  * `skipped` counts only the files an *ambiguous* directory name cost, or `vendor/`, one row per
- * directory.
+ * directory, and the committed files under `dist/` and its like that a build wrote, on rows of their
+ * own carrying `why: "generated"` (lib/build-output.mjs).
  * A count the reader never sees is the expensive half of the `bin/` bug: the run printed a
  * plausible number and nothing said part of the repo was missing from it.
  */
@@ -161,7 +166,25 @@ export function listFiles(root, { maxBytes = MAX_INDEXED_BYTES } = {}) {
   const ownVendor = git ? declaredOwn(root, candidates.filter((rel) => rel.split("/").slice(0, -1).includes(VENDOR_DIR))) : new Set();
   const files = [];
   const skipped = new Map();
+  const count = (dir, why) => {
+    const key = `${dir}\0${why}`;
+    skipped.set(key, (skipped.get(key) ?? 0) + 1);
+  };
+  const inBuild = git ? candidates.filter((rel) => git.tracked.has(rel) && !isSkippedPath(rel, { tracked: true, ownVendor: ownVendor.has(rel) }) && buildDirOf(rel)) : [];
+  const said = declared(root, inBuild, "linguist-generated");
+  const generated = generatedFiles(inBuild, {
+    all: git?.tracked ?? new Set(),
+    declared: (rel) => said.get(rel),
+    read: (rel) => (measure(root, rel, maxBytes) ? readFileSync(join(root, rel), "utf8") : null),
+  });
+  // An untracked file under one of these names is output, and thousands of them are no news. Where
+  // the directory holds source, it may be the file someone has just written, so it is counted.
+  const sourceDirs = new Set(inBuild.filter((rel) => !generated.has(rel)).map(buildDirOf));
   for (const rel of candidates) {
+    if (generated.has(rel)) {
+      count(buildDirOf(rel).split("/").pop(), "generated");
+      continue;
+    }
     if (isSkippedPath(rel, { tracked: git ? git.tracked.has(rel) : false, ownVendor: ownVendor.has(rel) })) {
       const dir = ambiguousSkipReason(rel);
       // Measured, not just counted: the number has to mean "readable source you cannot see".
@@ -169,16 +192,20 @@ export function listFiles(root, { maxBytes = MAX_INDEXED_BYTES } = {}) {
       // where the skip was right. `vendor/` holds no build output, so its files are counted
       // without opening each one — a Go tree is thousands of them, and reading them only to count
       // doubled the index time on docker/cli.
-      if (dir && (dir === VENDOR_DIR || measure(root, rel, maxBytes))) skipped.set(dir, (skipped.get(dir) ?? 0) + 1);
+      if (BUILD_DIRS.has(dir) && !sourceDirs.has(buildDirOf(rel))) continue;
+      if (dir && (dir === VENDOR_DIR || measure(root, rel, maxBytes))) count(dir, "");
       continue;
     }
     const m = measure(root, rel, maxBytes);
     if (m) files.push(m);
   }
   return {
-    files: files.sort((a, b) => a.path.localeCompare(b.path)),
+    files: files.sort((a, b) => byText(a.path, b.path)),
     skipped: [...skipped]
-      .map(([dir, count]) => ({ dir, files: count }))
-      .sort((a, b) => a.dir.localeCompare(b.dir)),
+      .sort((a, b) => byText(a[0], b[0]))
+      .map(([key, n]) => {
+        const [dir, why] = key.split("\0");
+        return why ? { dir, files: n, why } : { dir, files: n };
+      }),
   };
 }

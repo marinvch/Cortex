@@ -54,8 +54,8 @@ if git check-ignore -v .cortex/index/index.json | cut -f1 | grep -q '^\.gitignor
 ```
 
 A `.cortex` line in the repo's own `.gitignore` means Cortex was set up here, and the build writes only
-generated files. A broader rule such as `.*` proves nothing. When the command refuses, `.cortex/` may be
-new to this repo: if it does not exist, ask before writing it. **Do not** guess a radius without an index.
+generated files. A broader rule such as `.*` proves nothing. When the command refuses
+and `.cortex/` does not exist, ask before writing it. **Do not** guess a radius without an index.
 
 To see how two files are connected before you change one, the `graph` MCP tool's `path` op (or
 `node "${CLAUDE_PLUGIN_ROOT}/mcp/cortex.js" graph path <from> <to>`) gives the shortest import route.

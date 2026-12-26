@@ -7,9 +7,7 @@
   Replace every {{placeholder}}; delete sections that do not apply rather than leaving them empty.
 
   No YAML frontmatter, deliberately: this template is stamped into ANOTHER repo, where it is a
-  source file read by developers and agents — not a note filed in this vault graph. The vault
-  templates beside it all carry frontmatter; these three are the exception, and the reason is here
-  rather than inferred from their absence.
+  source file read by developers and agents — not a note in a vault.
 -->
 
 # {{project name}} — agent brief
@@ -24,6 +22,8 @@
 {{test command}}
 {{lint command}}
 ```
+
+{{Which of these ran at setup, only with the user's yes: the command, passed or failed, and the date; "not verified" for the rest.}}
 
 If a command needs a service running, credentials, or a seeded database, say so here — a build
 that silently needs a `.env` is the most common way an agent wastes a session. Say it here too when
@@ -47,6 +47,12 @@ The non-obvious. Something that looks wrong but is deliberate, a coupling with n
 it, a workaround with a reason:
 
 - {{a gotcha, and the reason behind it}}
+
+## Open questions
+
+What setup asked and nobody has answered. When you learn one, move it to the section it belongs in:
+
+- {{the question}} (asked {{the date it was asked}})
 
 ## Where to look
 

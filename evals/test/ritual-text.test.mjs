@@ -118,6 +118,15 @@ test("/setup-repo asks once about a drifted skill someone edited, as /suggest-sk
   assert.match(row, /confirmation covers/);
 });
 
+// `cortex-review --staged` reads the index, and the working tree only when nothing is staged. So on a
+// half-staged tree the rest of the work is judged by nobody, and the ritual has to say so.
+test("/merge-work says what its command leaves out: unstaged work beside staged work, untracked files, another trunk", () => {
+  const step = section(read("skills/merge-work/SKILL.md"), "1. Is it ready").replace(/\s+/g, " ");
+  assert.match(step, /once anything is staged[^.]*unstaged[^.]*skipped/i);
+  assert.match(step, /`\?\?`/);
+  assert.match(step, /another branch, or none of these exists/);
+});
+
 // ── /review-change ────────────────────────────────────────────────────────────────────────────────
 
 test("a numbered list in an evaled ritual counts up by one, across the subsections of its section", () => {

@@ -31,12 +31,13 @@ what drifts.
 
 `team-plugin` is offered only on a team's repo: the `work` profile or a team-brain connector. Its
 command writes no auto-update unless that line was ticked in the confirmation. Only a yes adds `--auto-update`.
+A team that wants one fixed version gets `--ref <branch|tag|commit>` instead.
 
 The loop artifacts are written here, from `${CLAUDE_PLUGIN_ROOT}/templates/loop/`:
 
 | Template | Lands at | Fill in |
 |---|---|---|
-| `verification.md` | appended to `CLAUDE.md` | only commands `loop.mjs` **detected**; ask for any it did not. The opening comment is addressed to you, so leave it out |
+| `verification.md` | appended to `CLAUDE.md` | only commands `loop.mjs` **detected** or the user picked in [ASK.md](ASK.md); ask for any other. The opening comment is addressed to you, so leave it out |
 | `verifier.md` | `.claude/agents/verifier.md` | the run command |
 | `REVIEW.md` | `REVIEW.md` | the detected generated paths under out-of-scope, and the suggestion cap |
 | `settings.hooks.json` | merged into `.claude/settings.json` | **merge, never replace** — read the file first |

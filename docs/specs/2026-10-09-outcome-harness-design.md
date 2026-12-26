@@ -42,6 +42,11 @@ One line each, with the alternative. Reversing one is an edit to this file befor
 | M11 | `evals/harness/RESULTS.md` is **written by the harness and append-only**; it is a log and gates nothing | A baseline file that CI compares against, like `evals/baselines/` |
 | M12 | The harness **does not wait for H2**. It keeps its own task shape; if H2 finds `claude plugin eval`'s case format worth reusing, that is a later change | Block 2.2 on H2 |
 
+**Note, 2026-12-26.** M1 and M2 describe the hand-written with-arm, and it is unchanged. Two optional
+arms now hold a layer a generator wrote, captured once and committed, which answers M1's objection that
+such an arm would differ between builds. They follow M2: documents only.
+[The generated arms](../../evals/README.md#the-generated-arms) says how they are captured and read.
+
 ## Destination
 
 - `node evals/harness/run.mjs` builds one small repo twice, with and without its context layer,

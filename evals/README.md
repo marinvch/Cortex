@@ -60,12 +60,12 @@ Each is one run, and one task is 0.071 hard: read 0.929 as "one task missed", no
 |---|---|---|
 | `/merge-work` | 1.000 / 1.000 | 2026-12-26 |
 | `/resume-work` | 0.929 / 0.976 | 2026-10-25 |
-| `/review-change` | 0.929 / 0.992 | 2026-12-26 |
+| `/review-change` | 1.000 / 1.000 | 2026-12-26 |
 | `/setup-repo` | 1.000 / 1.000 | 2026-12-26 |
 | `team-ask` | 1.000 / 1.000 | 2026-10-25 |
 
 A skill's hash covers the file it is measured from. `/setup-repo` is measured from its `SKILL.md`, so
-an edit to `APPLY.md`, `CLOSE.md`, `TEAM.md` or `RUNS.md` beside it asks for no new measurement.
+an edit to `ASK.md`, `APPLY.md`, `CLOSE.md`, `TEAM.md` or `RUNS.md` beside it asks for no new measurement.
 
 ## Did my edit make it worse?
 
@@ -330,8 +330,11 @@ help. It cannot show that Cortex writes good documents, or better ones than the 
   readings are four chances to be wrong, so one "supported" among them is weaker evidence than the
   same word from a two-arm run.
 
-Both layers were captured on 2026-12-26: `/init` took 23 turns and $0.18, `/setup-repo` 60 turns and
-$1.02. **The four-arm measurement has not been run**, so nothing is known yet about how the arms
+Both layers were captured on 2026-12-26: `/init` took 23 turns and $0.18, `/setup-repo` 62 turns and
+$1.05. That `/setup-repo` session did not follow the ritual in one place: with nobody there to answer,
+`ASK.md` says to run no command and to list its questions as open. The brief it wrote says both commands
+ran, and lists none. `/write-context-docs` now says so at the step that writes those lines, and no session has
+been captured since, so this layer is one edit older than the ritual. **The four-arm measurement has not been run**, so nothing is known yet about how the arms
 compare. Going by the last two-arm run ($4.60 and 14 minutes for thirty sessions), expect about $9
 and 15 to 25 minutes. Capture the `cortex` layer again first if `/setup-repo`, `/write-context-docs` or
 `/write-area-brief` has changed since.

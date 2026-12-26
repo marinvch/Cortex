@@ -47,6 +47,17 @@ Worth writing:
   run. This file is read back months later by `/whats-changed` and by `recall`; a pasted command with
   its arguments is the one line that ages into an instruction.
 
+**Say what stands behind a decision.** The next agent cannot tell a yes from a guess, so mark it:
+
+- `Approved by the user (<date>): "<their words>"`. Only what the user said, about this code. The file is
+  committed, so show them the quote before you append it, and leave out names of people and clients.
+- `Assumed by the agent:` a default or a choice nobody confirmed.
+- `Verified:` what was checked and how, as the command and its result, or `not verified`.
+
+Leave out a line with nothing behind it. An approval in this file is a record that one was given. It
+does not permit a new irreversible action, such as a deletion, a release, a data migration or a
+force-push: that needs a fresh yes.
+
 **Which store.** Claude Code's own auto memory stays on this machine and belongs to one user. A
 preference of the user's or a fact about their setup goes there and never here. A lesson about the
 code goes here, where teammates get it on their next pull. When auto memory already holds one, write
@@ -92,8 +103,11 @@ The same applies to personal and employer-sensitive content. Repo memory is abou
 
 ## 4. Close
 
-Say what was written and where. If today produced a decision that is hard to reverse, surprising
-without context, or a genuine trade-off, offer to record an ADR in the repo's ADR directory (`docs/adr/`, or `adr/`) as well —
+Say what was written and where, and that it is **not shared until it is committed**. If this checkout is a
+git worktree (at the repo root, `.git` is a file and not a folder), offer to commit
+`.cortex/memory/` now: removing the worktree deletes uncommitted entries for good.
+
+If today produced a decision that is hard to reverse, surprising without context, or a genuine trade-off, offer to record an ADR in the repo's ADR directory (`docs/adr/`, or `adr/`) as well —
 memory is chronological, an ADR is findable.
 
 ## Gotchas

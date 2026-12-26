@@ -135,3 +135,130 @@ test("Cortex's root brief states the test commands and stays short", () => {
   const guide = /\]\((references\/[a-z-]+\.md)\)/.exec(rituals)?.[1];
   assert.ok(guide && existsSync(join(REPO, guide)), "the notes on choosing between rituals are one link away");
 });
+
+// ── second wave: what a stranger's machine and repo need ──────────────────────────────────────────
+
+test("/connect-mcp names the Core tier the manifest holds", () => {
+  const core = JSON.parse(read("plugins", "cortex-core-plugins.json")).tiers.core;
+  const named = /installs the Core tier \(([^)]*)\)/.exec(flat(skill("connect-mcp")));
+  assert.ok(named, "the ritual lists the tier");
+  assert.deepEqual(named[1].split(", "), core);
+});
+
+test("/setup-repo asks what the code cannot answer: five at most, skippable, and open when nobody is there", () => {
+  const main = skill("setup-repo"), ask = flat(skill("setup-repo", "ASK.md"));
+  assert.match(main, /\[ASK\.md\]\(ASK\.md\)/, "the main file sends the agent there");
+  const questions = skill("setup-repo", "ASK.md").match(/^\d+\. \*\*/gm) ?? [];
+  assert.ok(questions.length >= 3 && questions.length <= 5, `${questions.length} questions`);
+  assert.match(ask, /don't know/i);
+  assert.match(ask, /unattended/i);
+  assert.match(ask, /Open questions/);
+  assert.match(read("templates", "target-AGENTS.md"), /^## Open questions$/m, "the brief has a place for what nobody answered");
+  assert.match(flat(skill("write-context-docs")), /Open questions/, "and the ritual that writes the brief fills it");
+  assert.match(flat(skill("setup-repo", "RUNS.md")), /ASK\.md/, "the unattended path says what happens to the questions");
+});
+
+test("/setup-repo takes commands from CI too, runs test and build only on a yes, and records the result", () => {
+  const ask = flat(skill("setup-repo", "ASK.md"));
+  for (const ci of [".github/workflows/", ".gitlab-ci.yml", "azure-pipelines.yml", "Jenkinsfile"]) assert.ok(ask.includes(ci), ci);
+  assert.match(ask, /deploy/i, "a step that publishes or deploys is never a candidate");
+  assert.match(ask, /not verified/);
+  assert.match(ask, /git status --porcelain/, "it looks at what the run changed");
+  assert.match(read("templates", "target-AGENTS.md"), /not verified/);
+});
+
+test("/setup-repo says before the yes that its hooks need Git Bash on Windows", () => {
+  const main = skill("setup-repo");
+  const step = flat(main.slice(main.indexOf("## 6."), main.indexOf("## 7.")));
+  assert.match(step, /Git Bash/);
+  assert.match(step, /block/i, "and what happens without it");
+  assert.doesNotMatch(flat(read("templates", "team", "README.md")), /depends on its version/);
+});
+
+test("a handover and a digest keep approved, assumed and verified apart, and an old yes is not a new one", () => {
+  for (const name of ["handover-notes", "end-of-day-summary"]) {
+    const src = flat(skill(name));
+    for (const label of ["Approved by the user", "Assumed by the agent", "Verified"]) assert.ok(src.includes(label), `${name}: ${label}`);
+    assert.match(src, /does not permit a new irreversible action/i, name);
+    assert.match(src, /worktree/i, `${name} says memory is committed before a worktree goes`);
+  }
+});
+
+test("a skill body escapes a dollar sign before a digit, and the two authoring rituals say so", () => {
+  // Claude Code replaces `$2` in a skill body with an argument (skills page, "Available string substitutions").
+  const bad = ritualDocs.filter(([f]) => f.endsWith("/SKILL.md")).filter(([, src]) => /(^|[^\\])\$\d/m.test(src));
+  assert.deepEqual(bad.map(([f]) => f), []);
+  assert.match(flat(skill("write-agent-docs", "SKILL-MECHANICS.md")), /backslash/);
+  assert.match(flat(skill("suggest-skills")), /backslash before a dollar sign/);
+});
+
+/** The block a ritual prints for building an index that is missing, run where a user would be. */
+const buildBlock = (name) => /```bash\n(if [^\n]*check-ignore[\s\S]*?)```/.exec(skill(name))?.[1];
+const inBash = (cwd, script) => spawnSync("bash", ["-c", script], { cwd, encoding: "utf8", env: { ...process.env, CLAUDE_PLUGIN_ROOT: REPO.replace(/\\/g, "/") } });
+
+test("/change-impact and /review-change build the index a new worktree lacks, and nothing else changes", () => {
+  const dir = repo();
+  const git = (cwd, ...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", ...args], { cwd, encoding: "utf8" });
+  const index = spawnSync(process.execPath, [join(REPO, "index", "cortex-index.mjs"), "."], { cwd: dir, encoding: "utf8" });
+  assert.equal(index.status, 0, index.stderr);
+  git(dir, "add", "-A");
+  git(dir, "commit", "-qm", "base");
+  for (const name of ["change-impact", "review-change"]) {
+    const block = buildBlock(name);
+    assert.ok(block, `/${name} prints the command`);
+    const tree = join(tempDir("ritual-tree-"), "wt");
+    git(dir, "worktree", "add", "-q", "--detach", tree);
+    assert.ok(!existsSync(join(tree, ".cortex", "index", "index.json")), "a new worktree has no index");
+    const r = inBash(tree, block);
+    assert.equal(r.status, 0, r.stderr);
+    assert.ok(existsSync(join(tree, ".cortex", "index", "index.json")), "now it has");
+    assert.equal(git(tree, "status", "--porcelain"), "", "and git sees no change");
+  }
+});
+
+test("and they create nothing in a repo that never had Cortex", () => {
+  for (const name of ["change-impact", "review-change"]) {
+    const dir = repo(), block = buildBlock(name);
+    assert.ok(block, `/${name} prints the command`);
+    const r = inBash(dir, block);
+    assert.notEqual(r.status, 0, "the command says it did not build");
+    assert.ok(!existsSync(join(dir, ".cortex")), `/${name} leaves the first write to a yes`);
+  }
+});
+
+test("nor where another rule hides every dotfile or JSON file, or only this machine ignores .cortex/", () => {
+  // ".*" and "*.json" both ignore .cortex/index/index.json in a repo that never had Cortex, and the
+  // build then creates .cortex/ and edits .gitignore. So the line has to name .cortex, in .gitignore.
+  for (const name of ["change-impact", "review-change"]) {
+    for (const [file, rule] of [[".gitignore", ".*"], [".gitignore", "*.json"], [".git/info/exclude", ".cortex/"]]) {
+      const dir = repo(), gitignore = join(dir, ".gitignore");
+      writeFileSync(join(dir, file), rule + "\n");
+      const text = () => (existsSync(gitignore) ? readFileSync(gitignore, "utf8") : null);
+      const before = text();
+      const r = inBash(dir, buildBlock(name));
+      assert.notEqual(r.status, 0, `/${name} with ${rule} in ${file}`);
+      assert.ok(!existsSync(join(dir, ".cortex")), `/${name} with ${rule} in ${file} creates nothing`);
+      assert.equal(text(), before);
+    }
+  }
+});
+
+test("/write-context-docs claims a run only where there was a yes to it", () => {
+  // A captured unattended session wrote "both ran clean at setup" with no yes to run anything.
+  const src = flat(skill("write-context-docs"));
+  assert.match(src, /only when the user said yes to running it/i);
+  assert.match(src, /unattended[^.]*every command[^.]*not verified/i);
+  assert.match(src, /do not run it to find out/i);
+  assert.match(flat(read("templates", "target-AGENTS.md")), /only with the user's yes/);
+});
+
+test("the ADR template a team gets talks about their repo, not about Cortex's", () => {
+  const src = read("templates", "adr.md");
+  assert.doesNotMatch(src, /vault|Cortex/);
+});
+
+test("a named file still holds what the site's page list says it holds", () => {
+  const pages = read("skills", "sync-website", "PAGES.md");
+  assert.match(pages, /`skills\/setup-repo\/APPLY\.md` \(the loop artifacts table\)/);
+  assert.match(skill("setup-repo", "APPLY.md"), /\| Template \| Lands at \|/);
+});

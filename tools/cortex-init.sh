@@ -258,7 +258,7 @@ description: Systematically investigate a bug in THIS repo. Find root cause befo
 # ── 5b. stamp Claude Code plugin settings (Core tier) ─────────────────────────
 # Mirrors plugins/cortex-core-plugins.json → tiers.core. Kept hardcoded here (not parsed via
 # jq from that manifest) so this installer keeps running with zero required deps.
-CORE_PLUGINS=(superpowers skill-creator claude-md-management claude-code-setup feature-dev code-review code-simplifier context7)
+CORE_PLUGINS=(superpowers skill-creator claude-code-setup context7)
 PLUGIN_MARKETPLACE="claude-plugins-official"
 PLUGIN_MARKETPLACE_REPO="anthropics/claude-plugins-official"
 
@@ -326,11 +326,19 @@ fi
 if [ -n "$REGISTER" ]; then
   VROOT="${REGISTER/#\~/$HOME}"
   if [ -d "$VROOT" ]; then
-    SLUG="$(printf '%s' "$NAME" | tr 'A-Z' 'a-z' | sed -E 's/[^a-z0-9]+/-/g; s/^-+|-+$//g')"; [ -z "$SLUG" ] && SLUG=project
+    # The slug keeps ASCII only, so `Mixed Име` would become `mixed`, which is another project's name.
+    # This script runs without Node, so it cannot call mcp/lib/slug.js; it takes the fallback instead.
+    if printf '%s' "$NAME" | LC_ALL=C grep -q '[^ -~]'; then SLUG=project
+    else SLUG="$(printf '%s' "$NAME" | tr 'A-Z' 'a-z' | sed -E 's/[^a-z0-9]+/-/g; s/^-+|-+$//g')"; [ -z "$SLUG" ] && SLUG=project; fi
     mkdir -p "$VROOT/projects"
+    if [ -e "$VROOT/projects/$SLUG.md" ]; then
+      say ""; say "  Warning: $VROOT/projects/$SLUG.md is already there, so it was left as it is and nothing was registered."
+      say "     To register this repo under another name, pass --name <ascii-name>."
+    else
     printf -- "---\ntype: project\ntitle: %s\nstatus: active\nstack: %s, %s, %s\npath: %s\ncreated: %s\ntags: [project, registered]\n---\n\n> Metadata-only stub registered by cortex-init on %s. No code, secrets, or client data.\n" \
       "$NAME" "$FW" "${CODE_LANG:-unknown}" "${PM:-unknown}" "$CWD" "$TODAY" "$TODAY" > "$VROOT/projects/$SLUG.md"
     say ""; say "  ✓ registered (metadata only) → $VROOT/projects/$SLUG.md"
+    fi
   else say ""; say "  Warning: --register-to-vault: vault not found at $VROOT (skipped)."; fi
 fi
 
@@ -341,7 +349,7 @@ say "  actual code, open this repo in Claude Code and run /setup-repo."
 say "  For critical parts (auth, billing, a pipeline), run /write-area-brief to give them a deep brief."
 if [ $PLUGIN_STAMPED -eq 1 ]; then
   say "  Stamped the Core plugin bundle into .claude/settings.json (superpowers, skill-creator,"
-  say "  claude-md-management, claude-code-setup, feature-dev, code-review, code-simplifier, context7)."
+  say "  claude-code-setup, context7)."
 fi
 if [ $ENGINE_FOUND -eq 1 ]; then
   say ""; say "  Reminder: an old engine is still here. Run /migrate-legacy-engine to rescue its"

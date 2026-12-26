@@ -55,8 +55,10 @@ What it does not cover:
   can skip the hook. The same holds for the loop's `protected-paths.sh`. An organisation stops
   user-installed mods with `allowManagedModsOnly`; a repo cannot.
 - **Windows without Git Bash.** The command runs `bash`, and without Git Bash Claude Code runs
-  hooks in PowerShell. Whether a PowerShell failure there still exits 2 depends on its version, so
-  treat Git Bash as required, as it already is for `protected-paths.sh`.
+  hooks in PowerShell. The command fails there, and since only exit 0 or 2 counts as a verdict, the
+  failure blocks every edit the hook guards
+  ([hooks](https://code.claude.com/docs/en/hooks#failed-hooks-on-windows-without-git-bash)). So Git Bash
+  is required, as it is for `protected-paths.sh`. Read in the docs, not tested in a live session.
 
 The first half of `test-paths.sh` reads the hook input exactly as the loop's `protected-paths.sh`
 and `format-changed.sh` do. Each hook is stamped alone into a repo with no library to source, so the

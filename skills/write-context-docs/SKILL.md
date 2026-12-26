@@ -93,6 +93,12 @@ From `${CLAUDE_PLUGIN_ROOT}/templates/`:
   the line. What survives is what the code does not say: a fact the manifest gets wrong, a directory
   whose name misleads, a reason, a trap. The commands are the one exception, and they stay in
   *Running it* only: another file that needs them points there.
+  **What `/setup-repo` asked goes in word for word**: the lines the user saw in its playback, in the
+  sections it named, and each unanswered question under *Open questions* with its date. Under the
+  commands, write that one ran, passed or failed, and when, only when the user said yes to running it in
+  this pass. Every other command is `not verified`. In an unattended run with no such yes in the prompt,
+  that is every command: `not verified`, with the questions under *Open questions*. Delete that section
+  when nothing is open.
 - **`CLAUDE.md` and `GEMINI.md`**: each is written as one line, `@AGENTS.md`. Never restate the
   brief in them, because a copy drifts. `/setup-repo` later appends up to two blocks to `CLAUDE.md`:
   `## Verifying your work` and, on a team, `## Working as a team`. They are Claude-specific, and
@@ -161,8 +167,8 @@ Do not report success without checking:
   just written. If the check still fails on a file you wrote and you cannot fix it, say so in
   step 5 with the output. Never edit the repo's formatter config to make it pass.
 - Every command in the *Running it* section actually exists — check `package.json` scripts, the
-  Makefile, or whatever this repo uses. A wrong test command is the single most costly error here,
-  because every future agent trusts it.
+  Makefile, or whatever this repo uses. Read the definition; do not run it to find out. A wrong
+  test command is the single most costly error here, because every future agent trusts it.
 - Every path in the routing table and under *Directories that mislead* exists on disk.
 
 ## 5. Report

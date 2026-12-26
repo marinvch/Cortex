@@ -51,7 +51,8 @@ node "${CLAUDE_PLUGIN_ROOT}/skills/migrate-legacy-engine/engine-files.mjs" .
 
 - **delete**: unchanged since the engine wrote it, by the hash in the engine's own manifest, or one
   of the engine's own files in its own two directories.
-- **ask**: it names the engine, or the engine wrote it and someone has changed it since.
+- **ask**: it names the engine, or the engine's manifest lists it without proving the engine wrote
+  what is there now. The engine also listed Copilot files it found, so a team's own can be here.
 - **keep**: nothing ties it to the engine. It is the team's, and no later step touches it.
 
 **The configuration, by hand:**

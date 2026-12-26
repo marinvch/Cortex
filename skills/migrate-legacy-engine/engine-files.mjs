@@ -9,11 +9,11 @@
 // .github/instructions/ are where GitHub Copilot keeps a team's own files. The migration ritual used
 // to take the folder as the proof and delete it whole. The folder proves nothing; the file does:
 //
-//   delete   the file is byte for byte what the engine recorded writing (its sha256 is in the
-//            engine's own manifest, line endings aside), or it is one of the engine's own files
-//            inside its own two directories
-//   ask      it names the engine, or the manifest lists it and it has changed since, or it sits in
-//            the engine's directories and is not a file the engine is known to write. A person says.
+//   delete   the file is byte for byte what the engine recorded writing at that path (line endings
+//            aside), or it is one of the engine's own files inside its own two directories
+//   ask      it names the engine, or the manifest lists it and does not prove the engine wrote what
+//            is there now, or it sits in the engine's directories and is not a file the engine is
+//            known to write. A person says.
 //   keep     nothing ties it to the engine. It is the team's.
 //
 // It reads and prints. It deletes nothing, and a doubt is never `delete`.
@@ -56,18 +56,32 @@ function walk(root, dir) {
   return entries.flatMap((e) => (e.isDirectory() ? walk(root, `${dir}/${e.name}`) : [`${dir}/${e.name}`]));
 }
 
+/**
+ * What the engine's manifest says. A hash in it is not yet proof that the engine wrote the file. The
+ * engine keyed what it wrote by absolute path. After each run it also scanned .github/ for every
+ * *.agent.md, *.prompt.md and *.instructions.md, and added the ones it had not written, a team's own
+ * included, to the same list and the same map under a repo-relative path. So only an absolute key
+ * counts, and only for the file at that path: `wrote` is a list of [absolute path, sha256].
+ */
 function readManifest(root) {
   try {
     const m = JSON.parse(readFileSync(join(root, MANIFEST), "utf8"));
-    return { files: new Set(Array.isArray(m.files) ? m.files : []), hashes: new Set(Object.values(m.hashes ?? {})) };
+    return {
+      files: new Set(Array.isArray(m.files) ? m.files : []),
+      wrote: Object.entries(m.hashes ?? {})
+        .map(([key, hash]) => [key.replaceAll("\\", "/"), hash])
+        .filter(([key]) => /^([A-Za-z]:)?\//.test(key)),
+    };
   } catch {
-    return { files: new Set(), hashes: new Set() };
+    return { files: new Set(), wrote: [] };
   }
 }
 
 const sha = (data) => createHash("sha256").update(data).digest("hex");
 
 function judge(root, path, manifest) {
+  // The list is one path per line. A name holding a line break would read as two paths.
+  if (/[\0-\x1f]/.test(path)) return ["ask", "its name holds a control character; delete it by hand"];
   let bytes;
   try {
     if (!lstatSync(join(root, path)).isFile()) return ["ask", "not a regular file"];
@@ -78,8 +92,10 @@ function judge(root, path, manifest) {
   if (OWN.some((re) => re.test(path))) return ["delete", "the engine's own file"];
   // A Windows checkout can hold CRLF where the engine wrote LF. latin1 keeps every other byte.
   const lf = Buffer.from(bytes.toString("latin1").replace(/\r\n/g, "\n"), "latin1");
-  if (manifest.hashes.has(sha(bytes)) || manifest.hashes.has(sha(lf))) return ["delete", "unchanged since the engine wrote it"];
-  if (manifest.files.has(path)) return ["ask", "the engine wrote it, and it has changed since"];
+  const recorded = manifest.wrote.filter(([key]) => key.endsWith(`/${path}`)).map(([, hash]) => hash);
+  if (recorded.includes(sha(bytes)) || recorded.includes(sha(lf))) return ["delete", "unchanged since the engine wrote it"];
+  if (recorded.length) return ["ask", "the engine wrote it, and it has changed since"];
+  if (manifest.files.has(path)) return ["ask", "the engine's manifest lists it, which it also did for files the team wrote"];
   if (/^\.(ai-os|github\/ai-os)\//.test(path)) return ["ask", "in the engine's directory, and not a file it is known to write"];
   if (MARKER.test(bytes.toString("utf8"))) return ["ask", "names the engine"];
   return ["keep", "nothing in it points at the engine"];
@@ -116,6 +132,6 @@ if (args.includes("--json")) {
   const heads = { delete: "The engine's, safe to delete once harvested", ask: "Ask about each of these", keep: "The team's, kept" };
   for (const verdict of ["delete", "ask", "keep"]) {
     console.log(`${heads[verdict]} (${result[verdict].length})`);
-    for (const f of result[verdict]) console.log(`  ${f.path}  — ${f.why}`);
+    for (const f of result[verdict]) console.log(`  ${f.path.replace(/[\0-\x1f]/g, "?")}  — ${f.why}`);
   }
 }

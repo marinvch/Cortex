@@ -17,7 +17,9 @@
 //     a clone with a digest of them (ADR 0028), so a file missing here would fail every PR it reviews;
 //   - `tools/`, except its tests and the maintainer-only scripts in MAINTAINER;
 //   - `docs/*.md`, `docs/adr/`, `docs/reference/`, and any other doc one of the files above links to;
-//   - the manifests, the icon, README, licence, notices, security policy and VERSION.
+//   - the manifests, the icon, README, licence, notices, security policy and VERSION;
+//   - `.gitattributes`, because an organisation commits the build and clones it: without the rules in
+//     it, a Windows checkout turns every script and template to CRLF, and those are stamped into repos.
 //
 // The files git tracks are copied as they are on disk, text as LF, so a clean checkout of one commit
 // gives the same bytes on every machine. Only README.md and `docs/` are edited, and only in one way: a relative link to a file that
@@ -38,7 +40,7 @@ export const MAX_FILES = 512; // exclusive
 export const MAX_BYTES = 256 * 1024; // exclusive
 
 const CODE = ["agents", "core", "index", "mcp", "plugins", "references", "skills", "templates", "tools"];
-const TOP = [".claude-plugin/icon.png", ".claude-plugin/marketplace.json", ".claude-plugin/plugin.json", "LICENSE", "README.md", "SECURITY.md", "THIRD_PARTY_NOTICES.md", "VERSION"];
+const TOP = [".claude-plugin/icon.png", ".claude-plugin/marketplace.json", ".claude-plugin/plugin.json", ".gitattributes", "LICENSE", "README.md", "SECURITY.md", "THIRD_PARTY_NOTICES.md", "VERSION"];
 const MAINTAINER = new Set(["claude-docs-seen.json", "cortex-claude-docs.mjs", "cortex-plugin-build.mjs", "cortex-release-notes.mjs", "cortex-release-plan.mjs"].map((f) => `tools/${f}`));
 const LINK = /(\]\()([^)\s#]+)((?:#[^)]*)?\))/g;
 
@@ -51,13 +53,27 @@ function linkTarget(from, href) {
 
 const has = (paths, p) => paths.has(p) || [...paths.keys()].some((f) => f.startsWith(`${p}/`));
 
+/** A build that cannot be made, as a sentence for the person who ran it. */
+class Refused extends Error {}
+
+/** The tracked files under `root` that differ from its commit, so a build from them is not that commit's. */
+function edited(root) {
+  const out = execFileSync("git", ["status", "--porcelain", "--untracked-files=no", "--", "."], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  return out.split("\n").filter(Boolean).length;
+}
+
 /** What git tracks under `root`: path → is it executable. */
 function tracked(root) {
-  const out = execFileSync("git", ["ls-files", "-s", "-z"], { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  let out;
+  try {
+    out = execFileSync("git", ["ls-files", "-s", "-z"], { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] });
+  } catch {
+    throw new Refused(`${root} could not be read with git; this tool needs a git checkout of Cortex`);
+  }
   const files = new Map();
   for (const row of out.split("\0").filter(Boolean)) {
     const [, mode, path] = /^(\d+) \S+ \d\t([\s\S]+)$/.exec(row);
-    if (mode === "120000" || mode === "160000") throw new Error(`${path} is a symbolic link or a submodule, which a plugin cannot ship`);
+    if (mode === "120000" || mode === "160000") throw new Refused(`${path} is a symbolic link or a submodule, which a plugin cannot ship`);
     files.set(path, mode === "100755");
   }
   return files;
@@ -74,9 +90,11 @@ export function collect(root = REPO_ROOT) {
     if (/^docs\/(?:[^/]+|adr\/.+|reference\/.+)\.md$/.test(p)) picked.add(p);
   }
   for (const p of TOP) {
-    if (!all.has(p)) throw new Error(`${p} is not tracked in ${root}`);
+    if (!all.has(p)) throw new Refused(`${p} is not tracked in ${root}`);
     picked.add(p);
   }
+  const gone = [...picked].filter((p) => !existsSync(join(root, p)));
+  if (gone.length) throw new Refused(`tracked but missing from disk: ${gone.join(", ")}`);
   // One hop: a design spec a skill sends its reader to ships; the specs that spec cites do not.
   for (const p of [...picked].filter((f) => f.endsWith(".md") && CODE.includes(f.split("/")[0]))) {
     for (const [, , href] of readFileSync(join(root, p), "utf8").matchAll(LINK)) {
@@ -169,11 +187,19 @@ function main(argv) {
   if (out) {
     dest = resolve(out);
     const rel = relative(resolve(REPO_ROOT), dest);
-    if (rel === "" || (!rel.startsWith("..") && !isAbsolute(rel))) stop(`${dest} is inside this repository; build outside it`, 1);
+    if (rel === "" || (!/^\.\.(?:[\\/]|$)/.test(rel) && !isAbsolute(rel))) stop(`${dest} is inside this repository; build outside it`, 1);
     if (existsSync(dest) && (!lstatSync(dest).isDirectory() || readdirSync(dest).length)) stop(`${dest} already holds something; give a new or empty directory`, 1);
   }
 
-  const files = collect();
+  let files;
+  try {
+    files = collect();
+  } catch (e) {
+    if (!(e instanceof Refused)) throw e;
+    stop(`${e.message}\nNothing was written.`, 1);
+  }
+  const dirty = edited(REPO_ROOT);
+  if (dirty) process.stderr.write(`Warning: ${dirty} tracked file${dirty === 1 ? " has" : "s have"} uncommitted changes, so this is not the build of any commit.\n`);
   if (mode === "--list") return void console.log([...files.keys()].join("\n"));
   const wrong = problems(files);
   if (wrong.length) stop(`The build is not usable, so nothing was written:\n  ${wrong.join("\n  ")}`, 1);

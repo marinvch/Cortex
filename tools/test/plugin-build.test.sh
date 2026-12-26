@@ -101,3 +101,35 @@ gap="$(node --input-type=module -e '
 assert_contains "$gap" "index/cortex-loop.mjs" "a script a skill runs that is missing is reported"
 assert_contains "$gap" "core/scrub.js" "so is a module the code imports"
 assert_contains "$gap" ".claude-plugin/plugin.json names mcp/server.js" "and so is the server the manifest starts"
+
+# --- hosted from its own repository ----------------------------------------------------------------------------
+# docs/reference/administrators.md tells an organisation to commit the build and install from there. Git
+# for Windows checks text out as CRLF by default, and a CRLF script or template is broken wherever it is
+# stamped, so the line-ending rules have to travel with the files.
+cp -r slim hosted
+( cd hosted && git init -q . && git add -A && git commit -qm build ) >/dev/null 2>&1 || exit 1
+git -c core.autocrlf=true clone -q hosted onwindows 2>/dev/null
+broken="$(cd onwindows && git ls-files --eol -- '*.sh' templates | grep 'w/crlf' | head -3)"
+assert_eq "yes" "$([ -f onwindows/templates/loop/run-tests.sh ] && echo yes)" "a clone of a hosted build holds the scripts"
+assert_eq "" "$broken" "and a Windows checkout of it keeps scripts and templates LF"
+
+# --- what it was built from --------------------------------------------------------------------------------------
+# The same small tree, with the tool in it, stands in for a checkout: outside git, clean, then edited.
+cp -r slim checkout && cp "$TOOL" checkout/tools/
+out="$(GIT_CEILING_DIRECTORIES="$WORK" node checkout/tools/cortex-plugin-build.mjs --check 2>&1)"; rc=$?
+assert_eq "1" "$rc" "a folder that is not a git checkout is refused"
+assert_contains "$out" "needs a git checkout" "with a sentence that says what it needs"
+assert_not_contains "$out" "node:internal" "and not a stack trace"
+( cd checkout && git init -q . && git add -A && git commit -qm x ) >/dev/null 2>&1 || exit 1
+out="$(node checkout/tools/cortex-plugin-build.mjs --check 2>&1)"; rc=$?
+assert_eq "0" "$rc" "a clean checkout builds"
+assert_not_contains "$out" "uncommitted" "with no warning"
+printf '\n// edited\n' >> checkout/core/scrub.js
+assert_contains "$(node checkout/tools/cortex-plugin-build.mjs --check 2>&1)" "uncommitted" "an edited one says the build is not that commit's"
+rm checkout/core/scrub.js
+out="$(node checkout/tools/cortex-plugin-build.mjs --check 2>&1)"; rc=$?
+assert_eq "1" "$rc" "a tracked file missing from disk is refused"
+assert_contains "$out" "core/scrub.js" "and named"
+assert_not_contains "$out" "node:internal" "without a stack trace"
+git -C checkout checkout -q -- core/scrub.js
+assert_exit 1 "an output inside the checkout whose name starts with two dots is refused" -- node checkout/tools/cortex-plugin-build.mjs --out checkout/..slim

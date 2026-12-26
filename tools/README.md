@@ -349,9 +349,9 @@ node tools/cortex-plugin-build.mjs --check                  # build in memory an
 node tools/cortex-plugin-build.mjs --list                   # the files it would hold
 ```
 
-It copies the files git tracks, as they are on disk, so build from a clean checkout of a release. The
-header says what goes in. It refuses to write a build with 512 files or more, with a file of 256 KiB or
-more, or with a skill, agent or script naming a path that is not in it. Add a script a ritual runs and it
+It copies the files git tracks, as they are on disk, so build from a clean checkout of a release; it
+warns when a tracked file has uncommitted changes. The header says what goes in. It
+refuses to write a build with 512 files or more, with a file of 256 KiB or more, or with a skill, agent or script naming a path that is not in it. Add a script a ritual runs and it
 ships by itself; a new maintainer-only script belongs in its `MAINTAINER` list.
 
 ## `cortex-site-facts.mjs` — the facts a public page states, read from source

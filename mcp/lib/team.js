@@ -39,6 +39,20 @@ export function writeConnector(cwd, { team, project, teamBrainRepo, source = nul
 // credential: the value is pushed to the brain and committed into every product repo.
 export const TEAM_JSON = "team.json";
 
+/** The whole of `team.json` for a writer that keeps what it was not given, or `{}` when there is none. */
+function existingTeamDoc(cloneDir) {
+  const path = join(cloneDir, TEAM_JSON);
+  if (!existsSync(path)) return {};
+  let doc;
+  try {
+    doc = parseJson(readFileSync(path, "utf8"));
+  } catch (e) {
+    throw new Error(`${TEAM_JSON} in the team-brain is not valid JSON (${e.message}); fix it there and run again`);
+  }
+  if (!doc || typeof doc !== "object" || Array.isArray(doc)) throw new Error(`${TEAM_JSON} in the team-brain is not a JSON object; fix it there and run again`);
+  return doc;
+}
+
 /** The team-brain clone's source, validated, or null when it has no `team.json` or no source. */
 export function readTeamSource(cloneDir) {
   const path = join(cloneDir, TEAM_JSON);
@@ -121,6 +135,10 @@ export function ensureTeamClone(brain, tool) {
 }
 
 export function seedTeamBrain(cloneDir, { name, projects = [], source = null, integrations = null, workflow = null }) {
+  const integ = integrations && integrations.integrations?.length ? integrations : null;
+  // Read before anything is written. One that cannot be read holds the members, so it is refused: starting
+  // again from an empty document pushed the team a roster with nobody on it.
+  const teamDoc = source || integ ? existingTeamDoc(cloneDir) : null;
   const written = [];
   const projectsDir = join(cloneDir, "projects");
   mkdirSync(projectsDir, { recursive: true });
@@ -148,13 +166,9 @@ export function seedTeamBrain(cloneDir, { name, projects = [], source = null, in
   // team.json holds `source` (#622) and the tracker selection (#624) — each only when the team set
   // it, so a team with neither gets no file. A re-run keeps what is already there (members, from
   // #620) and replaces only the keys it was given.
-  const integ = integrations && integrations.integrations?.length ? integrations : null;
-  if (source || integ) {
+  if (teamDoc) {
     const teamJson = join(cloneDir, TEAM_JSON);
-    let doc = {};
-    if (existsSync(teamJson)) {
-      try { doc = parseJson(readFileSync(teamJson, "utf8")) ?? {}; } catch { doc = {}; }
-    }
+    const doc = teamDoc;
     if (source) doc.source = source;
     if (integ) {
       doc.integrations = integ.integrations;

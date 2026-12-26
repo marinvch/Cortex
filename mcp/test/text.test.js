@@ -81,6 +81,16 @@ test("team.json saved with a byte-order mark is read, and re-seeding the brain k
   assert.deepEqual(readRoster(clone).members.map((m) => m.handle), ["dev-a"], "the members are not replaced by an empty document");
 });
 
+test("re-seeding a brain whose team.json cannot be read refuses, and writes over nothing", () => {
+  const clone = tempDir("broken-clone-");
+  for (const broken of ['{ "members": [{ "handle": "dev-a" }], }', "[]", "null"]) {
+    writeFileSync(join(clone, "team.json"), broken);
+    assert.throws(() => seedTeamBrain(clone, { name: "harbor", projects: ["shop"], source: "acme/other" }), /team\.json in the team-brain is not/, broken);
+    assert.equal(readFileSync(join(clone, "team.json"), "utf8"), broken, "the members in it are still there to be fixed");
+    assert.deepEqual(readdirSync(clone), ["team.json"], "nothing else was seeded");
+  }
+});
+
 test("a contract or story links file saved with a byte-order mark is published, not refused", () => {
   assert.equal(parseContract(BOM + JSON.stringify({ format: 1, source: "none", serves: [], calls: [], events: [], unread: [] })).source, "none");
   assert.doesNotThrow(() => parseStoryLinks(BOM + JSON.stringify({ format: 1, stories: [] })));

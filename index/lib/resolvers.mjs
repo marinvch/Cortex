@@ -53,7 +53,9 @@ import {
   resolveWorkspaceImport,
   workspaceGlobs,
   workspaceGlobRegex,
+  phpConstantPath,
 } from "./imports.mjs";
+import { phpDefines } from "./import-scan.mjs";
 
 /** A resolver that returned one path or null, as the array the seam speaks. */
 const one = (hit) => (hit ? [hit] : []);
@@ -340,7 +342,7 @@ const rustAdapter = {
     one(resolveRustImport(spec, from.path, fileSet, crateRoots, crates)),
   // `mod x;` must be a file, and `crate::` and `super::` never leave the crate. `self::x` is usually
   // an item of the file itself, and `ext::` a dependency.
-  inRepo: (spec) => !/^(?:self|ext)(?:::|$)/.test(spec),
+  inRepo: (spec) => spec !== "crate" && !/^(?:self|ext)(?:::|$)/.test(spec),
 };
 
 // --- Java ----------------------------------------------------------------------------------------
@@ -377,6 +379,29 @@ const javaAdapter = {
 
 // --- PHP -----------------------------------------------------------------------------------------
 
+/**
+ * The path constants this repo defines, by name: `root:<dir>/` for one anchored to its file, the
+ * literal otherwise. A name defined with two different values, or with one that cannot be read, is
+ * left out, since which of them a page runs with is not in the source.
+ */
+export function phpConstants(files, readText) {
+  const found = new Map(); // name → Set of values
+  for (const f of files) {
+    if (!f.path.endsWith(".php")) continue;
+    const text = readText(f.path);
+    if (!text?.includes("define")) continue;
+    for (const [name, spec] of phpDefines(text)) {
+      if (!found.has(name)) found.set(name, new Set());
+      found.get(name).add(spec?.startsWith("dir:") ? `root:${normalizeRel(dirOfPath(f.path), spec.slice(4)) || "."}${/\/$|^(?:\.\.\/)*$/.test(spec.slice(4)) ? "/" : ""}` : spec?.slice(4) ?? null);
+    }
+  }
+  const out = new Map();
+  for (const [name, values] of found) if (values.size === 1 && !values.has(null)) out.set(name, [...values][0]);
+  // One constant may be built from another: a single hop, in the order they were found.
+  for (const [name, value] of out) if (value.includes("{")) out.set(name, phpConstantPath(value, out));
+  return out;
+}
+
 const phpAdapter = {
   id: "php",
   langs: ["php"],
@@ -410,9 +435,10 @@ const phpAdapter = {
       }
     }
     prefixes.sort((a, b) => b[0].length - a[0].length);
-    return { fileSet, prefixes };
+    return { fileSet, prefixes, constants: phpConstants(files, readText) };
   },
-  resolve: (spec, from, { fileSet, prefixes }) => one(resolvePhpImport(spec, fileSet, prefixes, from.path)),
+  resolve: (spec, from, { fileSet, prefixes, constants }) =>
+    one(resolvePhpImport(spec, fileSet, prefixes, from.path, constants)),
   // An include is always a file, whoever wrote its path, except in the vendor/ the index leaves out.
   // A class is this repo's when composer.json maps its namespace here, or maps nothing, so nobody can
   // tell. A last segment in lower case is a function or a constant, which is not a file.

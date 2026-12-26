@@ -14,6 +14,7 @@
 //           `path:x.rs`     `#[path = "x.rs"] mod y;`      (a bare `a` is still `mod a;`)
 //   java    `pkg.*:Name`    `import pkg.*;` in a file whose code names `Name`
 //   php     `dir:x` `inc:x` an include anchored to this file, and one that is not
+//                           either may hold `{NAME}`, a constant the source defines
 //           `dynamic:expr`  an include whose path is computed, so it can only be reported
 //
 // Identifiers are Unicode: Python, Java, Rust and PHP all allow a module or class named `плащане`,
@@ -270,8 +271,11 @@ function phpAnchor(expr) {
   return close && up >= 0 ? { up, length: i + close[0].length } : null;
 }
 
-/** One include expression as a specifier, or null when the words are not code. */
-function phpIncludeSpec(expr) {
+/**
+ * One path expression as a specifier: an anchor, literals, DIRECTORY_SEPARATOR and constants joined
+ * by `.`. Anything else, a variable or a call, makes the whole path computed.
+ */
+function phpPathSpec(expr) {
   let s = expr.replace(/^[\s(]+/, "");
   const anchor = phpAnchor(s);
   if (anchor) s = s.slice(anchor.length);
@@ -283,14 +287,27 @@ function phpIncludeSpec(expr) {
       if (!dot) break;
       s = s.slice(dot[0].length);
     }
-    const lit = /^(?:'([^'\\\n]*)'|"([^"\\$\n]*)"|(DIRECTORY_SEPARATOR))\s*/.exec(s);
-    if (!lit) return { dynamic: true };
-    path += lit[3] ? "/" : lit[1] ?? lit[2];
+    const lit = /^(?:'([^'\\\n]*)'|"([^"\\$\n]*)"|(DIRECTORY_SEPARATOR)|([A-Z_][A-Z0-9_]*)(?![\w(:\\]))\s*/.exec(s);
+    if (!lit) return null;
+    path += lit[3] ? "/" : lit[4] ? `{${lit[4]}}` : lit[1] ?? lit[2];
     parts++;
     s = s.slice(lit[0].length);
   }
-  if (!parts || !path || !/^(?:$|[);,:]|\?>|or\b|\|\||and\b|&&)/.test(s)) return { dynamic: true };
-  return { spec: anchor ? `dir:${"../".repeat(anchor.up)}${path.replace(/^\/+/, "")}` : `inc:${path}` };
+  if (!parts || !path || !/^(?:$|[);,:]|\?>|or\b|\|\||and\b|&&)/.test(s)) return null;
+  return anchor ? `dir:${"../".repeat(anchor.up)}${path.replace(/^\/+/, "")}` : `inc:${path}`;
+}
+
+/**
+ * The path constants a PHP file defines, as `[name, specifier]`. An application of the older kind
+ * defines its root once, `define('ABSPATH', __DIR__ . '/')`, and starts every include with it.
+ */
+export function phpDefines(text) {
+  const out = [];
+  for (const m of text.matchAll(/(?<![\w$>:])define\s*\(\s*['"]([A-Z_][A-Z0-9_]*)['"]\s*,([^;]{1,200});/g)) {
+    const spec = phpPathSpec(m[2].replace(/\)\s*$/, ""));
+    out.push([m[1], spec]);
+  }
+  return out;
 }
 
 /**
@@ -321,8 +338,7 @@ export function phpImports(text) {
     const expr = code.slice(m.index + m[0].length, end < 0 ? m.index + 300 : Math.min(end, m.index + 300)).split("?>")[0].trim();
     // Prose in a template says "include" too. Code starts with a quote, a variable, a constant or a call.
     if (!/^[\s(]*(?:['"$]|\\?[A-Za-z_]\w*\s*(?:\.|\(|::)|__DIR__)/.test(expr)) continue;
-    const r = phpIncludeSpec(expr);
-    out.push(r.spec ?? `dynamic:${expr.replace(/\s+/g, " ").slice(0, 80)}`);
+    out.push(phpPathSpec(expr) ?? `dynamic:${expr.replace(/\s+/g, " ").slice(0, 80)}`);
   }
   return out;
 }

@@ -195,6 +195,16 @@ test("php: require and include, bare and anchored to the file", () => {
   ]);
 });
 
+test("php: a path constant the source defines once is followed, and one it defines twice is not", () => {
+  graph({
+    "load.php": "<?php\ndefined('ROOT') || define( 'ROOT', __DIR__ . '/' );\ndefine('INC', 'includes');\ndefine('LIB', ROOT . INC . '/lib');\n",
+    // The same directory said another way is the same value.
+    "admin/a.php": "<?php\ndefine('ROOT', dirname(__DIR__) . '/');\nrequire ROOT . 'includes/x.php';\nrequire_once ROOT . INC . '/y.php';\nrequire LIB . '/z.php';\nrequire THEME . '/x.php';\nrequire ROOT . $name;\n",
+    "one.php": "<?php\ndefine('THEME', __DIR__ . '/includes');\n", "two.php": "<?php\ndefine('THEME', __DIR__ . '/other');\n",
+    "includes/x.php": "<?php\n", "includes/y.php": "<?php\n", "includes/lib/z.php": "<?php\n", "other/x.php": "<?php\n",
+  }, ["admin/a.php -> includes/lib/z.php", "admin/a.php -> includes/x.php", "admin/a.php -> includes/y.php"]);
+});
+
 test("php: grouped and comma-separated use, and PSR-0's namespace in the path", () => {
   graph({
     "composer.json": '{"autoload":{"psr-4":{"App\\\\":"src/"},"psr-0":{"Old\\\\":"legacy/"}}}',
@@ -215,7 +225,7 @@ test("an in-repo import that reached no file is counted, and a dependency is not
   const got = Object.fromEntries(index.stats.unresolved.map((r) => [r.lang, [r.imports, r.files, r.examples]]));
   assert.deepEqual(got, {
     go: [1, 1, ["main.go: example.com/m/gen"]],
-    php: [2, 1, ["app.php: $dir . '/db.php'", "app.php: ABSPATH . 'wp-load.php'"]],
+    php: [2, 1, ["app.php: $dir . '/db.php'", "app.php: {ABSPATH}wp-load.php"]],
     python: [1, 1, ["p/a.py: .gone"]],
     rust: [1, 1, ["src/lib.rs: gone"]],
   });

@@ -854,6 +854,20 @@ export function resolveJavaSamePackage(name, fromPath, fileSet, sourceRoots = []
   return fileSet.has(cand) ? cand : null;
 }
 
+/** `inc:{ABSPATH}inc/a.php` with its constants filled in, or null when one is not known. */
+export function phpConstantPath(spec, constants) {
+  let known = true;
+  const text = spec.replace(/\{([A-Z_][A-Z0-9_]*)\}/g, (_, name) => {
+    const value = constants.get(name);
+    if (value === undefined || value === null) known = false;
+    return value ?? "";
+  });
+  if (!known) return null;
+  // Only a leading root: is a path; one in the middle is a concatenation that means nothing.
+  const path = text.replace(/^inc:(?=root:)/, "");
+  return path.indexOf("root:", 1) > 0 ? null : path;
+}
+
 const inSet = (path, fileSet) => (fileSet.has(path) ? path : null);
 
 /**
@@ -863,8 +877,15 @@ const inSet = (path, fileSet) => (fileSet.has(path) ? path : null);
  * `prefixes` is [namespacePrefix, dir] pairs, longest prefix first — `Slim\Routing\` must beat
  * `Slim\` when both are declared. A namespace with no declared prefix is a vendor package.
  */
-export function resolvePhpImport(spec, fileSet, prefixes = [], fromPath = "") {
+export function resolvePhpImport(spec, fileSet, prefixes = [], fromPath = "", constants = new Map()) {
   if (!spec) return null;
+  if (/^(?:dir|inc):.*\{/.test(spec)) {
+    const filled = phpConstantPath(spec, constants);
+    if (filled === null) return null;
+    // A constant that holds a directory of this repo makes the whole path one, from the root.
+    if (filled.startsWith("root:")) return inSet(joinRel("", filled.slice(5)), fileSet);
+    return resolvePhpImport(filled, fileSet, prefixes, fromPath);
+  }
   // `dir:` is anchored to this file (`__DIR__`). `inc:` is not: PHP tries the include path, the
   // working directory, then the including file's own directory. The last is the one the source
   // fixes, so it is tried first, and the repo root stands in for the working directory.

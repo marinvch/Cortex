@@ -1,7 +1,7 @@
 # 0022. Stamping a version on master releases it
 
 **Date:** 2026-10-09
-**Status:** accepted
+**Status:** accepted · amended 2026-12-26: the actions are pinned to commits
 
 ## Context
 
@@ -71,6 +71,26 @@ versions that have a changelog section and no tag.
 | Keep the comparison in the workflow's shell | It could then be tested only by pushing to `master`. |
 | Tags with no releases for the old versions, or a release for the newest only | The first leaves a gap on the releases page from 2.41.18 to the first automatic release. The second leaves those versions unaddressable by tag. |
 | Pin the two actions to commit ids | Every workflow here names `actions/checkout@v4` and `actions/setup-node@v4` by major tag, and nothing here bumps a pinned id. Both are GitHub's own. This is the one workflow holding a write token, so it is the first place to pin if that changes. |
+
+## Amended 2026-12-26: every action is pinned to a commit
+
+The last row of the table above no longer holds. It rejected commit ids because nothing here bumped one, and
+named `release.yml` as the first place to pin if that changed. It has changed, and all of Cortex's own
+workflows are pinned, not only that one.
+
+- **Each `uses:` names a full commit SHA, with its release in a comment.** `release.yml` holds a token that can
+  write to this repository, and a tag can be moved to other code after it was reviewed. Cortex already stamps
+  pinned actions into other repositories, so its own workflows now meet the rule it gives.
+- **`.github/dependabot.yml` bumps them**, once a month, in one pull request. That answers the objection: an id
+  nobody updates would keep a known flaw. A person merges the pull request.
+- **The first pins are what `v4` already resolved to**, `v4.4.0` of both actions, read from GitHub's API. The
+  change moves no version.
+- `index/test/stamping.test.mjs` fails when an action is not pinned, or when the Dependabot entry goes.
+
+Dependabot reads `.github/workflows/` only. The pins in `templates/` are still bumped by hand.
+
+Rejected: pinning `release.yml` alone. The other workflows hold less, but two rules for one directory is how
+the next workflow with a token gets written by copying the wrong one.
 
 ## Consequences
 

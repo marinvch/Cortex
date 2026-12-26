@@ -75,6 +75,16 @@ for (const [where, rootOf] of [["the top of the checkout", (r) => r.top], ["a su
   });
 }
 
+test("no diff prefix a person has set reaches the paths read from a diff", () => {
+  const { top } = monorepo();
+  put(top, { [NAME]: "changed\n" });
+  for (const [key, value] of [["diff.noprefix", "true"], ["diff.mnemonicPrefix", "true"], ["diff.srcPrefix", "old/"], ["diff.dstPrefix", "new/"]]) {
+    git(top, "config", key, value);
+    assert.deepEqual(parseDiff(changedDiff(top, { staged: true }).diff).map((f) => [f.old, f.path]), [[NAME, NAME]], key);
+    git(top, "config", "--unset", key);
+  }
+});
+
 test("a commit log of over a megabyte is still counted", () => {
   // execFileSync's default buffer is 1 MB. Past it the call throws, and the churn of the busiest
   // repos read as "no git".

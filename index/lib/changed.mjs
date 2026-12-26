@@ -43,7 +43,7 @@ export const zPaths = (out) => String(out ?? "").split("\0").filter(Boolean);
 
 // The text of a diff cannot be asked for with `-z`, so the person's own git settings are answered
 // instead: no octal in a header, and the `a/` and `b/` its readers strip.
-const PLAIN = ["-c", "core.quotePath=false", "-c", "diff.noprefix=false", "-c", "diff.mnemonicPrefix=false"];
+const PLAIN = ["-c", "core.quotePath=false", "-c", "diff.noprefix=false", "-c", "diff.mnemonicPrefix=false", "-c", "diff.srcPrefix=a/", "-c", "diff.dstPrefix=b/"];
 
 /** A path as git C-quotes it (`"src/\\320\\277.js"`), read back. Any other string is returned as it is. */
 export function unquotePath(p) {

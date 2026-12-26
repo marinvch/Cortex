@@ -1,7 +1,7 @@
 import { appendFileSync, mkdirSync, readFileSync, readdirSync, existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { resolveInRoot } from "./paths.js";
-import { assertPublished } from "./gate.js";
+import { assertPublishedFields } from "./gate.js";
 import { resolveProfile } from "./profile.js";
 import { stamp, clock } from "./date.js";
 import { authorSlug, resolveAuthor, InvalidAuthorError } from "./author.js";
@@ -94,7 +94,9 @@ export function append(root, text, { date = new Date(), kind = "note", author, e
   //
   // The employer denylist and the personal-data scan ride the same call (core/gate.js), so a write
   // refused for either leaves the same nothing behind.
-  const gate = assertPublished(body, { policy: policy ?? resolveProfile({ env }).policy, env });
+  // `kind` too: it is written into the entry's heading. One line of it, or a kind could open an entry.
+  const label = String(kind ?? "").replace(/\s+/g, " ").trim() || "note";
+  const gate = assertPublishedFields({ content: body, kind: label }, { policy: policy ?? resolveProfile({ env }).policy, env });
   assertCortexRoot(root); // throws not_cortex_root — before anything touches disk
 
   // Resolves the root first, so a .cortex that does not exist throws here and is never created:
@@ -115,7 +117,7 @@ export function append(root, text, { date = new Date(), kind = "note", author, e
 
   let out = "";
   if (isNew) out += layout === "author" ? `# ${day} · ${who.slug}\n\n` : `# ${day}\n\n`;
-  out += `## ${time} · ${kind}\n\n${body}\n\n`;
+  out += `## ${time} · ${label}\n\n${body}\n\n`;
   appendFileSync(file, out, "utf8");
 
   const result = { path: file, day, created: isNew, author: who.slug, layout };

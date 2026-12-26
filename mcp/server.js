@@ -50,14 +50,25 @@ const REPO_MODE = brain.isRepo;
 
 // Which tools exist, and which mode each runs in, is stated once in lib/tools.js. The list below
 // and the guard inside callTool are both derived from that one table, so they cannot disagree.
-const TOOLS = toolsFor(REPO_MODE);
+const TOOLS = toolsFor(REPO_MODE, { team: Boolean(brain.team) });
+
+// What a call writes that the client did not send: the project, which the connector names. A team note
+// with none lands under this repo's project rather than the team-brain's `inbox`, and an ask says where
+// it came from. Filled in before the gate, because the gate reads what is passed to it.
+function published(name, args) {
+  if (!brain.team || !brain.project) return args;
+  if (name === "capture" && !args.project) return { ...args, project: brain.project };
+  if (name === "ask") return { ...args, fromProject: brain.project };
+  return args;
+}
 
 // Returning plain data; the transport serializes it. Throwing marks the result as an error —
 // which covers both a tool that is unavailable in this mode and one that failed outright.
-async function callTool(name, args) {
+async function callTool(name, sent) {
   // Enforcement, not advertising: a client that already knows a tool's name never reads tools/list,
   // so hiding a vault tool in repo mode is not the same as refusing it.
   assertAvailable(name, REPO_MODE);
+  const args = published(name, sent);
   // The second half of the same seam, derived from the same table. `assertAvailable` asks whether
   // this tool may run against this root; this asks whether what it is about to write may leave the
   // machine. `remember` was gated in core/memory.js and `capture` — which commits and PUSHES to a
@@ -111,9 +122,6 @@ async function dispatch(name, args) {
       // function of its arguments, which is what its tests rely on.
       const cargs = { ...args, team, today: stamp(), policy: brain.policy, env: brain.env };
       if (team) cargs.noteId = genNoteId();
-      // Same reasoning for the project: the connector names it, so a team note with none lands under
-      // this repo's project rather than the team-brain's `inbox`.
-      if (team && !args.project && brain.project) cargs.project = brain.project;
       // The clone comes before the note. Written first, the note makes a folder git will not clone
       // into, and every team tool after it fails. Another team's clone must already be there, since
       // nothing names a remote for it.

@@ -129,3 +129,50 @@ test("recall in repo mode finds an entry in a day directory, and its path names 
     assert.ok(found[0].endsWith(file), `${word} is in ${file}`);
   }
 });
+
+// F4 of the 3.3.0 audit: the tokeniser kept [a-z0-9] only, so a query in any other script had no terms.
+test("recall finds a word in any script, whatever its case or normal form", () => {
+  const root = tempDir("vault-");
+  const notes = {
+    "bg.md": "Решихме да ползваме Stripe за ПЛАЩАНЕ.",
+    "el.md": "Η ΠΛΗΡΩΜΉ έγινε. ΟΔΟΣ",
+    "ar.md": "قررنا استخدام الدفع عبر الإنترنت",
+    "hi.md": "हमने भुगतान प्रणाली चुनी",
+    "fr.md": "Le cafe\u0301 est pre\u0302t",
+    "ko.md": "결제를 새로 만들었다",
+    "tr.md": "İstanbul ofisi taşındı",
+  };
+  for (const [f, text] of Object.entries(notes)) writeFileSync(join(root, f), text);
+  const found = (query) => recall(root, { query }).map((h) => h.path.split(sep).pop());
+  assert.deepEqual(found("плащане"), ["bg.md"]);
+  assert.deepEqual(found("πληρωμή"), ["el.md"]);
+  assert.deepEqual(found("οδοσ"), ["el.md"], "a final sigma is a sigma");
+  assert.deepEqual(found("الدفع"), ["ar.md"]);
+  assert.deepEqual(found("भुगतान"), ["hi.md"]);
+  assert.deepEqual(found("café"), ["fr.md"]);
+  assert.deepEqual(found("결제"), ["ko.md"]);
+  assert.deepEqual(found("istanbul"), ["tr.md"]);
+  assert.match(recall(root, { query: "taşındı" })[0].snippet, /^İstanbul ofisi/);
+});
+
+test("recall matches a phrase in a script without spaces, and ranks the whole phrase first", () => {
+  const root = tempDir("vault-");
+  writeFileSync(join(root, "exact.md"), "我们决定重写支付系统。");
+  writeFileSync(join(root, "near.md"), "支付的新系统已经上线。");
+  writeFileSync(join(root, "other.md"), "登录页面的颜色。");
+  writeFileSync(join(root, "ja.md"), "決済システムを作り直した。");
+  writeFileSync(join(root, "th.md"), "เราเลือกระบบชำระเงินใหม่");
+  const found = (query) => recall(root, { query }).map((h) => h.path.split(sep).pop());
+  assert.deepEqual(found("支付系统"), ["exact.md", "near.md"]);
+  assert.deepEqual(found("決済システム"), ["ja.md"]);
+  assert.deepEqual(found("ชำระเงิน"), ["th.md"]);
+  assert.deepEqual(found("色"), ["other.md"]);
+});
+
+test("a snippet never starts or ends inside a character", () => {
+  const root = tempDir("vault-");
+  for (let pad = 0; pad < 4; pad++) {
+    writeFileSync(join(root, "e.md"), "x".repeat(pad) + "😀".repeat(60) + " плащане " + "😀".repeat(200));
+    assert.ok(recall(root, { query: "плащане" })[0].snippet.isWellFormed());
+  }
+});

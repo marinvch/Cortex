@@ -1,3 +1,4 @@
+import { assertPublishedFields } from "../../core/gate.js";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
@@ -179,6 +180,8 @@ export function initTeamBrain(root, { name, repo, projects = [], policy, env = p
   if (!policy) throw new TypeError("initTeamBrain: { policy } is required — pass brain.policy");
   const src = source === null || source === undefined ? null : String(source).trim();
   if (source !== null && source !== undefined) parseSource(src, "--source");
+  // The seed is pushed, so what it names passes the publish gate before anything is cloned.
+  assertPublishedFields({ name, projects }, { policy, env });
   const { dir } = cloneTeamBrain(root, name, repo, { policy, env });
   seedTeamBrain(dir, { name, projects, source: src, integrations, workflow: typeof workflow === "function" ? workflow(dir) : workflow });
   ensureIdentity(dir);

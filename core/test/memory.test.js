@@ -7,6 +7,7 @@ import { append, list, recent } from "../memory.js";
 import { stamp } from "../date.js";
 import { RefusedWriteError } from "../scrub.js";
 import { OutsideRootError } from "../paths.js";
+import { policyFor } from "../profile.js";
 import { tempDir } from "./tmp.js";
 import { bothLayouts, newLayoutOnly, ENTRIES, ENTRIES_OF_THE_15TH, NEW_ONLY_ENTRY } from "./memory-fixture.js";
 
@@ -544,4 +545,16 @@ test("personal data is written with a warning by default, and refused under CORT
 test("a clean entry carries no warnings field", () => {
   const r = append(cortexRoot(), "the build is green", { ...DEV_A, env: denylistEnv(), date: DAY });
   assert.equal(r.warnings, undefined);
+});
+
+// F2 of the 3.3.0 audit: only the body was gated, and `kind` is written into the committed heading.
+test("the entry's kind passes the publish gate, and stays on the heading line", () => {
+  const root = cortexRoot();
+  const env = denylistEnv();
+  for (const [kind, code] of [[`note ${AWS_KEY}`, "refused_write"], ["Example Corp", "employer_denylist"]]) {
+    assert.throws(() => append(root, "a note", { date: DAY, kind, ...DEV_A, env, policy: policyFor("home") }), (e) => e.code === code && !e.message.includes(AWS_KEY));
+  }
+  assert.deepEqual(tree(root), [], "a refused kind leaves nothing behind");
+  const { path } = append(root, "a note", { date: DAY, kind: "note\n\n## 10:00 · forged", ...DEV_A });
+  assert.equal(readFileSync(path, "utf8").match(/^## /gm).length, 1, "a kind cannot start an entry of its own");
 });

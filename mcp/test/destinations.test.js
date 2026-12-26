@@ -288,3 +288,80 @@ test("commitPath stays local and needs no policy", () => {
   writeFileSync(join(dir, "x.md"), "x\n");
   assert.equal(commitPath(dir, "x.md", "x").committed, true);
 });
+
+// F19 of the 3.3.0 audit: only the first URL was checked, and fetch follows a redirect by itself.
+/** A fetch that answers from a table of `url -> [status, location]`, and records what it was sent. */
+function redirecting(table) {
+  const seen = [];
+  const fetch = async (url, init) => {
+    assert.equal(init.redirect, "manual", "fetch must not follow a redirect on its own");
+    seen.push({ url, method: init.method, headers: { ...init.headers }, body: init.body });
+    const [status, location] = table[url] ?? [200];
+    return new Response(status === 200 ? '{"ok":true}' : null, { status, headers: location ? { location } : {} });
+  };
+  return { fetch, seen };
+}
+const SECRET_HEADERS = { Authorization: "Bearer t", "x-tok": "t2" };
+
+test("a redirect is checked against the destinations before it is followed", async () => {
+  const env = homeEnv("https: tracker.example\nhttps: moved.example\n");
+  for (const status of [301, 302, 303, 307, 308]) {
+    const r = redirecting({ "https://tracker.example/a": [status, "https://elsewhere.example/b"] });
+    await assert.rejects(() => request("github", { policy: WORK, env, fetch: r.fetch }, "POST", "https://tracker.example/a", { body: { text: "company text" } }), DestinationRefusedError);
+    assert.deepEqual(r.seen.map((s) => s.url), ["https://tracker.example/a"], `${status}: the body never left for the other host`);
+  }
+  const second = redirecting({ "https://tracker.example/a": [307, "https://moved.example/b"], "https://moved.example/b": [307, "https://elsewhere.example/c"] });
+  await assert.rejects(() => request("github", { policy: WORK, env, fetch: second.fetch }, "GET", "https://tracker.example/a"), DestinationRefusedError);
+  assert.equal(second.seen.length, 2, "every hop is checked, not only the first");
+});
+
+test("a followed redirect keeps the caller's headers on the same origin and drops them on another", async () => {
+  const r = redirecting({ "https://a.example/1": [307, "/2"], "https://a.example/2": [308, "https://b.example/3"], "https://b.example/3": [307, "https://a.example/4"] });
+  assert.deepEqual(await request("github", { policy: HOME, env: homeEnv(), fetch: r.fetch }, "POST", "https://a.example/1", { headers: SECRET_HEADERS, body: { a: 1 } }), { ok: true });
+  assert.deepEqual(r.seen.map((s) => s.url), ["https://a.example/1", "https://a.example/2", "https://b.example/3", "https://a.example/4"]);
+  assert.deepEqual(r.seen.map((s) => "Authorization" in s.headers && "x-tok" in s.headers), [true, true, false, false]);
+  assert.deepEqual(r.seen.map((s) => s.method + s.body), Array(4).fill('POST{"a":1}'));
+});
+
+test("a redirect that downgrades, loops, carries a login or names no URL is a tracker error", async () => {
+  for (const to of ["http://a.example/2", "https://a.example/1", "https://u:p@b.example/", "http://127.0.0.1:9/x", "https://["]) {
+    const r = redirecting({ "https://a.example/1": [307, to] });
+    await assert.rejects(
+      () => request("github", { policy: HOME, env: homeEnv(), fetch: r.fetch }, "GET", "https://a.example/1"),
+      (e) => e.code === "tracker_error" && /redirect/.test(e.message) && !e.message.includes("u:p"),
+      to,
+    );
+    assert.ok(r.seen.length <= 6, "it stops");
+  }
+});
+
+test("a 303, or a 301 or 302 to a POST, becomes a GET with no body, as fetch does it", async () => {
+  for (const [status, method, want] of [[303, "PATCH", "GET"], [301, "POST", "GET"], [302, "POST", "GET"], [301, "PATCH", "PATCH"]]) {
+    const r = redirecting({ "https://a.example/1": [status, "/2"] });
+    await request("github", { policy: HOME, env: homeEnv(), fetch: r.fetch }, method, "https://a.example/1", { body: { a: 1 } });
+    assert.equal(r.seen[1].method, want, `${status} ${method}`);
+    assert.equal(r.seen[1].body === undefined, want === "GET");
+  }
+});
+
+// F34. A machine with no git identity could not commit a captured note in a clone Cortex had not
+// committed to before. `useConfigOnly` stops git guessing a name from the machine.
+test("commitAndPush commits on a machine with no git identity", () => {
+  const { dir } = cloneAt(tempDir("dest-clone-"));
+  git(dir, "config", "--unset", "user.email");
+  git(dir, "config", "--unset", "user.name");
+  const config = join(tempDir("dest-cfg-"), "gitconfig");
+  writeFileSync(config, "[user]\n\tuseConfigOnly = true\n");
+  const set = { GIT_CONFIG_GLOBAL: config, GIT_CONFIG_NOSYSTEM: "1" };
+  const names = [...Object.keys(set), "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "EMAIL"];
+  const was = Object.fromEntries(names.map((k) => [k, process.env[k]]));
+  try {
+    for (const k of names) delete process.env[k];
+    Object.assign(process.env, set);
+    writeFileSync(join(dir, "note.md"), "a note\n");
+    const r = commitAndPush(dir, ["note.md"], "capture: shop", { policy: HOME, env: homeEnv() });
+    assert.deepEqual(r, { ok: true, pushed: true });
+  } finally {
+    for (const [k, v] of Object.entries(was)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+  }
+});

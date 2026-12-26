@@ -4,7 +4,12 @@ import { join } from "node:path";
 import { slugify } from "./slug.js";
 import { assertDestination, DestinationRefusedError, DESTINATION_MODES } from "../../core/destinations.js";
 
-export function teamCloneDir(root, team) { return join(root, "team", slugify(team)); }
+export function teamCloneDir(root, team) {
+  const slug = slugify(team);
+  // An empty one would be `team/` itself, the folder that holds every team's clone.
+  if (!slug) throw Object.assign(new Error("a team name needs a letter, a digit or a symbol"), { code: "invalid_team" });
+  return join(root, "team", slug);
+}
 
 function isGitRepo(dir) { return existsSync(join(dir, ".git")); }
 
@@ -143,7 +148,8 @@ export function commitAndPush(cloneDir, files, message, opts) {
   const gate = gateOf("commitAndPush", opts);
   if (!isGitRepo(cloneDir)) return { ok: false, pushed: false, error: "not_a_git_repo" };
   try {
-    git(cloneDir, ["add", ...files]);
+    ensureIdentity(cloneDir);
+    git(cloneDir, ["add", "--", ...files]);
     git(cloneDir, ["commit", "-q", "-m", message]);
   } catch (e) { return { ok: false, pushed: false, error: String(e.stderr || e.message) }; }
   const refused = destinationRefusal(cloneDir, gate, { push: true });
@@ -157,8 +163,11 @@ export function commitAndPush(cloneDir, files, message, opts) {
  * by Cortex, not by a person. Set a local one only when none resolves; never touch a real one.
  */
 export function ensureIdentity(dir) {
-  try { git(dir, ["config", "user.email"]); }
-  catch { git(dir, ["config", "user.email", "cortex@local"]); git(dir, ["config", "user.name", "cortex"]); }
+  for (const [key, value] of [["user.email", "cortex@local"], ["user.name", "cortex"]]) {
+    let set = "";
+    try { set = git(dir, ["config", key]).trim(); } catch { /* not set anywhere git looks */ }
+    if (!set) git(dir, ["config", key, value]);
+  }
 }
 
 /**

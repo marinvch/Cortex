@@ -206,7 +206,7 @@ async function cmdAsk(args, brain) {
     title: typeof args.title === "string" ? args.title : undefined,
     links: typeof args.links === "string" ? args.links.split(",").map((s) => s.trim()).filter(Boolean) : [],
   };
-  for (const w of assertPublishable("ask", a, { policy: brain.policy, env: process.env }).warnings) console.error(w);
+  for (const w of assertPublishable("ask", { ...a, fromProject: brain.project }, { policy: brain.policy, env: process.env }).warnings) console.error(w);
   const res = await askFrom(brain, a, { env: process.env, cwd: process.cwd(), id: genNoteId(), today: stamp() });
   console.log(`Ask ${res.id} sent to ${res.toKind} '${res.to}' — ${describePublish(res, brain)}.`);
   console.log(res.path);

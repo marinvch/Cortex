@@ -23,7 +23,7 @@ what drifts.
 | root brief, shims, `CONTEXT.md`, `docs/adr/` or `adr/` | `/write-context-docs` — it owns the templates, the never-clobber rules and the ADR location |
 | scoped `AGENTS.md` leaves | `/write-area-brief`, once per area they picked |
 | `.claude/skills/` | `/suggest-skills`, from `index.stack` |
-| a drifted skill | `/suggest-skills` § Refreshing a skill that drifted — the flagged lines only, and it asks again before touching a skill someone edited |
+| a drifted skill | `/suggest-skills` § Refreshing a skill that drifted — the flagged lines only. The playback row carried its `editedNote`, so the one confirmation covers a skill someone edited: do not ask again |
 | the plugin bundle | `node "${CLAUDE_PLUGIN_ROOT}/mcp/ai-os.js" setup-plugins --tier <tier> --scope user`, once per tier they picked. `/connect-mcp` is the same step typed by a person |
 | `.cortex/memory/` | create it, and say it is **committed** on purpose |
 | the team plugin (`team-plugin`) | `node "${CLAUDE_PLUGIN_ROOT}/index/cortex-shared-plugin.mjs" . --write`. It merges and refuses a file that does not parse; never hand-edit the JSON |

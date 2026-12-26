@@ -110,6 +110,14 @@ for (const c of [
   });
 }
 
+test("/setup-repo asks once about a drifted skill someone edited, as /suggest-skills expects", () => {
+  // /suggest-skills § Refreshing a skill that drifted: "the one confirmation covers it and you do not ask again".
+  const row = read("skills/setup-repo/APPLY.md").split("\n").find((l) => l.startsWith("| a drifted skill |"));
+  assert.ok(row, "the row is there");
+  assert.doesNotMatch(row, /asks again/);
+  assert.match(row, /confirmation covers/);
+});
+
 // ── /review-change ────────────────────────────────────────────────────────────────────────────────
 
 test("a numbered list in an evaled ritual counts up by one, across the subsections of its section", () => {

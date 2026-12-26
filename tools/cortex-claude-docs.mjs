@@ -6,7 +6,7 @@
 //                                                     #      3 if the docs or the blog have a page not seen before
 //   node tools/cortex-claude-docs.mjs --json
 //   node tools/cortex-claude-docs.mjs --accept        # record every page now published as seen
-//   node tools/cortex-claude-docs.mjs --pages <dir>   # read <dir>/<page>.md, llms.txt and blog.html instead of the network;
+//   node tools/cortex-claude-docs.mjs --pages <dir>   # read <dir>/<page>.md, the four indexes' fixtures instead of the network;
 //                                                     #      <page> is the path under /docs/en/ with / written __
 //   node tools/cortex-claude-docs.mjs --seen <file>   # the seen-list to read and write (default: beside this file)
 //
@@ -31,6 +31,11 @@
 // test-and-evaluate. Those are the pages Cortex's own skills and its authoring rules rest on. A new
 // page anywhere else there is not reported.
 //
+// A fourth is claude.com/docs, the product docs. It holds the pages on submitting a plugin, on what an
+// organisation can block, and on what a plugin does in Claude Desktop and in Claude Tag; most of the
+// rest is connectors, office add-ins and administration Cortex has no part in. CLAUDE_SECTIONS below is
+// a list of path prefixes, chosen because a change there can make something Cortex says untrue.
+//
 // Maintainer-only. Users never run this; they get the rules with the plugin. ADR 0017.
 
 import { readFileSync, writeFileSync } from "node:fs";
@@ -44,6 +49,16 @@ const DOCS_ROOT = "https://code.claude.com/docs/en/";
 const BLOG_INDEX = "https://claude.com/resources/articles";
 const PLATFORM_INDEX = "https://platform.claude.com/llms.txt";
 const PLATFORM_ROOT = "https://platform.claude.com/docs/en/";
+const CLAUDE_INDEX = "https://claude.com/docs/llms.txt";
+const CLAUDE_ROOT = "https://claude.com/docs/";
+const CLAUDE_SECTIONS = [
+  "plugins/",
+  "skills/",
+  "directory/",
+  "claude-tag/concepts/",
+  "claude-tag/admins/skills-repo",
+  ...["code", "extensions", "hooks", "managed-mcp", "organization-plugins", "plugin", "security-profiles"].map((p) => `third-party/claude-desktop/${p}`),
+];
 const PLATFORM_SECTIONS = ["agents-and-tools/agent-skills/", "build-with-claude/prompt-engineering/", "test-and-evaluate/"];
 
 const args = process.argv.slice(2);
@@ -118,11 +133,13 @@ function docPages(md) {
   return found;
 }
 
-/** The platform index → Map of page path → title, for the watched sections only. */
-function platformPages(md) {
+/** An index → Map of page path (under `root`) → title, for the pages under one of `sections` only. */
+function pagesUnder(md, root, sections) {
   const found = new Map();
-  const link = /\[([^\]]+)\]\(https:\/\/platform\.claude\.com\/docs\/en\/([^)\s]+?)\.md\)/g;
-  for (const m of md.matchAll(link)) if (PLATFORM_SECTIONS.some((s) => m[2].startsWith(s))) found.set(m[2], m[1]);
+  for (const [, title, url] of md.matchAll(/\[([^\]]+)\]\(([^)\s]+?)\.md\)/g)) {
+    const path = url.startsWith(root) ? url.slice(root.length) : null;
+    if (path && sections.some((s) => path.startsWith(s))) found.set(path, title);
+  }
   return found;
 }
 
@@ -137,14 +154,27 @@ function blogPosts(html) {
 }
 
 /**
- * What the two indexes list that the seen-list does not. The blog's front page shows only recent
- * posts, so a slug missing from it has scrolled off, not gone — only the docs can report `gone`.
+ * What the indexes list that the seen-list does not. The blog's front page shows only recent
+ * posts, so a slug missing from it has scrolled off, not gone — only the docs indexes can report `gone`.
  */
-function discover(seen, docsIndex, blogIndex, platformIndex) {
-  const out = { newDocs: [], goneDocs: [], newPosts: [], newPlatform: [], gonePlatform: [], unread: [], docs: null, posts: null, platform: null };
+function discover(seen, docsIndex, blogIndex, platformIndex, claudeIndex) {
+  const out = {
+    newDocs: [], goneDocs: [], newPosts: [], newPlatform: [], gonePlatform: [], newClaude: [], goneClaude: [], unread: [],
+    docs: null, posts: null, platform: null, claude: null,
+  };
+  if (typeof claudeIndex !== "string") out.unread.push({ source: CLAUDE_INDEX, reason: claudeIndex.message });
+  else {
+    const live = pagesUnder(claudeIndex, CLAUDE_ROOT, CLAUDE_SECTIONS);
+    if (!live.size) out.unread.push({ source: CLAUDE_INDEX, reason: "no pages found in the watched sections" });
+    else {
+      out.claude = [...live.keys()].sort();
+      out.newClaude = out.claude.filter((p) => !seen.claude.includes(p)).map((p) => ({ path: p, title: live.get(p) }));
+      out.goneClaude = seen.claude.filter((p) => !live.has(p));
+    }
+  }
   if (typeof platformIndex !== "string") out.unread.push({ source: PLATFORM_INDEX, reason: platformIndex.message });
   else {
-    const live = platformPages(platformIndex);
+    const live = pagesUnder(platformIndex, PLATFORM_ROOT, PLATFORM_SECTIONS);
     // None at all means the sections were renamed, and a watch on names that no longer exist sees nothing.
     if (!live.size) out.unread.push({ source: PLATFORM_INDEX, reason: "no pages found in the watched sections" });
     else {
@@ -178,9 +208,9 @@ function discover(seen, docsIndex, blogIndex, platformIndex) {
 function readSeen() {
   try {
     const seen = JSON.parse(readFileSync(seenAt, "utf8"));
-    return { docs: seen.docs ?? [], blog: seen.blog ?? [], platform: seen.platform ?? [] };
+    return { docs: seen.docs ?? [], blog: seen.blog ?? [], platform: seen.platform ?? [], claude: seen.claude ?? [] };
   } catch {
-    return { docs: [], blog: [], platform: [] };
+    return { docs: [], blog: [], platform: [], claude: [] };
   }
 }
 
@@ -214,15 +244,16 @@ const readPage = (source) => readText(`${source}.md`, fixtureOf(source));
 async function main() {
   const sources = [...new Set(RULES.map((r) => r.source))];
   const pages = new Map();
-  const [docsIndex, blogIndex, platformIndex] = await Promise.all([
+  const [docsIndex, blogIndex, platformIndex, claudeIndex] = await Promise.all([
     readText(DOCS_INDEX, "llms.txt"),
     readText(BLOG_INDEX, "blog.html"),
     readText(PLATFORM_INDEX, "platform-llms.txt"),
+    readText(CLAUDE_INDEX, "claude-llms.txt"),
     ...sources.map(async (s) => pages.set(s, await readPage(s))),
   ]);
   const { stale, unchecked, newKeys } = judge(RULES, pages);
-  const found = discover(readSeen(), docsIndex, blogIndex, platformIndex);
-  const fresh = found.newDocs.length + found.newPosts.length + found.newPlatform.length;
+  const found = discover(readSeen(), docsIndex, blogIndex, platformIndex, claudeIndex);
+  const fresh = found.newDocs.length + found.newPosts.length + found.newPlatform.length + found.newClaude.length;
 
   if (accept) {
     if (found.unread.length) {
@@ -230,9 +261,9 @@ async function main() {
       process.stderr.write("Nothing recorded: accepting a list that was not read would hide whatever is on it.\n");
       process.exit(2);
     }
-    const seen = { checked: new Date().toISOString().slice(0, 10), docs: found.docs, blog: found.posts, platform: found.platform };
+    const seen = { checked: new Date().toISOString().slice(0, 10), docs: found.docs, blog: found.posts, platform: found.platform, claude: found.claude };
     writeFileSync(seenAt, `${JSON.stringify(seen, null, 2)}\n`);
-    process.stdout.write(`Recorded ${found.docs.length} docs pages, ${found.posts.length} blog posts and ${found.platform.length} platform pages as seen (${fresh} new).\n`);
+    process.stdout.write(`Recorded ${found.docs.length} docs pages, ${found.posts.length} blog posts, ${found.platform.length} platform pages and ${found.claude.length} claude.com pages as seen (${fresh} new).\n`);
     return;
   }
 
@@ -256,6 +287,8 @@ async function main() {
         newPosts: found.newPosts,
         newPlatform: found.newPlatform,
         gonePlatform: found.gonePlatform,
+        newClaude: found.newClaude,
+        goneClaude: found.goneClaude,
         unread: found.unread,
       },
       ok: code === 0,
@@ -284,12 +317,14 @@ async function main() {
       out.push("", `${unchecked.length} rule(s) could not be checked — this is not a pass.`);
     }
     if (code === 1) out.push("", "A stale rule means the docs moved: update core/claude-code.js, then whatever consumes the rule.");
-    if (fresh || found.goneDocs.length || found.gonePlatform.length || found.unread.length) out.push("");
+    if (fresh || found.goneDocs.length || found.gonePlatform.length || found.goneClaude.length || found.unread.length) out.push("");
     for (const d of found.newDocs) out.push(`new    docs page: ${DOCS_ROOT}${d.path} — ${d.title}`);
     for (const p of found.newPosts) out.push(`new    blog post: ${BLOG_INDEX}/${p}`);
     for (const d of found.newPlatform) out.push(`new    platform page: ${PLATFORM_ROOT}${d.path} — ${d.title}`);
+    for (const d of found.newClaude) out.push(`new    claude.com page: ${CLAUDE_ROOT}${d.path} — ${d.title}`);
     for (const p of found.goneDocs) out.push(`gone   docs page: ${DOCS_ROOT}${p} (informational)`);
     for (const p of found.gonePlatform) out.push(`gone   platform page: ${PLATFORM_ROOT}${p} (informational)`);
+    for (const p of found.goneClaude) out.push(`gone   claude.com page: ${CLAUDE_ROOT}${p} (informational)`);
     for (const u of found.unread) out.push(`  ?      ${u.source} — could not check (${u.reason})`);
     if (found.unread.length) out.push("", "An index could not be read, so new pages went unlooked for — this is not a pass.");
     if (fresh) {

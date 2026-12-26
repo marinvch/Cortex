@@ -1,6 +1,6 @@
 # Installing and updating Cortex
 
-The three install commands are in the [README](../../README.md#install-as-a-claude-plugin). This page
+The install steps are in the [README](../../README.md#install-as-a-claude-plugin). This page
 is what comes after: keeping Cortex current, sharing it on a team, and installing it from a copy
 your organisation hosts.
 
@@ -46,6 +46,21 @@ a settings file is first ([plugins/loading](https://code.claude.com/docs/en/plug
 So the committed value comes before each teammate's own `/plugin` toggle. Cortex writes the key only
 on a `cortex` entry it is adding. An entry already in the file keeps its `autoUpdate`, whether it is
 `true`, `false` or unset, and the script's output says so.
+
+### Pin a version for the team
+
+By default the entry follows the source's default branch. `--ref` pins a new entry to a branch, a tag
+or a full commit SHA:
+
+```bash
+node index/cortex-shared-plugin.mjs . --write --ref <branch|tag|commit SHA>
+```
+
+It writes the documented `ref` on the marketplace source, and since the plugin lives in the same
+repository, that pins the plugin too. A tag can be moved and a commit cannot. A commit pin needs Claude
+Code 2.1.324 or later on every machine, and is refused together with `--auto-update`, which would have
+nothing to follow. An entry already in the file keeps its `ref`; edit the file to move it.
+[For administrators](administrators.md) has the same pin in managed settings, for a whole organisation.
 
 ## Running from your organisation's fork
 

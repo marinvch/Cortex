@@ -40,7 +40,7 @@ test("every source is an official Anthropic page over https", () => {
 // The model rules are the ones a direct Messages API caller trips over — tools/server/cortex-cron.sh
 // read `.content[0].text` with `max_tokens: 800` until these existed. Pinned so a consumer can look
 // them up by id and a later edit cannot quietly drop one.
-test("the Opus 5.5 prompting rules are present and sourced from the platform docs", () => {
+test("the model rules are present and sourced from the platform docs", () => {
   const ids = [
     "model.effort.default-medium",
     "model.thinking.counts-toward-max-tokens",
@@ -52,8 +52,12 @@ test("the Opus 5.5 prompting rules are present and sourced from the platform doc
     "model.agentic.continuation-cap",
   ];
   for (const id of ids) {
-    assert.match(rule(id).source, /^https:\/\/platform\.claude\.com\/docs\/en\/build-with-claude\//, id);
+    assert.match(rule(id).source, /^https:\/\/platform\.claude\.com\/docs\/en\/(build-with-claude|models)\//, id);
   }
+  // A page written for one superseded model says nothing about the next one. Only the two rules no
+  // newer page restates may still rest on the Opus 5.5 guide (#723, F36).
+  const onOld = ids.filter((id) => /opus-5-5$/.test(rule(id).source));
+  assert.deepEqual(onOld, ["model.agentic.end-turn-is-a-report", "model.agentic.continuation-cap"]);
   assert.equal(limit("model.effort.default-medium"), "medium");
   assert.equal(limit("model.agentic.continuation-cap"), 3);
 });

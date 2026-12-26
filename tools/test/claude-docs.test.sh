@@ -56,6 +56,10 @@ pages() {
     for (const p of seen.platform ?? []) platform.push(`- [Title of ${p}](https://platform.claude.com/docs/en/${p}.md) - What it covers`);
     platform.push("- [A use case](https://platform.claude.com/docs/en/about-claude/use-case-guides/ticket-routing.md) - Guide");
     writeFileSync(join(dir, "platform-llms.txt"), platform.join("\n"));
+    // The claude.com index: the same, with a page from a section Cortex does not watch.
+    const claude = ["# Claude.ai Documentation", "", "- [Word](https://claude.com/docs/office-agents/word.md): An add-in."];
+    for (const p of seen.claude ?? []) claude.push(`- [Title of ${p}](https://claude.com/docs/${p}.md): What it covers.`);
+    writeFileSync(join(dir, "claude-llms.txt"), claude.join("\n"));
   ' "$REPO_ROOT" "$1"
 }
 
@@ -236,6 +240,43 @@ run newskillpage --seen seen2.json --check
 assert_eq "0" "$rc" "after which the page is no longer new"
 assert_contains "$(cat seen2.json)" "agents-and-tools/agent-skills/evaluating-skills" "and the seen-list holds it"
 assert_not_contains "$(cat seen2.json)" "api/beta" "and holds no page outside the watched sections"
+
+# --- claude.com/docs: the sections about plugins, policy and the directory (F36) -----------------------
+#
+# The pages on plugin directories, organisation policy and Claude Desktop live on claude.com, under an
+# index of their own. Nothing watched it, so nothing reported them when they appeared.
+
+run good --json
+assert_contains "$out" '"newClaude": []' "a clean claude.com index reports nothing new"
+
+pages newpolicy
+printf '\n- [Ban servers](https://claude.com/docs/third-party/claude-desktop/plugin-policy.md): Policy.\n- [Name rules](https://claude.com/docs/plugins/naming.md): Names.\n' >> newpolicy/claude-llms.txt
+run newpolicy --check
+assert_eq "3" "$rc" "a new page in a watched claude.com section fails --check as a new page"
+assert_contains "$out" "new    claude.com page: https://claude.com/docs/plugins/naming — Name rules" "and names it with its title"
+assert_contains "$out" "third-party/claude-desktop/plugin-policy" "the organisation policy pages are watched too"
+
+pages newoffice
+printf '\n- [Excel](https://claude.com/docs/office-agents/excel-new.md): An add-in.\n- [Billing](https://claude.com/docs/government/org-admin/billing.md): Billing.\n' >> newoffice/claude-llms.txt
+run newoffice --check
+assert_eq "0" "$rc" "a new claude.com page outside the watched sections is not reported"
+
+pages noclaude
+rm noclaude/claude-llms.txt
+run noclaude --check
+assert_eq "2" "$rc" "a claude.com index that could not be read is unread, never nothing new"
+assert_contains "$out" "https://claude.com/docs/llms.txt — could not check" "and it is named"
+
+pages claudemoved
+printf '# Claude.ai Documentation\n\n- [Word](https://claude.com/docs/office-agents/word.md): An add-in.\n' > claudemoved/claude-llms.txt
+run claudemoved --check
+assert_eq "2" "$rc" "a claude.com index with no page in the watched sections is unread too: the sections moved"
+
+cp "$REPO_ROOT/tools/claude-docs-seen.json" seen3.json
+run newpolicy --seen seen3.json --accept
+assert_contains "$out" "claude.com pages" "--accept records the claude.com pages and says how many"
+run newpolicy --seen seen3.json --check
+assert_eq "0" "$rc" "after which they are no longer new"
 
 # A seen-list written before the platform index was watched has no platform key. That is every page
 # unseen, which is what it is: say so rather than pass.

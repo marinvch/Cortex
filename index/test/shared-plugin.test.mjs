@@ -4,7 +4,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import {
-  CORTEX_MARKETPLACE, CORTEX_PLUGIN, SETTINGS_REL, mergeSharedPlugin, sharedPluginSource, sharedPluginStatus, teamServed,
+  CORTEX_MARKETPLACE, CORTEX_PLUGIN, SETTINGS_REL, mergeSharedPlugin, pinSource, sharedPluginSource, sharedPluginStatus, teamServed,
 } from "../lib/shared-plugin.mjs";
 import { tempDir } from "./tmp.mjs";
 
@@ -223,11 +223,11 @@ test("a profile value that is not one of the three is not read as work, and does
 // --- what is on disk now ------------------------------------------------------------------------
 
 test("status reads the settings file: absent, served, half-served, or unreadable", () => {
-  assert.deepEqual(sharedPluginStatus(repoWith()), { settings: "absent", served: false, problem: null, missing: ["extraKnownMarketplaces.cortex", "enabledPlugins.cortex@cortex"], autoUpdate: null });
+  assert.deepEqual(sharedPluginStatus(repoWith()), { settings: "absent", served: false, problem: null, missing: ["extraKnownMarketplaces.cortex", "enabledPlugins.cortex@cortex"], autoUpdate: null, ref: null });
   const served = repoWith({ [SETTINGS_REL]: mergeSharedPlugin(TEAM).text });
-  assert.deepEqual(sharedPluginStatus(served), { settings: "ok", served: true, problem: null, missing: [], autoUpdate: null });
+  assert.deepEqual(sharedPluginStatus(served), { settings: "ok", served: true, problem: null, missing: [], autoUpdate: null, ref: null });
   const half = repoWith({ [SETTINGS_REL]: '{ "enabledPlugins": { "cortex@cortex": false } }' });
-  assert.deepEqual(sharedPluginStatus(half), { settings: "ok", served: false, problem: null, missing: ["extraKnownMarketplaces.cortex"], autoUpdate: null });
+  assert.deepEqual(sharedPluginStatus(half), { settings: "ok", served: false, problem: null, missing: ["extraKnownMarketplaces.cortex"], autoUpdate: null, ref: null });
   const bad = sharedPluginStatus(repoWith({ [SETTINGS_REL]: "{ nope" }));
   assert.equal(bad.settings, "unreadable");
   assert.equal(bad.served, false);
@@ -331,6 +331,43 @@ test("sharedPluginSource reads the connector's source below CORTEX_SOURCE and --
   assert.equal(plain.cloneUrl, "https://github.com/marinvch/Cortex.git");
   assert.equal(sharedPluginSource(repoWith(), { env: { CORTEX_SOURCE: "/srv/cortex" } }).cloneUrl, null, "CI cannot clone a directory");
   assert.throws(() => sharedPluginSource(repoWith(), { env: { CORTEX_SOURCE: "../cortex" } }), (e) => e.code === "source_refused");
+});
+
+// --- a pin (F26) ------------------------------------------------------------------------------------
+//
+// plugins/marketplace-reference, "Fields by type": `ref` on a github or git marketplace source is a
+// "Branch, tag, or the full lowercase SHA of a commit on a branch or tag". Cortex's plugin entry is
+// a path inside its marketplace, so pinning the marketplace pins the plugin.
+
+const SHA = "a1b2c3d4".repeat(5);
+
+test("a pin is written as the source's ref, on the default and on a fork", () => {
+  for (const source of [CORTEX_MARKETPLACE.entry.source, { source: "github", repo: "acme/cortex" }, { source: "git", url: "https://git.example.com/acme/cortex.git" }]) {
+    for (const ref of ["v3.3.0", "stable", "release/2026", "релийз/3", SHA]) {
+      const r = mergeSharedPlugin(TEAM, { source: pinSource(source, ref) });
+      assert.deepEqual(JSON.parse(r.text).extraKnownMarketplaces.cortex, { source: { ...source, ref } });
+      onlyInserted(TEAM, r.text);
+    }
+  }
+});
+
+test("no pin leaves the source exactly as it was", () => {
+  for (const none of [null, undefined]) assert.deepEqual(pinSource({ source: "github", repo: "acme/cortex" }, none), { source: "github", repo: "acme/cortex" });
+});
+
+test("a pin that git or Claude Code could not follow is refused before anything is written", () => {
+  const gh = { source: "github", repo: "acme/cortex" };
+  for (const bad of ["", "  ", "-upload-pack=x", "a b", "a..b", "a//b", "/a", "a/", "a.lock", "a~1", "a^", "a:b", "a?", "a*", "a[b", "a\\b", "a@{1}", "@", ".a", "x/.a", "a.", "a\nb"]) {
+    assert.throws(() => pinSource(gh, bad), (e) => e.code === "source_refused", JSON.stringify(bad));
+  }
+  assert.throws(() => pinSource(gh, SHA.slice(0, 12)), /full 40-character/, "a shortened commit is not a pin");
+  assert.throws(() => pinSource(gh, SHA.toUpperCase()), /full 40-character/);
+  assert.throws(() => pinSource({ source: "directory", path: "/srv/cortex" }, "v1"), /local path/);
+});
+
+test("status names the ref an existing entry is pinned to", () => {
+  const pinned = mergeSharedPlugin(null, { source: pinSource(CORTEX_MARKETPLACE.entry.source, "v3.3.0") }).text;
+  assert.equal(sharedPluginStatus(repoWith({ [SETTINGS_REL]: pinned })).ref, "v3.3.0");
 });
 
 test("status says what the cortex entry's autoUpdate is", () => {

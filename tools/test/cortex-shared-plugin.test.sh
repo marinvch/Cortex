@@ -240,6 +240,28 @@ out="$(CORTEX_SOURCE="https://${tok}@github.com/acme/cortex.git" node "$SP" "$N"
 assert_eq "1" "$rc" "a source URL carrying a token is refused"
 assert_not_contains "$out" "$tok" "and the token is not echoed"
 
+# --- a pin (F26) ----------------------------------------------------------------------------------------
+# `ref` on the marketplace source: a branch, a tag or a full commit SHA. An entry already there keeps
+# its own, and a commit cannot also auto-update.
+
+K="$WORK/pinned"
+mkrepo "$K"
+sha40="$(printf 'a1b2c3d4%.0s' 1 2 3 4 5)"
+out="$(node "$SP" "$K" --write --ref "$sha40" 2>&1)"; rc=$?
+assert_eq "0" "$rc" "--write --ref <sha> exits 0"
+assert_eq "{\"source\":{\"source\":\"github\",\"repo\":\"marinvch/Cortex\",\"ref\":\"$sha40\"}}" "$(cortex_entry "$K/.claude/settings.json")" "the new entry is pinned to the commit"
+assert_contains "$out" "2.1.324" "and says which Claude Code a commit pin needs"
+pinned="$(cat "$K/.claude/settings.json")"
+out="$(node "$SP" "$K" --write --ref v9.9.9 2>&1)"
+assert_eq "$pinned" "$(cat "$K/.claude/settings.json")" "a pin already there is not moved"
+assert_contains "$out" "already there" "and the output says the new pin was not written"
+assert_contains "$(node "$SP" "$K" --json 2>&1)" "\"ref\": \"$sha40\"" "--json names the ref"
+rm -rf "$K/.claude" "$K/.cortex"
+assert_exit 1 "a commit pin with --auto-update is refused" -- node "$SP" "$K" --write --auto-update --ref "$sha40"
+assert_exit 1 "a shortened commit is refused" -- node "$SP" "$K" --write --ref a1b2c3d4
+assert_exit 1 "a ref that reads as an option is refused" -- node "$SP" "$K" --write --ref=-x
+assert_eq "" "$(git -C "$K" status --porcelain -uall)" "and none of the three wrote anything"
+
 # --- arguments ---------------------------------------------------------------------------------------------
 
 assert_exit 1 "an unknown flag is refused" -- node "$SP" "$P" --force

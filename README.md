@@ -4,8 +4,8 @@
 
 Point Cortex at a repository — new or legacy, yours alone or one a whole team shares — and it
 builds real knowledge of it: what is there, how it is wired, where it is changing, and what is
-missing. Then it writes the context layer every developer's agent reads. It changes nothing in your
-repo until you pick what to act on.
+missing. Then it writes the context layer your team and its agents work from. It changes nothing in
+your repo until you pick what to act on.
 
 ![Cortex View — the Overview of this repository: vitals, the import graph as a particle cloud, next steps and timeline](docs/images/cortex-view.png)
 
@@ -13,26 +13,50 @@ repo until you pick what to act on.
 
 - A developer handed a codebase they did not write, who wants an agent that knows it from the
   first prompt.
-- A team whose developers use different agents, and want all of them to read one map.
+- A team whose developers use different agents, and want one map for all of them
+  ([what each agent reads](docs/reference/team.md#which-agent-reads-what)).
 - A product owner or business analyst who needs a plain status traced to the code.
 
-**No build step, no engine** — plain markdown and a little Node, readable by any editor and by any
-AI agent (Claude, Gemini, Copilot, Cursor).
+**No build step, no engine** — plain markdown and a little Node. The rituals are built for and
+tested in Claude Code. The files they write are plain markdown, so other agents and any editor can
+read them.
 
 Use it alone on your own repos, or on a team: the context layer is committed with the code, so
-every developer's agent reads the same map and `.cortex/memory/` carries what one person learned to
-the rest.
+everyone works from the same map and `.cortex/memory/` carries what one person learned to the rest.
 
 ## Install as a Claude plugin
 
+You need [Claude Code](https://code.claude.com/docs/en/setup), `git`, and
+[Node.js](https://nodejs.org) 20 or later on your `PATH`. The steps are the same on Windows, macOS and
+Linux. On Windows, use Git for Windows: a few rituals run a `bash` script, and it brings one.
+
+Start Claude Code in your repository by running `claude`, then type these at its prompt, one at a time:
+
 ```
-/plugin marketplace add marinvch/Cortex
-/plugin install cortex
-/setup-repo
+/plugin install cortex --marketplace marinvch/Cortex
+/cortex:setup-repo
 ```
 
-Run the first two once per machine. Run `/setup-repo` inside each repo you want Cortex to serve — a
-working project or an empty one.
+Run the first once per machine. If it opens the plugin's details, choose **Install for you**. If
+Claude Code asks you to reload, run `/reload-plugins`. Run the second inside each repo you want Cortex
+to serve — a working project or an empty one.
+
+An installed plugin's commands carry its name: `/cortex:setup-repo`, `/cortex:resume-work`. These docs
+write the short form, `/setup-repo`. Type `/cortex` to see them all, or ask in your own words.
+
+The one-line install needs Claude Code 2.1.275 or later. On an older one, use two commands:
+
+```
+/plugin marketplace add marinvch/Cortex
+/plugin install cortex@cortex
+```
+
+**It did not work?** Run `node --version` and `git --version` in the same terminal; both must answer.
+Then `/plugin` lists what is installed and shows load errors, and `/mcp` shows whether the `cortex`
+server started. If your organisation restricts plugins or MCP servers, your administrator needs
+[this page](docs/reference/administrators.md). To take the plugin off the machine, run
+`/plugin uninstall cortex@cortex`. Your repos stay as they are: to clean one, first
+[take out what Cortex added to it](docs/reference/what-lands.md#checking-and-removing-a-delivery).
 
 Then turn on auto-update once — Claude Code leaves it off for third-party marketplaces like this
 one, so without it no release reaches you: **`/plugin` → Marketplaces → select `cortex` → Enable
@@ -44,6 +68,36 @@ and what changes on a team.
 Code, typing `/ship` runs Claude Code's own command, which does a different job
 ([below](#merge-work-is-not-claude-codes-ship)).
 [docs/renamed-rituals.md](docs/renamed-rituals.md) lists every old name and its new one.
+
+## What it runs, reads, writes and sends
+
+- **Runs.** While the plugin is on, Claude Code starts one local server per session,
+  `node mcp/server.js`, which gives Claude the memory and recall tools. The rituals run this
+  repository's Node and shell scripts, `git`, and `gh` when you work with pull requests. The plugin
+  installs no hook and no mod, and has no dependencies to download.
+- **Reads.** The files in the repo you run it in that git does not ignore, and the repo's history.
+  Outside it: Claude Code's list of installed plugins, your own settings in `~/.cortex/`, and, only
+  when you ask which skills are used, the skill names in Claude Code's session records. A ritual you
+  point at `~/.claude`, such as `/trim-agent-docs`, reads what you point it at.
+- **Writes.** Indexing and reporting write under `.cortex/`, plus three lines in `.gitignore`.
+  Everything else in your repo is written after you pick it. The files and lines Cortex's scripts add
+  are recorded, so [`cortex remove`](docs/reference/what-lands.md#checking-and-removing-a-delivery)
+  can take them out again. A brief Claude wrote, such as `AGENTS.md`, is yours to keep or delete.
+  A memory entry is filed under a short form of your git `user.name`, or of `CORTEX_AUTHOR` if you set it.
+  Outside the repo, only when you run the ritual or command that does it: a handover note in the temp
+  folder, your Claude Code or Codex configuration, and the parser add-on in `~/.cortex/`.
+- **Sends.** No telemetry, and nothing to the author. With no team set up, the server makes no network
+  call. If you connect a **team brain**, notes, questions and answers are pushed to that git repository,
+  and to GitHub, ServiceNow or Jira if your team chose one, with the credential in your environment
+  (`GITHUB_TOKEN` or `GH_TOKEN`, `SERVICENOW_*`, `JIRA_*`). A secret scan runs before each of those
+  writes. It catches known formats, not every secret. The CI workflows `/setup-repo` offers run in
+  your own GitHub Actions, and one of them calls the Anthropic API with a key you add.
+- **Downloads.** Nothing by itself. The optional [parser add-on](docs/reference/repo-map.md) is
+  fetched from npm only when you run its install command, and `/connect-mcp` installs a few other
+  Claude Code plugins when you run it.
+
+Claude itself reads your files under your agreement with Anthropic, as it does without Cortex.
+[Privacy](docs/reference/privacy.md) has every script, file and destination.
 
 ## Your first 10 minutes
 
@@ -98,7 +152,7 @@ You answer once. What lands in your repo is what you picked:
 
 - **A findings report** — issues, gaps and recommendations, ranked. Nothing changes until you pick.
 - **A small root `AGENTS.md`** with a routing table, scoped briefs where an area earns one, and
-  shims so Claude, Gemini, Copilot and Cursor all read the same file.
+  one-line files that point Claude Code and Gemini CLI at it.
 - **A domain glossary and decision records** — `CONTEXT.md` and `docs/adr/`.
 - **A committed team memory** — `.cortex/memory/`, so what one developer learned reaches the rest.
 
@@ -151,14 +205,15 @@ If the repo already has an `AGENTS.md` or `CLAUDE.md`, run `/trim-agent-docs` be
 [the repo map](docs/reference/repo-map.md).
 
 **A team with mixed agents — Claude, Copilot, Gemini CLI, Codex.** The context layer is plain
-`AGENTS.md` plus shims, so every agent reads the same file. The lead runs `/create-team` once; each
-product repo runs `/join-team`. When `/setup-repo` sees Copilot or Gemini CLI in a repo, it offers
+`AGENTS.md`, with a one-line pointer for the agents that look for another name. Most agents read it;
+some Copilot chat and in-editor review surfaces do not, and Cortex is tested with Claude Code only, so
+check [what each agent reads](docs/reference/team.md#which-agent-reads-what) before you rely on it.
+The lead runs `/create-team` once; each product repo runs `/join-team`. When `/setup-repo` sees Copilot or Gemini CLI in a repo, it offers
 its `other-agents` row, which registers the Cortex server in each agent's own config
 ([how it decides](docs/reference/team.md#using-cortex-with-copilot-gemini-cli-or-codex)).
 `tools/cortex-setup.mjs --agents copilot,gemini,codex` prints the same plan by hand, and `--write`
 applies it.
-[Cortex on a team](docs/reference/team.md) covers asks, trackers, endpoint contracts and which
-Copilot surfaces read `AGENTS.md`.
+[Cortex on a team](docs/reference/team.md) covers asks, trackers and endpoint contracts.
 
 **A private copy for an organisation or a homelab.** Host Cortex in a private repository you
 control, keep this repository as an `upstream` remote, and point Cortex at your copy as its source.
@@ -176,6 +231,7 @@ plan. [Who installs what](docs/reference/team.md#who-installs-what) lists each j
 | Page | What it covers |
 |---|---|
 | [Installing and updating](docs/reference/install.md) | Keep it current, team-wide auto-update, running from your organisation's fork, a private copy |
+| [For administrators](docs/reference/administrators.md) | Deploying Cortex to an organisation: a reviewed copy, a pinned version, managed settings, and what still works when MCP servers are blocked |
 | [The setup sequence](docs/reference/sequence.md) | The order of the setup rituals, what to run per change, using Cortex on other projects, how the rituals are exposed |
 | [What lands in your repo](docs/reference/what-lands.md) | The tree `/setup-repo` writes, the agent team, and `cortex check` / `cortex remove` to compare a delivery and take it out |
 | [The repo map and the CLIs](docs/reference/repo-map.md) | `/repo-map`, the `index/` command-line tools, the `graph` tool, the parser add-on |

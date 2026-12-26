@@ -4,7 +4,7 @@ import { briefCandidates } from "./layers.mjs";
 import { scan } from "../../core/scrub.js";
 import { MAX_TEXT_BYTES, scannedForSecrets, textSource } from "./repo-text.mjs";
 import { buildCoverage, testStem } from "./coverage.mjs";
-import { UNRESOLVED_LANGUAGES } from "./imports.mjs";
+import { blindLanguages, unfollowedLine } from "./imports.mjs";
 import { inTestPath, isTestData } from "./langs.mjs";
 import { findOrphans } from "./orphans.mjs";
 import { ENRICHED_REL } from "./enrich.mjs";
@@ -69,13 +69,6 @@ export function offers(findings) {
   return [...byAction.values()].sort(
     (a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity] || a.action.localeCompare(b.action),
   );
-}
-
-/** Languages present in this repo whose imports Cortex extracts but cannot resolve. */
-function blindLanguages(index) {
-  const out = new Set();
-  for (const f of index.files) if (f.category === "code" && UNRESOLVED_LANGUAGES.has(f.lang)) out.add(f.lang);
-  return [...out].sort();
 }
 
 /**
@@ -455,7 +448,7 @@ export function analyse(index, root, { text = textSource(root, { index }) } = {}
         "low",
         "structure",
         `Import graph does not cover ${blind.join(", ")}`,
-        "Cortex reads imports by convention rather than with a compiler, and it cannot resolve this language's module system. Files in it are left out of the unreferenced list, and `/change-impact` will report no dependents for them — that is Cortex being blind, not the files being unused. Treat any structural claim about them as absent rather than negative.",
+        "Cortex reads imports by convention rather than with a compiler, and it could not resolve one in-repo import of this language here: either it has no resolver for it, or the repo declares no mapping it can read (no go.mod, no PSR-4 prefix), or every path is computed. Files in it are left out of the unreferenced list, and `/change-impact` will report no dependents for them — that is Cortex being blind, not the files being unused. Treat any structural claim about them as absent rather than negative.",
         [],
       ),
     );
@@ -645,6 +638,8 @@ export function render(index, findings, { day }) {
     `- **${s.tests}** test files`,
     // An empty language map rendered as a bare "- " bullet.
     ...(langs ? [`- ${langs}`] : []),
+    // What the import count leaves out. Information: no offer, and it ranks nothing (ADR 0006).
+    ...(unfollowedLine(index) ? [`- ${unfollowedLine(index)}`] : []),
     `- ${index.areas.length} structural areas`,
     ...(graph ? [graph] : []),
     index.commit ? `- indexed at \`${index.commit.slice(0, 7)}\`` : "- not a git repository",

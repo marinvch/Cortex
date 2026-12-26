@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { listFiles, MAX_INDEXED_BYTES } from "./walk.mjs";
 import { repoText } from "./repo-text.mjs";
 import { detectLanguage, categoryOf, isTestPath, isEntryPath, isEntrySource } from "./langs.mjs";
-import { extractImports, extractReexports } from "./imports.mjs";
+import { extractImports, extractReexports, plainImport } from "./imports.mjs";
 import { importResolver } from "./resolvers.mjs";
 import { inferAreas } from "./layers.mjs";
 import { detectStack } from "./stack.mjs";
@@ -14,6 +14,7 @@ import { clustersOf } from "./clusters.mjs";
 import { buildSymbols, callEdges } from "./symbols.mjs";
 import { vendoredPaths, vendoredStats } from "./vendored.mjs";
 import { INDEX_VERSION } from "./format.mjs";
+import { byText } from "./order.mjs";
 
 // The index format version. It is defined in format.mjs so a consumer can check what it is reading
 // without importing the builder, and re-exported here because this is where callers look for it.
@@ -121,6 +122,18 @@ export function buildIndex(root, opts = {}) {
   const resolver = importResolver(files, root, readText);
 
   const edges = [];
+  // Imports that name something in this repo and led to no file, per language — see
+  // lib/resolvers.mjs, `inRepo`. An edge that is missing reads as "nothing depends on this", so how
+  // many are missing has to be in the index.
+  const unresolved = new Map();
+  const missed = (f, spec) => {
+    const row = unresolved.get(f.lang) ?? { lang: f.lang, imports: 0, files: 0, resolved: 0, examples: [], last: null };
+    row.imports++;
+    if (row.last !== f.path) row.files++;
+    row.last = f.path;
+    if (row.examples.length < 3) row.examples.push(`${f.path}: ${plainImport(spec)}`);
+    unresolved.set(f.lang, row);
+  };
 
   for (const f of files) {
     if (f.category !== "code" && f.category !== "script") continue;
@@ -151,8 +164,10 @@ export function buildIndex(root, opts = {}) {
       if (names === null || wasAll) delete edge.names;
       else edge.names = [...new Set([...(edge.names ?? []), ...names])].sort();
     };
-    for (const spec of extractImports(body, f.lang)) {
-      for (const target of resolver.resolve(spec, f)) {
+    for (const spec of new Set(extractImports(body, f.lang))) {
+      const targets = resolver.resolve(spec, f);
+      if (!targets.length && resolver.inRepo(spec, f)) missed(f, spec);
+      for (const target of targets) {
         if (!target || target === f.path) continue;
         if (seen.has(target)) {
           mark(seen.get(target), spec);
@@ -166,6 +181,12 @@ export function buildIndex(root, opts = {}) {
       }
     }
     f.imports.sort();
+  }
+
+  const langOf = new Map(files.map((f) => [f.path, f.lang]));
+  for (const e of edges) {
+    const row = unresolved.get(langOf.get(e.from));
+    if (row) row.resolved++;
   }
 
   // Inbound counts let the findings pass distinguish a genuine orphan from a busy hub.
@@ -215,6 +236,10 @@ export function buildIndex(root, opts = {}) {
       // number here describes what was found; this is the only one that describes what was not,
       // and it belongs beside them so a reader cannot see the count without seeing the gap.
       skipped,
+      // What the import graph could not follow: per language, the imports that name something in this
+      // repo and reached no file, beside the edges that were drawn. A language with `resolved: 0` is one
+      // Cortex is blind to HERE (`blindLanguages`, lib/imports.mjs), whatever it can do elsewhere.
+      unresolved: [...unresolved.values()].map(({ last, ...row }) => row).sort((a, b) => byText(a.lang, b.lang)),
       // Which window the `commits` numbers were counted over: the recent one, "all history" when
       // the repo is younger than it, or null when there is no git at all. Every consumer prints a
       // sentence about churn, and without this they all print the same sentence whether the number

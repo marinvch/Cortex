@@ -12,6 +12,7 @@ import { buildIndex } from "./lib/build.mjs";
 import { loadParsers } from "./lib/parsers.mjs";
 import { symbolCache, symbolsLine } from "./lib/symbol-cache.mjs";
 import { nextLine } from "./lib/next.mjs";
+import { unfollowedLine } from "./lib/imports.mjs";
 import { ensureGeneratedFileDir } from "./lib/generated.mjs";
 import { defaultIndexPath, generatedNotice, openTarget } from "./lib/open.mjs";
 
@@ -68,6 +69,8 @@ if (args.json) {
     `Indexed ${s.files} files (${s.lines.toLocaleString()} lines), ${s.edges} imports, ${s.tests} tests\n` +
       (skipped ? `Skipped by name: ${skipped} — git-tracked files there are indexed as source\n` : "") +
       (vendor ? `Vendored by default: ${vendor} — \`vendor/** -linguist-vendored\` in .gitattributes indexes it as your own\n` : "") +
+      // The import count above is a floor, and this is by how much, where the source says so.
+      (unfollowedLine(index) ? `${unfollowedLine(index)}\n` : "") +
       `Languages: ${top}\n` +
       `Areas: ${index.areas.length}\n` +
       // Areas are directories; layers come from the import graph. Both are printed because a reader

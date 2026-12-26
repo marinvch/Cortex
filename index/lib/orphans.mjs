@@ -19,7 +19,7 @@
 // Missing a true orphan costs a suggestion nobody was obliged to act on. Inventing one costs trust
 // in every other line of the report, and eventually gets live code deleted.
 
-import { UNRESOLVED_LANGUAGES } from "./imports.mjs";
+import { blindLanguageSet } from "./imports.mjs";
 import { isEntrySource } from "./langs.mjs";
 import { textSource } from "./repo-text.mjs";
 
@@ -51,13 +51,14 @@ const DECLARATION_ONLY = /(^|\/)(package|module)-info\.java$|\.d\.[cm]?ts$/;
 
 /** Candidates by the import graph alone — the old definition, kept separate so it stays testable. */
 export function unimported(index) {
+  const blind = blindLanguageSet(index);
   return index.files.filter(
     (f) =>
       f.category === "code" &&
       !f.isTest &&
       !f.isEntry &&
       !DECLARATION_ONLY.test(f.path) &&
-      !UNRESOLVED_LANGUAGES.has(f.lang) &&
+      !blind.has(f.lang) &&
       (f.inbound ?? 0) === 0 &&
       (f.imports ?? []).length === 0,
   );

@@ -1,6 +1,10 @@
 // Import extraction, per language family. Regex-based on purpose: a context manager must run on
 // any repo without installing a parser toolchain per ecosystem. The cost is that dynamic or
 // computed imports are missed — that is a known, documented limit, not a silent one.
+//
+// The statements one pattern cannot hold (Python, Go, Rust, PHP) are read in lib/import-scan.mjs.
+
+import { goImports, phpImports, pythonImports, rustImports } from "./import-scan.mjs";
 
 const JS_PATTERNS = [
   /\bimport\s+[^'"()]*?\bfrom\s*['"]([^'"]+)['"]/g,
@@ -8,22 +12,6 @@ const JS_PATTERNS = [
   /\bexport\s+[^'"]*?\bfrom\s*['"]([^'"]+)['"]/g,
   /\brequire\s*\(\s*['"]([^'"]+)['"]\s*\)/g,
   /\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/g,
-];
-
-const PY_PATTERNS = [
-  /^\s*from\s+([.\w]+)\s+import\s+/gm,
-  /^\s*import\s+([.\w]+)/gm,
-];
-
-const GO_BLOCK = /import\s*\(([\s\S]*?)\)/g;
-const GO_SINGLE = /^\s*import\s+"([^"]+)"/gm;
-
-// `pub mod x;` and `pub(crate) mod x;` are how a library crate exposes its modules, so a pattern
-// matching only bare `mod x;` misses precisely the public surface of every lib crate. In ripgrep that
-// was three of the ignore crate's modules reported as unreferenced while lib.rs declared them.
-const RUST_PATTERNS = [
-  /^\s*(?:pub(?:\([^)]*\))?\s+)?use\s+crate::([\w:]+)/gm,
-  /^\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+(\w+)\s*;/gm,
 ];
 
 const SHELL_PATTERNS = [/^\s*(?:\.|source)\s+["']?([^\s"';]+)/gm];
@@ -65,7 +53,13 @@ function expandShellSpec(spec, assigns) {
 
 // `import a.b.C;` and `import static a.b.C.member;`. The static form names a member, not a file, so
 // resolution shortens the path until it lands on one — same problem Rust `use` has.
-const JAVA_PATTERNS = [/^\s*import\s+(?:static\s+)?([\w.]+)\s*;/gm];
+const JAVA_PATTERNS = [/^\s*import\s+(?:static\s+)?([\p{L}\p{N}_$.]+)\s*;/gmu];
+
+// `import a.b.*;` names a package, and `import static a.b.C.*;` a class's members. The second is an
+// edge to C. The first is not an edge to every class in the package: it becomes one per class the
+// code names, and only where the file's own package has no class of that name, because Java lets the
+// same package win over an on-demand import.
+const JAVA_WILDCARD = /^\s*import\s+(static\s+)?([\p{L}\p{N}_$.]+)\.\*\s*;/gmu;
 
 // A class in the same package is used with no import at all, so the import lines alone miss every
 // edge between a service and the repository, mapper and DTOs sitting beside it — 0 of 58 such
@@ -76,9 +70,9 @@ const JAVA_PATTERNS = [/^\s*import\s+(?:static\s+)?([\w.]+)\s*;/gm];
 // a member, never a sibling; a name the file imports or declares itself is not the sibling of the
 // same name. What survives is only a candidate — the resolver keeps it when `<dir>/Name.java`
 // exists, which is what stops `String` or `List` becoming an edge.
-const JAVA_STATEMENT = /\b(?:package|import)\s+(?:static\s+)?[\w.]+(?:\.\*)?\s*;/g;
-const JAVA_DECLARED = /\b(?:class|interface|enum|record)\s+([A-Z][\w$]*)/g;
-const JAVA_TYPE_NAME = /(?<![\w$.])([A-Z][\w$]*)/g;
+const JAVA_STATEMENT = /\b(?:package|import)\s+(?:static\s+)?[\p{L}\p{N}_$.]+(?:\.\*)?\s*;/gu;
+const JAVA_DECLARED = /\b(?:class|interface|enum|record)\s+(\p{Lu}[\p{L}\p{N}_$]*)/gu;
+const JAVA_TYPE_NAME = /(?<![\p{L}\p{N}_$.])(\p{Lu}[\p{L}\p{N}_$]*)/gu;
 
 /**
  * Java source with every comment, string, char and text-block literal replaced by a space.
@@ -129,10 +123,6 @@ function javaSamePackageNames(text, imports) {
   for (const m of code.matchAll(JAVA_TYPE_NAME)) if (!excluded.has(m[1])) names.add(m[1]);
   return [...names];
 }
-
-// `use Slim\Routing\Route;` — grouped and aliased forms both start this way, and the alias after
-// `as` is a local name rather than a path, so it is deliberately not captured.
-const PHP_PATTERNS = [/^\s*use\s+(?:function\s+|const\s+)?\\?([A-Za-z_][\w\\]*)/gm];
 
 // `require_relative 'x'` is path-relative; `require 'sinatra/base'` searches the load path, which in
 // practice is lib/. Both are captured here and told apart at resolution by the leading marker.
@@ -201,30 +191,26 @@ export function extractImports(text, lang) {
     case "svelte":
       return collect(text, JS_PATTERNS);
     case "python":
-      return collect(text, PY_PATTERNS);
-    case "go": {
-      const out = [];
-      GO_BLOCK.lastIndex = 0;
-      let m;
-      while ((m = GO_BLOCK.exec(text)) !== null) {
-        for (const line of m[1].split("\n")) {
-          const q = line.match(/"([^"]+)"/);
-          if (q) out.push(q[1]);
-        }
-      }
-      out.push(...collect(text, [GO_SINGLE]));
-      return out;
-    }
+      return pythonImports(text);
+    case "go":
+      return goImports(text);
     case "rust":
-      return collect(text, RUST_PATTERNS);
+      return rustImports(text);
     case "java": {
       // Same-package names are tagged `./Name` — "beside this file", as Ruby's require_relative is —
       // so the resolver can tell them from a dotted import without a second channel.
       const imports = collect(text, JAVA_PATTERNS);
-      return [...imports, ...javaSamePackageNames(text, imports).map((name) => `./${name}`)];
+      const names = javaSamePackageNames(text, imports);
+      const wild = [...text.matchAll(JAVA_WILDCARD)];
+      return [
+        ...imports,
+        ...wild.filter((m) => m[1]).map((m) => m[2]),
+        ...names.map((name) => `./${name}`),
+        ...new Set(wild.filter((m) => !m[1]).flatMap((m) => names.map((name) => `${m[2]}.*:${name}`))),
+      ];
     }
     case "php":
-      return collect(text, PHP_PATTERNS);
+      return phpImports(text);
     case "ruby": {
       // Tagged so the resolver can tell a path-relative require_relative from a load-path require;
       // `require 'x'` and `require_relative 'x'` mean different files from the same directory.
@@ -258,9 +244,19 @@ function normalize(parts) {
   return out;
 }
 
+/**
+ * A relative specifier joined to the importing file. A `..` that climbs out of the root stays in the
+ * answer, so it matches no file: dropping it, which this did, turned `../../shared/x` in an app
+ * indexed on its own into an edge to that app's own `shared/x`.
+ */
 function joinRel(fromPath, spec) {
-  const base = fromPath.split("/").slice(0, -1);
-  return normalize([...base, ...spec.split("/")]).join("/");
+  const out = [];
+  for (const p of [...fromPath.split("/").slice(0, -1), ...spec.split("/")]) {
+    if (p === "." || p === "") continue;
+    if (p === ".." && out.length && out.at(-1) !== "..") out.pop();
+    else out.push(p);
+  }
+  return out.join("/");
 }
 
 /**
@@ -554,6 +550,62 @@ export function resolveWorkspaceImport(spec, fileSet, packages) {
 }
 
 /**
+ * Resolve a Python import: `a.b`, `.a`, `.`, or `a.b:name` for `from a.b import name`.
+ *
+ * The `:name` form asks one question, whether `name` is a module inside that package, and it is
+ * answered beside the package the import really reached. A `name` that is a function or a class has
+ * no file and gives nothing. Without it `from shop import models` drew an edge to
+ * `shop/__init__.py` alone, so `models.py` read as unreferenced and as safe to change: a sample
+ * of public Python repos that was 272 of the 320 modules imported this way.
+ */
+export function resolvePythonImport(spec, fromPath, fileSet) {
+  const colon = spec.indexOf(":");
+  const name = colon < 0 ? null : spec.slice(colon + 1);
+  const pkg = colon < 0 ? spec : spec.slice(0, colon);
+  const at = (...parts) => parts.filter(Boolean).join("/");
+  // A package directory beats a module of the same name, as Python's own finder has it.
+  const module = (base) => [at(base, "__init__.py"), base && `${base}.py`].find((c) => c && fileSet.has(c)) ?? null;
+  const dirs = fromPath.split("/").slice(0, -1);
+
+  if (pkg.startsWith(".")) {
+    const up = pkg.match(/^\.+/)[0].length - 1;
+    if (up > dirs.length) return null; // climbs out of the repo
+    const base = at(...dirs.slice(0, dirs.length - up), pkg.slice(up + 1).replace(/\./g, "/"));
+    if (name === null) return module(base);
+    if (base && !fileSet.has(at(base, "__init__.py")) && fileSet.has(`${base}.py`)) return null;
+    return module(at(base, name));
+  }
+
+  // Where an absolute import may start: the repo root, `src/`, and the nearest ancestor that is not
+  // itself a package (no `__init__.py`), which is where a project whose packages sit in a
+  // subdirectory — `backend/app/…`, imported as `app.…` — runs from. Only such a directory is tried:
+  // inside a package, Python 3 has no implicit relative import, so `import logging` there is the
+  // standard library, never a `logging.py` beside it (#630).
+  const asPath = pkg.replace(/\./g, "/");
+  const roots = ["", "src"];
+  for (let i = dirs.length; i > 0; i--) {
+    const root = dirs.slice(0, i).join("/");
+    if (fileSet.has(`${root}/__init__.py`)) continue;
+    roots.push(root);
+    break;
+  }
+  for (const root of roots) {
+    const base = at(root, asPath);
+    if (name === null) {
+      const hit = module(base);
+      if (hit) return hit;
+      continue;
+    }
+    // The first root holding the package answers for its names; another root's package is another one.
+    const owner = module(base);
+    if (owner === `${base}.py`) return null;
+    const hit = module(at(base, name));
+    if (hit || owner) return hit;
+  }
+  return null;
+}
+
+/**
  * Resolve a specifier to a path inside the repo, or null when it is external (a package) or
  * unresolvable. `fileSet` is a Set of every root-relative path in the index.
  */
@@ -579,37 +631,7 @@ export function resolveImport(spec, fromPath, fileSet, lang) {
     return null;
   }
 
-  if (lang === "python") {
-    if (spec.startsWith(".")) {
-      const up = spec.match(/^\.+/)[0].length;
-      const rest = spec.slice(up).replace(/\./g, "/");
-      const base = fromPath.split("/").slice(0, -up);
-      const target = normalize([...base, ...rest.split("/")]).join("/");
-      for (const cand of [`${target}.py`, `${target}/__init__.py`]) {
-        if (fileSet.has(cand)) return cand;
-      }
-      return null;
-    }
-    const asPath = spec.replace(/\./g, "/");
-    for (const cand of [`${asPath}.py`, `${asPath}/__init__.py`, `src/${asPath}.py`]) {
-      if (fileSet.has(cand)) return cand;
-    }
-    // A project whose packages sit in a subdirectory — `backend/app/…`, imported as `app.…` — runs
-    // with that subdirectory on sys.path. The nearest ancestor that is not itself a package (no
-    // `__init__.py`) is that source root. Only such a directory is tried: inside a package, Python 3
-    // has no implicit relative import, so `import logging` there is the standard library, never a
-    // `logging.py` beside it (#630).
-    const dirs = fromPath.split("/").slice(0, -1);
-    for (let i = dirs.length; i > 0; i--) {
-      const root = dirs.slice(0, i).join("/");
-      if (fileSet.has(`${root}/__init__.py`)) continue;
-      for (const cand of [`${root}/${asPath}.py`, `${root}/${asPath}/__init__.py`]) {
-        if (fileSet.has(cand)) return cand;
-      }
-      break;
-    }
-    return null;
-  }
+  if (lang === "python") return resolvePythonImport(spec, fromPath, fileSet);
 
   if (lang === "shell") {
     const cleaned = spec.replace(/^\$\{?[A-Za-z_][A-Za-z0-9_]*\}?\//, "");
@@ -655,11 +677,64 @@ export function resolveImport(spec, fromPath, fileSet, lang) {
 // imports.test.mjs fails if a code language has neither.
 export const UNRESOLVED_LANGUAGES = new Set(["kotlin", "csharp", "swift", "scala", "elixir", "c", "cpp"]);
 
+/** An import as a person reads it: the resolver's own tags off. */
+export const plainImport = (spec) => String(spec).replace(/^(?:dynamic|inc|dir|path|ext):(?::)?/, "");
+
+/**
+ * The languages this index's graph says nothing about: those with no resolver at all, and those
+ * where this repo held in-repo imports and not one could be followed (`stats.unresolved`).
+ *
+ * The second half is a fact about the REPO. Go resolves, except where no go.mod names a module; PHP
+ * resolves, except where composer.json maps no namespace. Reported as resolved, such a repo told its
+ * reader that nothing depends on anything. An index built before the field existed has no rows.
+ */
+export function blindLanguageSet(index) {
+  return new Set([...UNRESOLVED_LANGUAGES, ...(index.stats?.unresolved ?? []).filter((r) => !r.resolved).map((r) => r.lang)]);
+}
+
+/** Of those, the ones `files` are written in, sorted. `files` defaults to the whole index. */
+export function blindLanguages(index, files = index.files) {
+  const blind = blindLanguageSet(index);
+  return [...new Set(files.filter((f) => f?.category === "code" && blind.has(f.lang)).map((f) => f.lang))].sort();
+}
+
+/**
+ * One line naming the in-repo imports no edge was drawn for, or null when there are none. Every
+ * report that prints the number of imports prints this beside it.
+ */
+export function unfollowedLine(index) {
+  const rows = index.stats?.unresolved ?? [];
+  if (!rows.length) return null;
+  const parts = rows.map((r) => `${r.lang} ${r.imports} in ${r.files} file${r.files === 1 ? "" : "s"} (e.g. ${r.examples[0]})`);
+  return `In-repo imports not followed: ${parts.join("; ")}`;
+}
+
 /** The module path declared by a go.mod, or null. `module github.com/x/y` → `github.com/x/y`. */
 export function goModulePath(goModText) {
   if (!goModText) return null;
   const m = goModText.match(/^\s*module\s+(\S+)/m);
   return m ? m[1] : null;
+}
+
+/** `use` directories of a go.work and the local `replace` targets of a go.mod or go.work. */
+export function goDirectives(text) {
+  const uses = [];
+  const replaces = [];
+  let block = null;
+  for (const raw of String(text ?? "").split("\n")) {
+    const line = raw.replace(/\/\/.*$/, "").trim();
+    if (!line) continue;
+    if (line === ")") { block = null; continue; }
+    const open = /^(\w+)\s*\($/.exec(line);
+    if (open) { block = open[1]; continue; }
+    const m = block ? [null, block, line] : /^(\w+)\s+(.+)$/.exec(line);
+    if (!m) continue;
+    const rest = m[2].replace(/["`]/g, "").trim();
+    if (m[1] === "use") uses.push(rest);
+    const r = m[1] === "replace" ? /^(\S+)(?:\s+\S+)?\s*=>\s*(\.\.?(?:\/\S*)?)$/.exec(rest) : null;
+    if (r) replaces.push({ name: r[1], path: r[2] });
+  }
+  return { uses, replaces };
 }
 
 /**
@@ -740,6 +815,22 @@ export function resolveJavaImport(spec, fileSet, sourceRoots = []) {
   return null;
 }
 
+/** Java: `pkg.*:Name` — the class `Name` in an on-demand imported package, when the repo has it. */
+export function resolveJavaWildcard(spec, fromPath, fileSet, sourceRoots = []) {
+  const [pkg, name] = spec.split(".*:");
+  // The file's own package wins over an on-demand import, and its edge is already drawn.
+  if (resolveJavaSamePackage(name, fromPath, fileSet, sourceRoots)) return null;
+  const dir = pkg.replace(/\./g, "/");
+  // `import a.b.C.*;` takes nested classes out of a class, so the class is the file.
+  for (const rel of [`${dir}/${name}.java`, `${dir}.java`]) {
+    for (const root of sourceRoots) {
+      const cand = root ? `${root}/${rel}` : rel;
+      if (fileSet.has(cand)) return cand;
+    }
+  }
+  return null;
+}
+
 /**
  * Java: a class named with no import, resolved within the file's own package — the `./Name` the
  * extractor tags. First beside the file; then, because `src/test/java/com/x/FooTest.java` and
@@ -748,7 +839,7 @@ export function resolveJavaImport(spec, fileSet, sourceRoots = []) {
  * sees is a build-file question this does not model.
  */
 export function resolveJavaSamePackage(name, fromPath, fileSet, sourceRoots = []) {
-  if (!/^[A-Z][\w$]*$/.test(name)) return null;
+  if (!/^\p{Lu}[\p{L}\p{N}_$]*$/u.test(name)) return null;
   const cut = fromPath.lastIndexOf("/");
   const dir = cut < 0 ? "" : fromPath.slice(0, cut);
   const beside = dir ? `${dir}/${name}.java` : `${name}.java`;
@@ -763,6 +854,8 @@ export function resolveJavaSamePackage(name, fromPath, fileSet, sourceRoots = []
   return fileSet.has(cand) ? cand : null;
 }
 
+const inSet = (path, fileSet) => (fileSet.has(path) ? path : null);
+
 /**
  * PHP: PSR-4 maps a namespace prefix to a directory, and composer.json declares it. Manifest-driven
  * rather than guessed, which is the same reason Go reads go.mod.
@@ -770,8 +863,18 @@ export function resolveJavaSamePackage(name, fromPath, fileSet, sourceRoots = []
  * `prefixes` is [namespacePrefix, dir] pairs, longest prefix first — `Slim\Routing\` must beat
  * `Slim\` when both are declared. A namespace with no declared prefix is a vendor package.
  */
-export function resolvePhpImport(spec, fileSet, prefixes = []) {
+export function resolvePhpImport(spec, fileSet, prefixes = [], fromPath = "") {
   if (!spec) return null;
+  // `dir:` is anchored to this file (`__DIR__`). `inc:` is not: PHP tries the include path, the
+  // working directory, then the including file's own directory. The last is the one the source
+  // fixes, so it is tried first, and the repo root stands in for the working directory.
+  if (spec.startsWith("dir:")) return inSet(joinRel(fromPath, spec.slice(4)), fileSet);
+  if (spec.startsWith("inc:")) {
+    const path = spec.slice(4);
+    if (path.startsWith("/")) return null;
+    return inSet(joinRel(fromPath, path), fileSet) ?? inSet(joinRel("", path), fileSet);
+  }
+  if (spec.startsWith("dynamic:")) return null;
   const ns = spec.replace(/^\\+/, "");
   for (const [prefix, dir] of prefixes) {
     if (!ns.startsWith(prefix)) continue;
@@ -802,8 +905,66 @@ export function resolveRubyImport(spec, fromPath, fileSet, loadPaths = []) {
   return null;
 }
 
-export function resolveRustImport(spec, fromPath, fileSet, crateRoots = []) {
+/**
+ * A `use`, whose first segment says where it starts: `crate::`, `self::`, `super::` or `ext::name`.
+ *
+ * The path is walked down from there, longest first, because its last segment is usually an item and
+ * only the file list knows where the modules stop. When no module matches, the item lives in the
+ * module the walk started from: `use super::Config` is an edge to the parent's file, and
+ * `use crate::Config` to the crate root's, which is where a crate's most used types tend to sit.
+ *
+ * `crates` maps a workspace crate's name, from its Cargo.toml, to its root file. Any other `ext::`
+ * name is a dependency.
+ */
+function resolveRustUse(spec, fromPath, fileSet, crateRoots, crates) {
+  const segs = spec.split("::").filter(Boolean);
+  const start = segs.shift();
+  const under = (dir, rel) => [dir, rel].filter(Boolean).join("/");
+  const down = (dir, path) => {
+    for (let n = path.length; n > 0; n--) {
+      const base = under(dir, path.slice(0, n).join("/"));
+      for (const cand of [`${base}.rs`, `${base}/mod.rs`]) if (fileSet.has(cand)) return cand;
+    }
+    return null;
+  };
+  // Two root files in one directory are two crates, and nothing here says which one this module is in.
+  const rootFile = (dir) => {
+    const found = ["lib.rs", "main.rs"].map((n) => under(dir, n)).filter((c) => fileSet.has(c));
+    return found.length === 1 ? found[0] : null;
+  };
+  const cut = fromPath.lastIndexOf("/");
+  const ownDir = cut < 0 ? "" : fromPath.slice(0, cut);
+
+  if (start === "crate") {
+    // cargo builds each file directly in tests/, benches/, examples/ and src/bin/ as its own crate.
+    const root = /(^|\/)src\/bin$/.test(ownDir) ? ownDir : crateRoots.find((r) => r === "" || fromPath.startsWith(`${r}/`));
+    const hit = down(root ?? ownDir, segs);
+    return hit ?? (root === undefined || root === ownDir && /(^|\/)src\/bin$/.test(ownDir) ? null : rootFile(root));
+  }
+  if (start === "ext") {
+    const crate = crates.get(segs.shift());
+    if (!crate) return null;
+    const dir = crate.includes("/") ? crate.slice(0, crate.lastIndexOf("/")) : "";
+    return down(dir, segs) ?? crate;
+  }
+  let dir = rustModuleDir(fromPath);
+  if (start === "self") return down(dir, segs);
+  for (;;) {
+    if (crateRoots.includes(dir)) return null; // above the crate root there is nothing
+    dir = dir.includes("/") ? dir.slice(0, dir.lastIndexOf("/")) : "";
+    if (segs[0] !== "super") break;
+    segs.shift();
+  }
+  const hit = down(dir, segs);
+  if (hit) return hit;
+  if (crateRoots.includes(dir)) return rootFile(dir);
+  return dir ? [`${dir}.rs`, `${dir}/mod.rs`].find((c) => fileSet.has(c)) ?? null : null;
+}
+
+export function resolveRustImport(spec, fromPath, fileSet, crateRoots = [], crates = new Map()) {
   if (!spec) return null;
+  if (spec.startsWith("path:")) return inSet(joinRel(fromPath, spec.slice(5)), fileSet);
+  if (/^(?:crate|self|super|ext)(?:::|$)/.test(spec)) return resolveRustUse(spec, fromPath, fileSet, crateRoots, crates);
   const segs = spec.split("::").filter(Boolean);
   if (!segs.length) return null;
 

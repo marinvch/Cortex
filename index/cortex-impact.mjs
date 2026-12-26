@@ -42,7 +42,7 @@ import { resolve } from "node:path";
 import { impactOf, groupUnknown } from "./lib/impact.mjs";
 import { overlapOf, parseChangeList } from "./lib/overlap.mjs";
 import { sizeTask } from "./lib/sizing.mjs";
-import { UNRESOLVED_LANGUAGES } from "./lib/imports.mjs";
+import { blindLanguages, unfollowedLine } from "./lib/imports.mjs";
 import { openTarget } from "./lib/open.mjs";
 import { branchChanges, changedFiles, failureLines, normalizeChangedPath } from "./lib/changed.mjs";
 import { buildCoverage } from "./lib/coverage.mjs";
@@ -215,7 +215,7 @@ if (!r.affected.length) {
   // of them is about the repo. Pointed at a Go repo before its resolver existed, this printed the
   // first for a file the whole framework depends on.
   const byPath = new Map(index.files.map((f) => [f.path, f]));
-  const blind = [...new Set(r.changed.map((c) => byPath.get(c)?.lang).filter((l) => UNRESOLVED_LANGUAGES.has(l)))];
+  const blind = blindLanguages(index, r.changed.map((c) => byPath.get(c)));
   if (blind.length) {
     console.log(`\nCortex cannot resolve ${blind.join(", ")} imports, so it has no graph for these files.`);
     console.log(`This is not "nothing depends on them" — it is "Cortex did not look". Find the`);
@@ -225,6 +225,7 @@ if (!r.affected.length) {
   console.log(`\nNothing in the index imports these.`);
   console.log(`That is a floor, not a proof: imports are resolved by convention, so a dynamically`);
   console.log(`loaded or framework-discovered dependent would not appear here.`);
+  if (unfollowedLine(index)) console.log(`${unfollowedLine(index)}.`);
   process.exit(0);
 }
 
@@ -306,7 +307,7 @@ function reportOverlap(o) {
 
   if (!o.overlap.length && !o.collisions.length) {
     const byPath = new Map(index.files.map((f) => [f.path, f]));
-    const blind = [...new Set([...o.mine, ...o.theirs].map((p) => byPath.get(p)?.lang).filter((l) => UNRESOLVED_LANGUAGES.has(l)))];
+    const blind = blindLanguages(index, [...o.mine, ...o.theirs].map((p) => byPath.get(p)));
     console.log(`\nNo file is in both change sets, and no import edge joins them.`);
     if (blind.length) {
       console.log(`Cortex cannot resolve ${blind.join(", ")} imports, so for those files this is "Cortex did not look",`);

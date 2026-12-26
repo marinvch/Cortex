@@ -33,7 +33,7 @@ import { list as listMemory } from "../../core/memory.js";
 import { readOtherAgents, setupPaths } from "./other-agents.mjs";
 import { sharedPluginStatus, teamServed } from "./shared-plugin.mjs";
 import { TEAM_STAMPS, teamState } from "./team.mjs";
-import { GUARD_SCRIPT, GUARD_SCRIPT_REL, guardsStatus } from "./guards.mjs";
+import { GUARD_SCRIPT, GUARD_SCRIPT_REL, gitBashMissing, guardsStatus } from "./guards.mjs";
 import { LOG_REL, LOG_SCRIPT, LOG_SCRIPT_REL, safeToRunStatus } from "./safe-to-run.mjs";
 
 // Where the safe-to-run row writes its list: a subsection of the verification block (#715).
@@ -135,6 +135,10 @@ const onGitHubActions = (s) => s.ci === ".github/workflows" || (!s.ci && Boolean
 // format-changed.sh a formatter to run. Nothing else — these run on every edit, so a test command is
 // not their work. Tests run from the `task-tests` row and the fast check from `stop-check` (ADR 0034).
 const hooksHaveWork = (s) => s.protectedPaths.length > 0 || s.formatters.length > 0;
+
+// A Windows machine with no Git Bash cannot run a stamped hook (`gitBashMissing`, guards.mjs), so the
+// rows that stamp one wait there rather than stamp what its first session would trip over.
+const NEEDS_GIT_BASH = "Git for Windows on this machine — the hook is a Bash script, and without Git Bash Claude Code runs it in PowerShell, where it fails";
 
 // The team row's evidence: what is offered, what already plays a role and by which agent, and what
 // waits. Agents are named by their `name`, the identity Claude Code uses, never by file.
@@ -968,6 +972,8 @@ export function readLoopState(root, index = null, overrides = {}) {
     subagents: nonEmptyDir(root, ".claude/agents"),
     // Settings may exist without a hooks block; the gate is the block, not the file. A block holding
     // only the guards row's hook or the refusal log is that row's, and does not serve this one.
+    // This machine, not the repo: the one fact here that two teammates can answer differently.
+    gitBashMissing: gitBashMissing(),
     hooks: /"hooks"\s*:/.test(settings) && !onlyGuardHook(settings),
     taskTests: runsHook(root, settings, "TaskCompleted", "run-tests.sh"),
     stopCheck: runsHook(root, settings, "Stop", "check-on-stop.sh"),
@@ -1254,8 +1260,16 @@ export const LOOP_ARTIFACTS = [
     // hooks block already on disk does not make it served: counting it would report the same no-op
     // stamp as closed that this condition exists to stop writing.
     present: (s) => s.hooks && hooksHaveWork(s),
-    when: (s) => hooksHaveWork(s),
-    needs: ["a generated path or lockfile to protect, or a declared formatter — without either, both hooks would do nothing"],
+    when: (s) => hooksHaveWork(s) && !s.gitBashMissing,
+    needs: (s) => [
+      !hooksHaveWork(s) && "a generated path or lockfile to protect, or a declared formatter — without either, both hooks would do nothing",
+      s.gitBashMissing && NEEDS_GIT_BASH,
+    ],
+    // A committed hook reaches machines this one cannot see (docs/reference/what-lands.md, Hooks on Windows).
+    effect: (s) =>
+      !hooksHaveWork(s) ? null :
+      "Everyone who opens this repo in Claude Code on Windows needs Git for Windows (Git Bash). Without it Claude Code runs " +
+      "protected-paths.sh in PowerShell, where it fails, and every edit is blocked until it is installed.",
     why: (s) => {
       const fmt = s.formatters.length
         ? `after-edit formatting with ${s.formatters.map((f) => f.command.split(" ").find((w) => !/^(npx|--)/.test(w))).join(", ")}`
@@ -1288,8 +1302,11 @@ export const LOOP_ARTIFACTS = [
     // Only a command that exits: the detection already passes a watcher over for a one-shot sibling,
     // and gives none when there is no such sibling. A hook calling a command the repo lacks fails on
     // its first run.
-    when: (s) => Boolean(s.commands.test),
-    needs: ["a test command that runs once and exits — a watch script would hold the task until the hook timed out"],
+    when: (s) => Boolean(s.commands.test) && !s.gitBashMissing,
+    needs: (s) => [
+      !s.commands.test && "a test command that runs once and exits — a watch script would hold the task until the hook timed out",
+      s.gitBashMissing && NEEDS_GIT_BASH,
+    ],
     // TaskCompleted fires on TaskUpdate and for an agent-team teammate, never for a subagent finishing
     // (core/claude-code.js, hook.task-completed.fires-on). Cortex's team roles are subagents, so the
     // row says so rather than promising to hold their work.
@@ -1314,8 +1331,11 @@ export const LOOP_ARTIFACTS = [
     template: "settings.stop-check.json",
     stamps: [{ path: ".claude/hooks/check-on-stop.sh", template: "loop/check-on-stop.sh" }],
     present: (s) => s.stopCheck,
-    when: (s) => Boolean(s.fastCheck),
-    needs: ["a typecheck or lint command — Stop fires after every response, so it runs only a check that is fast and exits"],
+    when: (s) => Boolean(s.fastCheck) && !s.gitBashMissing,
+    needs: (s) => [
+      !s.fastCheck && "a typecheck or lint command — Stop fires after every response, so it runs only a check that is fast and exits",
+      s.gitBashMissing && NEEDS_GIT_BASH,
+    ],
     why: (s) =>
       s.fastCheck
         ? `\`${s.fastCheck.command}\` (the ${s.fastCheck.kind}) runs before a turn ends, and only when the ` +
@@ -1366,15 +1386,19 @@ export const LOOP_ARTIFACTS = [
       "The rules refuse rm -rf and Remove-Item only of /, ~, ., .. and .git written plainly, so rm -rf node_modules still runs, and so does a delete " +
       "of any other path, spelled any way, unless you take the hook. The hook is a " +
       "separate yes/no: it refuses the same actions however they are spelled, and a command that only mentions one, and " +
-      "while it is in .claude/settings.json a /ship or /steward watch does not start in this repo; on Windows it needs Git Bash. Removing the entries " +
+      "while it is in .claude/settings.json a /ship or /steward watch does not start in this repo, and everyone who opens it on Windows needs Git for Windows, or every shell call there is blocked. " +
+      "Deleting a repository or a file through any MCP server is denied too. Removing the entries " +
       "from .claude/settings.json undoes it.",
     brief:
       "Run the row's `command` as it is, never write these files by hand: it merges the deny entries, plus the detected " +
       "stack's, into .claude/settings.json, keeps every other key, and writes nothing if it refuses the file. The hook is " +
       "its own yes/no in the confirmation, unticked by default: `[ ] hook — refuses these actions however they are spelled; " +
-      "a /ship or /steward watch will not start in this repo`. Only a yes adds --hook, which stamps " +
+      "a /ship or /steward watch will not start in this repo; Windows needs Git for Windows`. Only a yes adds --hook, which stamps " +
       ".claude/hooks/guard-irreversible.sh first. Exit 3 means that script is already there and Cortex did not write it: " +
-      "show the diff and ask, and on a yes add --force. Say the row's `effect` in the offer, and that a rule nobody may " +
+      "show the diff and ask, and on a yes add --force. Exit 4 means this Windows machine has no Git Bash: say so and leave the hook out. " +
+      "One more yes/no, unticked by default: `[ ] ask first — merging, pushing or starting a workflow through a GitHub MCP server " +
+      "asks you, and an unattended session waits there`. Only a yes adds --ask-mcp. " +
+      "Say the row's `effect` in the offer, and that a rule nobody may " +
       "break belongs on the git host too: branch protection and required checks hold where these files are not read.",
   },
   {

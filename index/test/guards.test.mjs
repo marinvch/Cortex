@@ -14,7 +14,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { tempDir } from "./tmp.mjs";
-import { BASE_DENY, GUARD_HOOK, GUARD_SCRIPT_REL, guardsStatus, mergeGuards, powershellTwin, wantedDeny } from "../lib/guards.mjs";
+import { BASE_DENY, GUARD_HOOK, GUARD_SCRIPT_REL, MCP_ASK, gitBash, gitBashMissing, guardsStatus, mergeGuards, powershellTwin, wantedDeny } from "../lib/guards.mjs";
 import { loopPlan, readLoopState } from "../lib/loop.mjs";
 import { buildIndex } from "../lib/build.mjs";
 import { claudeSetupFindings } from "../lib/claude-setup.mjs";
@@ -59,6 +59,7 @@ function fingerprint(root, rel = "") {
 test("the template and the code hold the same deny list and the same hook", () => {
   const t = JSON.parse(readFileSync(TEMPLATE, "utf8"));
   assert.deepEqual(t.permissions.deny, [...BASE_DENY]);
+  assert.deepEqual(t.permissions.ask, [...MCP_ASK]);
   assert.deepEqual(t.hooks.PreToolUse, [GUARD_HOOK]);
   assert.deepEqual(Object.keys(t).sort(), ["//", "hooks", "permissions"]);
   // The entries the issue names. `Bash(rm -rf /)` is not one of them any more: it refused
@@ -111,7 +112,7 @@ test("a committed .env below the root gets a rule of its own, and the finding cl
   assert.equal(envFinding(root, index), undefined);
   assert.equal(row(loopPlan(root, index)).bucket, "present");
   // Run through bash, quoted, and blocking when the script crashes — as every other loop hook is.
-  assert.match(GUARD_HOOK.hooks[0].command, /^bash "\$\{CLAUDE_PROJECT_DIR\}\/\.claude\/hooks\/guard-irreversible\.sh" \|\| exit 2$/);
+  assert.match(GUARD_HOOK.hooks[0].command, /^bash "\$\{CLAUDE_PROJECT_DIR\}\/\.claude\/hooks\/guard-irreversible\.sh" \|\| exit 2 # .*Git for Windows/);
   // Both shell tools: where PowerShell is on, Claude Code on Windows routes shell commands through it,
   // and a hook that matches only Bash never fires there.
   assert.equal(GUARD_HOOK.matcher, "Bash|PowerShell");
@@ -394,4 +395,91 @@ test("upgrading what 3.3.0 merged keeps the record exact: cortex remove gives ba
   applyRemoval(root, planRemoval(root));
   assert.equal(readFileSync(join(root, ".claude/settings.json"), "utf8"), before);
   assert.ok(!existsSync(join(root, GUARD_SCRIPT_REL)));
+});
+// --- GitHub's MCP tools, which no shell rule sees ---------------------------------------------------
+
+test("a repository or a file deleted through any MCP server is denied, and merging or pushing through one asks only on a yes of its own", () => {
+  assert.deepEqual(BASE_DENY.filter((d) => d.startsWith("mcp__")), ["mcp__*__delete_repository", "mcp__*__delete_file"]);
+  assert.deepEqual([...MCP_ASK], ["mcp__*__merge_pull_request", "mcp__*__push_files", "mcp__*__create_or_update_file", "mcp__*__actions_run_trigger"]);
+  const root = repo({ ".claude/settings.json": '{ "permissions": { "ask": ["Bash(npm publish *)"] } }\n' });
+  const plain = run(root, "--write");
+  assert.equal(plain.status, 0, plain.stderr);
+  assert.deepEqual(settingsOf(root).permissions.ask, ["Bash(npm publish *)"], "no ask rule without --ask-mcp");
+  assert.match(plain.stdout, /--ask-mcp/, "and the output says it can be had");
+  assert.equal(row(loopPlan(root, null)).bucket, "present", "declining the ask rules leaves the row served");
+  const asked = run(root, "--write", "--ask-mcp");
+  assert.equal(asked.status, 0, asked.stderr);
+  assert.deepEqual(settingsOf(root).permissions.ask, ["Bash(npm publish *)", ...MCP_ASK]);
+  assert.match(asked.stdout, /waits for an answer/, "it says what an unattended session does");
+  const once = fingerprint(root);
+  assert.equal(run(root, "--write", "--ask-mcp").status, 0);
+  assert.deepEqual(fingerprint(root), once);
+  assert.equal(run(root, "--ask-mcp").status, 1, "--ask-mcp without --write is a bad argument");
+});
+
+test("the ask rules merge into every shape of file, and one that is not an array is refused", () => {
+  for (const text of [null, "{}\n", '{ "permissions": {} }\n', '{ "permissions": { "deny": [] } }\n']) {
+    const m = mergeGuards(text, { ask: MCP_ASK });
+    const p = JSON.parse(m.text).permissions;
+    assert.deepEqual([p.deny, p.ask], [[...BASE_DENY], [...MCP_ASK]], String(text));
+    assert.deepEqual(m.addedAsk, [...MCP_ASK]);
+    assert.equal(m.steps.at(-1), m.text);
+  }
+  const root = repo({ ".claude/settings.json": '{"permissions": {"ask": "Bash(x)"}}' });
+  const before = fingerprint(root);
+  assert.equal(run(root, "--write", "--ask-mcp").status, 2);
+  assert.deepEqual(fingerprint(root), before);
+});
+
+test("cortex remove takes the ask rules out again and gives back the bytes from before", async () => {
+  const before = '{\n  "permissions": { "ask": ["Bash(npm publish *)"] }\n}\n';
+  const root = repo({ ".claude/settings.json": before });
+  assert.equal(run(root, "--write", "--ask-mcp").status, 0);
+  const { applyRemoval, planRemoval } = await import("../../core/delivery.js");
+  applyRemoval(root, planRemoval(root));
+  assert.equal(readFileSync(join(root, ".claude/settings.json"), "utf8"), before);
+});
+
+// --- Windows without Git Bash -----------------------------------------------------------------------
+
+// Claude Code runs a shell-form hook in PowerShell there, where `bash` is not found, and the hook
+// blocks every call it matches. So the hook is not written from a machine that cannot run it.
+test("Git Bash is found where Claude Code is told it is, in its install folders and beside git, and WSL's bash is not it", () => {
+  const win = (files, env = {}) => gitBash({ platform: "win32", env, exists: (p) => files.includes(p.replace(/\\/g, "/")) });
+  const PF = { ProgramFiles: "C:\\Program Files", LOCALAPPDATA: "C:\\Users\\dev\\AppData\\Local" };
+  assert.ok(win(["C:/Program Files/Git/bin/bash.exe"], PF));
+  assert.ok(win(["C:/Users/dev/AppData/Local/Programs/Git/bin/bash.exe"], PF), "a per-user install");
+  assert.ok(win(["D:/tools/bash.exe"], { CLAUDE_CODE_GIT_BASH_PATH: "D:\\tools\\bash.exe" }), "the path Claude Code is given");
+  assert.equal(win([], { CLAUDE_CODE_GIT_BASH_PATH: "D:\\gone\\bash.exe" }), null);
+  assert.ok(win(["D:/Git/cmd/git.exe", "D:/Git/bin/bash.exe"], { Path: "C:\\Windows;D:\\Git\\cmd" }), "beside a git on the PATH, whatever its case");
+  assert.equal(win(["C:/Windows/System32/bash.exe"], { PATH: "C:\\Windows\\System32" }), null, "WSL's launcher");
+  assert.equal(win([], {}), null);
+  assert.equal(gitBashMissing({ platform: "win32", env: {}, exists: () => false }), true);
+  for (const platform of ["linux", "darwin"]) assert.equal(gitBashMissing({ platform, env: {}, exists: () => false }), false, platform);
+});
+
+test("--hook on a Windows machine with no Git Bash is refused with nothing written, and the deny rules still go in", { skip: process.platform !== "win32" && "reads this machine as Windows" }, () => {
+  const root = repo({ ".env": "A=1\n" });
+  const before = fingerprint(root);
+  const bare = { SystemRoot: process.env.SystemRoot, PATH: "C:\\Windows\\System32", TEMP: process.env.TEMP, TMP: process.env.TMP };
+  const go = (...args) => spawnSync(process.execPath, [CLI, root, ...args], { encoding: "utf8", env: bare });
+  const r = go("--write", "--hook");
+  assert.equal(r.status, 4, r.stdout + r.stderr);
+  assert.match(r.stderr, /Git for Windows/);
+  assert.match(r.stderr, /CLAUDE_CODE_GIT_BASH_PATH/);
+  assert.deepEqual(fingerprint(root), before);
+  assert.equal(go("--write").status, 0);
+});
+
+test("the loop waits with every hook row on a Windows machine with no Git Bash, and says what it needs", () => {
+  const root = repo({ "package-lock.json": "{}", "package.json": JSON.stringify({ scripts: { test: "node --test", lint: "eslint ." } }) });
+  const index = { files: [{ path: "src/a.js" }], stats: { files: 1 } };
+  const ids = ["hooks", "task-tests", "stop-check"];
+  const find = (plan, bucket) => plan[bucket].filter((e) => ids.includes(e.id));
+  assert.equal(find(loopPlan(root, index, { gitBashMissing: false }), "missing").length, 3);
+  const waiting = find(loopPlan(root, index, { gitBashMissing: true }), "blocked");
+  assert.deepEqual(waiting.map((e) => e.id), ids);
+  for (const e of waiting) assert.match(e.needs.join(" "), /Git for Windows/, e.id);
+  const row = loopPlan(root, index, { gitBashMissing: false }).missing.find((e) => e.id === "hooks");
+  assert.match(row.effect, /every edit is blocked/, "the offer says what it asks of a teammate on Windows");
 });

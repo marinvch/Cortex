@@ -324,7 +324,7 @@ test("the Claude Ship rules are sourced, and nothing Cortex stamps collides with
   assert.match(guardsRow, /cortex-guards\.mjs" \. --write`/, "the row's command does not add the hook");
   const cli = readFileSync(repo("index/cortex-guards.mjs"), "utf8").replace(/"\s*\+\s*"/g, "").replace(/\s+/g, " ");
   assert.match(cli, /\/ship or \/steward watch from starting/, "the CLI says so wherever it offers the hook");
-  assert.match(readFileSync(repo("index/lib/guards.mjs"), "utf8"), /export function mergeGuards\(text, \{ deny = BASE_DENY, hook = false \}/);
+  assert.match(readFileSync(repo("index/lib/guards.mjs"), "utf8"), /export function mergeGuards\(text, \{ deny = BASE_DENY, hook = false, ask = \[\] \}/);
   for (const { from, m } of matchers.filter((x) => !guards.includes(x))) {
     const all = m === "" || m === "*";
     for (const tool of ["Bash", "PowerShell"]) {

@@ -6,6 +6,7 @@ import { parseSource } from "../../core/source.js";
 import { ensureGitignored } from "../../core/gitignore.js";
 import { ensureIdentity, teamCloneDir, destinationRefusal } from "./gitsync.js";
 import { assertDestination } from "../../core/destinations.js";
+import { parseJson } from "./text.js";
 
 function git(cwd, args) {
   return execFileSync("git", args, { cwd, stdio: ["ignore", "pipe", "pipe"] }).toString();
@@ -44,7 +45,7 @@ export function readTeamSource(cloneDir) {
   if (!existsSync(path)) return null;
   let doc;
   try {
-    doc = JSON.parse(readFileSync(path, "utf8"));
+    doc = parseJson(readFileSync(path, "utf8"));
   } catch (e) {
     throw new Error(`${TEAM_JSON} in the team-brain is not valid JSON (${e.message}); fix it there and run again`);
   }
@@ -152,7 +153,7 @@ export function seedTeamBrain(cloneDir, { name, projects = [], source = null, in
     const teamJson = join(cloneDir, TEAM_JSON);
     let doc = {};
     if (existsSync(teamJson)) {
-      try { doc = JSON.parse(readFileSync(teamJson, "utf8")) ?? {}; } catch { doc = {}; }
+      try { doc = parseJson(readFileSync(teamJson, "utf8")) ?? {}; } catch { doc = {}; }
     }
     if (source) doc.source = source;
     if (integ) {

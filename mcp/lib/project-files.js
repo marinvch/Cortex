@@ -33,6 +33,7 @@ import { isRepoMode } from "./mode.js";
 import { slugify } from "./slug.js";
 import { CLONE_MARKER, cloneTeamBrain, readTeamSource, writeConnector } from "./team.js";
 import { openVault } from "./vault.js";
+import { byText } from "./text.js";
 
 /** A project-file operation that was declined, with a `code` a caller can branch on. */
 export class ProjectFileRefused extends Error {
@@ -121,7 +122,7 @@ export function listTeamProjects(root, { team, policy }) {
   for (const d of folders) {
     if (!registered.has(d.name)) projects.push({ slug: d.name, path: vault.abs(d.rel), source: "team", unregistered: true });
   }
-  return { projects: projects.sort((a, b) => a.slug.localeCompare(b.slug)), skipped };
+  return { projects: projects.sort((a, b) => byText(a.slug, b.slug)), skipped };
 }
 
 /**

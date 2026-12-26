@@ -5,6 +5,7 @@
 import { listTeamProjects } from "./project-files.js";
 import { slugify, wasUnnamed, UNNAMED_NOTICE, UNNAMED_PROJECT } from "./slug.js";
 import { openVault } from "./vault.js";
+import { byText } from "./text.js";
 
 /**
  * Every project the brain knows, each marked with where it came from.
@@ -35,7 +36,7 @@ export function listProjects(root, { team = null, policy } = {}) {
     }
   }
   if (team) out.push(...listTeamProjects(root, { team, policy }).projects);
-  return out.sort((a, b) => a.slug.localeCompare(b.slug) || a.source.localeCompare(b.source));
+  return out.sort((a, b) => byText(a.slug, b.slug) || byText(a.source, b.source));
 }
 
 export function getProjectContext(root, slug) {
@@ -56,7 +57,7 @@ export function getProjectContext(root, slug) {
       const notes = vault
         .entries(dirRel, { ignore: false })
         .filter((e) => e.isFile && e.name.endsWith(".md"))
-        .sort((a, b) => a.name.localeCompare(b.name));
+        .sort((a, b) => byText(a.name, b.name));
       const content = notes.map((e) => vault.read(e.rel)).join("\n\n---\n\n");
       return { slug: name, path: vault.abs(dirRel), content };
     }

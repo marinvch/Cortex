@@ -30,12 +30,14 @@ all, and `test/harness-run.test.mjs` checks both directions.
   `node evals/generate.mjs <skill>`; `node evals/generate.mjs --check` fails in CI if a file differs
   from what its seeds write. Importing `generate.mjs` writes nothing. Only running it does, and a
   test checks that.
-- **A model run never happens in CI.** `run.mjs`, `router.mjs`, `harness/run.mjs` and
+- **A model run never happens in CI.** `run.mjs`, `crutch.mjs`, `router.mjs`, `harness/run.mjs` and
   `harness/capture.mjs` refuse one when `CI` is set, and CI runs `--check` only. Tests pass a stub as `deps.call`, or as `deps.session` for the
   harness. Do not add a test that needs the `claude` binary.
 - **A baseline is recorded, never typed.** `node evals/run.mjs <skill> --record` writes it, and
   refuses a drop past the limits unless `--accept-drop` gives a reason. `triggers.mjs --record`
   refuses to lower its number at all. The README's table of baselines is checked against the files.
+- **A result in `crutches.json` is recorded by `crutch.mjs --run --record`**, never typed. The two first ones
+  were copied from the README's table and say so in `source`.
 - **The routing check has no prompts of its own and gates nothing.** `router.mjs` builds its cases from
   `triggers/` into the gitignored `router/`. A run that ended on anything but the turn limit is refused,
   because `claude plugin eval` scores an API error as 0.

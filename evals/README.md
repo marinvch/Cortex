@@ -36,6 +36,8 @@ the skill's own table, and so is the promise to write nothing before that confir
 - `run.mjs` — runs a skill's tasks against a real model and records or checks its baseline.
 - `claude.mjs` — starts the `claude` CLI and reads the one JSON object it prints. `run.mjs` and
   `harness/run.mjs` both call it; each keeps its own arguments.
+- `crutches.json` and `crutch.mjs` — [which instructions cover a model failure](#is-this-instruction-still-needed),
+  and the comparison with and without one.
 - `router.mjs` — [the routing check](#routing-does-claude-code-reach-the-ritual). It writes its cases to
   `router/`, which is gitignored.
 - `harness/` — [the outcome harness](#the-outcome-harness): its fixture, tasks, scorer and runner.
@@ -165,6 +167,32 @@ treats them. In `/resume-work`, a branch whose only dirt was in another worktree
 the other worktree goes on `Diverged`. The first try at that edit only reworded the two shape
 lines, and it scored *worse* (0.714 / 0.905): the model put the worktree on both lines. Stating
 where the worktree goes, in its own sentence, is what fixed it.
+
+## Is this instruction still needed?
+
+Some sentences in a skill are there because a model once failed without them. A newer model may not. `crutches.json`
+labels such a sentence with the failure it covers, how to observe it and where it was seen, and `crutch.mjs` compares
+the skill with and without it:
+
+```bash
+node evals/crutch.mjs                                     # no model: every label, and what its recorded results say
+node evals/crutch.mjs adr-line-is-history --model <id>    # one label, for one model
+node evals/crutch.mjs adr-line-is-history --model <id> --run --record   # paid, 28 calls: measure both texts and record
+```
+
+| Verdict | When |
+|---|---|
+| still needed | without the sentence, the score falls past a limit that would refuse a baseline (0.2 hard or 0.1 soft) |
+| no longer needed | leaving it out costs at most one task. Run it again, then propose the removal with both results attached |
+| unknown | no result for that model, a fall between the two, or a skill that fails with the sentence too |
+
+- **Run it when you adopt a new model**, for each label. It never runs by itself, and it removes nothing.
+- **Add a label in the change that adds the sentence**, when the reason for it is a failure somebody saw. Four
+  sentences are labelled so far; most of what Cortex says is not, and nothing reports that.
+- A test fails when a label names no failure or no observation, or when its sentence was reworded or removed.
+- The label is in this file and not beside the sentence: a note in a skill's text costs context in every session.
+- The two recorded comparisons are older than the script. They are the runs before and after the edit that added
+  the sentence, and each edit reworded the lines around it too.
 
 ## Training a skill with SkillOpt
 

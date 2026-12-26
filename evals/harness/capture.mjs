@@ -14,6 +14,7 @@
 // hand-written layer; whatever else the session wrote is listed under `leftOut`. It runs on your own
 // login, and never in CI.
 
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -51,6 +52,8 @@ export function captureArgs(arm, { repo = REPO } = {}) {
     "--setting-sources", "project,local", "--strict-mcp-config", "--no-session-persistence", "--max-turns", String(MAX_TURNS), "--output-format", "json",
   ];
 }
+
+const commit = () => spawnSync("git", ["rev-parse", "HEAD"], { cwd: REPO, encoding: "utf8" }).stdout?.trim() || null;
 
 /** What a session left, against the bare tree: the documents it added, and every other path it touched. */
 export function harvest(dir) {
@@ -101,7 +104,8 @@ export async function main(argv, deps = {}) {
     if (leaked.length) { error(`not captured: ${leaked.join(", ")} name a path of this machine`); return 1; }
     const capture = {
       arm, generator: PROMPTS[arm].split("\n")[0],
-      ...(arm === "cortex" ? { cortexVersion: readFileSync(join(REPO, "VERSION"), "utf8").trim() } : {}),
+      // The version alone does not say which text ran: a checkout between two releases has the last one's.
+      ...(arm === "cortex" ? { cortexVersion: readFileSync(join(REPO, "VERSION"), "utf8").trim(), cortexCommit: commit() } : {}),
       model: MODEL, effort: EFFORT, cliVersion: /\d+\.\d+\.\d+/.exec(version)[0], capturedAt: now().toISOString(),
       fixtureVersion: FIXTURE_VERSION, baseTree: treeHash("without"), prompt: PROMPTS[arm],
       turns: result.num_turns ?? null, costUsd: result.total_cost_usd ?? null, denials: result.permission_denials?.length ?? null,

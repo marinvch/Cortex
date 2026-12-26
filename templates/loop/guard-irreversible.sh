@@ -24,7 +24,8 @@
 # sed -E, which follows escaped quotes, and nothing cut short by an odd escape can widen what passes,
 # because every word that survives is still checked.
 #
-# Not covered: a script that runs one of these commands from a file Claude wrote first, and a delete
+# Not covered: a script that runs one of these commands from a file Claude wrote first, a delete that
+# walks the tree another way (`find . -delete`, `gci -Recurse | Remove-Item`), and a delete
 # made without a delete command, such as .NET's `[IO.Directory]::Delete` or an encoded command. The
 # sandbox is the boundary for those on macOS, Linux and WSL2. It does not run on native Windows, where
 # a container, a VM or WSL2 is the boundary. On Windows this script needs Git Bash.
@@ -61,11 +62,13 @@ else
   esac
 fi
 [ -n "$cmd" ] || refuse "could not read a command from the hook input, so it is blocked."
-# A Windows jq ends its lines with CRLF.
+# A Windows jq ends its lines with CRLF, so a CRLF inside the command arrives with two CRs.
 tool=${tool%$'\r'}
+cmd=${cmd//$'\r\r\n'/$'\n'}
 cmd=${cmd//$'\r\n'/$'\n'}
 # A command carried over a line break is one command: a backslash does it in Bash, a backtick in PowerShell.
-if [ "$tool" = PowerShell ]; then cmd=${cmd//\`$'\n'/ }; else cmd=${cmd//\\$'\n'/}; fi
+# Elsewhere in PowerShell a backtick escapes the next letter and is no part of the word.
+if [ "$tool" = PowerShell ]; then cmd=${cmd//\`$'\n'/ }; cmd=${cmd//\`/}; else cmd=${cmd//\\$'\n'/}; fi
 
 # One word per line, lowercased once. Quotes, backslashes, brackets and backticks go, so
 # `sh -c 'rm -rf x'`, `C:\Git\bin\git.exe` and `"$(git rev-parse --show-toplevel)"` are read as their
@@ -118,11 +121,28 @@ project=$(drive "${project%/}")
 # the repo — node_modules, dist, build — is the everyday case and passes. What is refused is a target
 # nobody deletes on purpose, one this script cannot place, and anything outside the repo.
 rm_target_risk() {
-  local t=$1
+  local t=$1 s=/ dd=//
+  # Not targets: a stream sent to nothing, and a switch's value, as in `-Confirm:$false`.
+  case "$t" in
+    '$true' | '$false' | '$null' | /dev/null) return ;;
+  esac
+  t=${t%%>*}
+  case "$t" in '' | [0-9]) return ;; esac
+  # One spelling per place: `.git/*`, `./.git/` and `.git/.` all empty .git, and `repo/*` the repo.
+  while :; do
+    case "$t" in
+      *//*) t=${t//$dd/$s} ;;
+      ./?*) t=${t#./} ;;
+      ?*/.) t=${t%.} ;;
+      ?*/'*') t=${t%'*'} ;;
+      ?*/) t=${t%/} ;;
+      *) break ;;
+    esac
+  done
   case "$t" in
     *'$'*) echo "a variable could expand to anything, including / or the home directory." ; return ;;
-    / | /'*' | '*' | ./'*' | . | ./ | .. | ../ | '~' | '~/' | '~/'* | [a-z]:) echo "that is the whole filesystem, the home directory or the repo." ; return ;;
-    .git | .git/ | ./.git | ./.git/ | */.git | */.git/) echo "that is the repository's history." ; return ;;
+    / | /'*' | '*' | '**' | . | '.*' | .. | '~' | '~/'* | [a-z]:) echo "that is the whole filesystem, the home directory or the repo." ; return ;;
+    .git | '.git*' | */.git | */'.git*') echo "that is the repository's history." ; return ;;
     '~'*) echo "that is outside the repo, in the home directory." ; return ;;
     .. | ../* | */.. | */../*) echo "that steps out of the repo." ; return ;;
   esac
@@ -132,7 +152,7 @@ rm_target_risk() {
     /*)
       if [ -z "$project" ]; then echo "an absolute path, and CLAUDE_PROJECT_DIR is not set to place it." ; return; fi
       case "$abs" in
-        "$project" | "$project"/) echo "that is the repo itself." ;;
+        "$project" | "$project/.*") echo "that is the repo itself." ;;
         "$project"/*) ;;
         *) echo "that is outside the repo." ;;
       esac
@@ -147,17 +167,22 @@ check_remove_item() {
   local a t why r=0 skip=0
   local list=()
   for a in ${ARGS[@]+"${ARGS[@]}"}; do
-    [ "$skip" = 1 ] && { skip=0; continue; }
+    # The value of a flag that takes one. A comma at its end carries it on: `-Exclude a, b`.
+    if [ "$skip" = 1 ]; then
+      case "$a" in *,) ;; *) skip=0 ;; esac
+      continue
+    fi
     case "$a" in
       -r*:*false) ;;
       -r*) r=1 ;;
       -in* | -ex* | -fi* | -ea | -er* | -ev | -st* | -cr*) case "$a" in *:*) ;; *) skip=1 ;; esac ;;
-      -*:?*) list+=("${a#*:}") ;;
+      -p*:?* | -l*:?*) list+=("${a#*:}") ;;
       -*) ;;
-      /[a-z] | //[a-z])
+      # cmd's switches, which may be written together: `rd /s/q`.
+      /[a-z] | //[a-z] | /[a-z]/[a-z] | //[a-z]/[a-z] | /[a-z]/[a-z]/[a-z] | //[a-z]/[a-z]/[a-z])
         case "$1:$a" in
           remove-item:* | ri:* | rm:*) list+=("$a") ;;
-          *s) r=1 ;;
+          */s | */s/*) r=1 ;;
         esac
         ;;
       *) list+=("$a") ;;
@@ -172,7 +197,10 @@ check_remove_item() {
       case "$a" in *,*) a=${a#*,} ;; *) a= ;; esac
       [ -n "$t" ] || continue
       case "$t" in
+        # PowerShell's way to send every stream to nothing. In Bash the same `*` is every file here.
+        '*>' | '*>$null') why= ;;
         get-location | gl | pwd) why="that is the directory it runs in." ;;
+        [a-z][a-z]*:/*) why="that is on another PowerShell drive, such as the registry." ;;
         *) why=$(rm_target_risk "$t") ;;
       esac
       [ -n "$why" ] && refuse "\`$1\` with a recursive flag on $t: $why"

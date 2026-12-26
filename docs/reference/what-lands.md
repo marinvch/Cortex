@@ -114,7 +114,8 @@ program". The row offers a second layer as its own yes/no, unticked by default. 
 command also stamps `.claude/hooks/guard-irreversible.sh` and runs it before every Bash and PowerShell call. It
 reads every word of the command and refuses the same actions however they are spelled, including
 the stack resets on any repo. For `rm` with both recursive and force flags it judges each target.
-It refuses `/`, `~`, `$HOME` or any variable, `.`, `..`, `*`, `.git`, and a path outside the repo.
+It refuses `/`, `~`, `$HOME` or any variable, `.`, `..`, `*`, `.git`, everything inside `.git` or the
+repo (`.git/*`), and a path outside the repo.
 It lets a named directory inside the repo through, such as `node_modules`. `git rm` is git's own
 subcommand and is not judged as `rm`. `Remove-Item` with `-Recurse`, under any of its names, is judged
 the same way, and so is `cmd /c rd /s`. The hook refuses input it cannot read, and a crash, a missing
@@ -127,7 +128,8 @@ script or, from Claude Code 2.1.295, a timeout blocks the call too. It has four 
   cost, because a watch already refuses to force-push.
 - **On Windows it needs Git Bash.** Without it the hook cannot run, and every shell call is blocked.
   Take the deny rules alone there.
-- It does not cover a script Claude writes first and then runs, or a delete made without a delete
+- It does not cover a script Claude writes first and then runs, a delete that walks the tree another
+  way, such as `find . -delete` or `gci -Recurse | Remove-Item`, or a delete made without a delete
   command, such as .NET's `[IO.Directory]::Delete`. The sandbox is the boundary for those on macOS,
   Linux and WSL2. It does not run on native Windows: use WSL2, a container or a VM there.
 

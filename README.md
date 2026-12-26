@@ -92,6 +92,7 @@ Code, typing `/ship` runs Claude Code's own command, which does a different job
   are recorded, so [`cortex remove`](docs/reference/what-lands.md#checking-and-removing-a-delivery)
   can take them out again. A brief Claude wrote, such as `AGENTS.md`, is yours to keep or delete.
   A memory entry is filed under a short form of your git `user.name`, or of `CORTEX_AUTHOR` if you set it.
+  A name outside plain ASCII gets a short code at the end; `CORTEX_AUTHOR` chooses a readable one.
   Outside the repo, only when you run the ritual or command that does it: a handover note in the temp
   folder, your Claude Code or Codex configuration, and the parser add-on in `~/.cortex/`.
 - **Sends.** No telemetry, and nothing to the author. With no team set up, the server makes no network

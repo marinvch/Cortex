@@ -183,16 +183,26 @@ test("a write that names its author carries no fallback notice", () => {
   assert.equal("notice" in append(root, "note", { date: DAY, ...DEV_A }), false);
 });
 
-test("a git name with no ASCII letter falls back too, and the notice repeats no name", () => {
+test("a git name with no letter or digit falls back too, and the notice repeats no name", () => {
   const root = cortexRoot();
-  const name = "Разработчик А"; // "developer A" in Cyrillic: nobody's name
+  const name = "*** «»";
   const res = append(root, "note", { date: DAY, env: {}, git: () => name });
   assert.equal(res.layout, "day");
   assert.equal(res.author, null);
   assert.match(res.notice, /Set CORTEX_AUTHOR to /);
-  assert.match(res.notice, /no ASCII letter/, "and says why this name gave no file name");
-  assert.ok(!res.notice.includes("Разработчик"), "only a slug is ever written, and there is none");
+  assert.match(res.notice, /no letter or digit/, "and says why this name gave no file name");
+  assert.ok(!res.notice.includes("***"), "only a slug is ever written, and there is none");
+  assert.ok(!readFileSync(res.path, "utf8").includes("***"));
+});
+
+test("a git name outside ASCII gets its own file, and the name is written nowhere", () => {
+  const root = cortexRoot();
+  const name = "Разработчик А"; // "developer A" in Cyrillic: nobody's name
+  const res = append(root, "note", { date: DAY, env: {}, git: () => name });
+  assert.equal(res.layout, "author");
+  assert.match(res.author, /^author-[0-9a-f]{8}$/);
   assert.ok(!readFileSync(res.path, "utf8").includes("Разработчик"));
+  assert.deepEqual(list(root).map((r) => r.author), [res.author], "and it is read back");
 });
 
 test("a day file that is already there is never touched by an author's write", () => {

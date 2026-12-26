@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
-import { readFileSync, statSync } from "node:fs";
+import { statSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadManifest, buildPlan, formatCommands, formatStatus, tierStatus } from "./lib/setup-plugins.js";
@@ -9,6 +9,7 @@ import { initTeamBrain } from "./lib/team.js";
 import { checkProjects, joinProject, listTeamProjects, removeProject } from "./lib/project-files.js";
 import { listProjects } from "./lib/projects.js";
 import { stamp } from "../core/date.js";
+import { readTextFile } from "../core/read-text.js";
 import { digest } from "./lib/digest.js";
 import { CatchUpRefused, catchUp } from "./lib/catchup.js";
 import { openBrain, NoRootError } from "./lib/brain.js";
@@ -374,7 +375,7 @@ function cmdContract(sub, args, brain) {
   for (const k of ["file", "project", "team", "path"]) if (args[k] === true) throw new Error(`--${k} needs a value\n${CONTRACT_USAGE}`);
   if (sub === "publish") {
     if (typeof args.file !== "string") throw new Error(CONTRACT_USAGE);
-    const input = readFileSync(args.file, "utf8");
+    const input = readTextFile(args.file);
     const res = publishFrom(brain, { input, project: args.project ?? null, team: args.team ?? null });
     for (const w of res.warnings) console.error(`cortex: ${w}`);
     const what = `${res.source}: ${res.serves} served, ${res.calls} called, ${res.events} events`;
@@ -433,7 +434,7 @@ const STORIES_USAGE =
 function cmdStories(sub, args, brain) {
   for (const k of ["file", "project", "team"]) if (args[k] === true) throw new Error(`--${k} needs a value\n${STORIES_USAGE}`);
   if (sub !== "publish" || typeof args.file !== "string") throw new Error(STORIES_USAGE);
-  const input = readFileSync(args.file, "utf8");
+  const input = readTextFile(args.file);
   const res = publishStoryLinksFrom(brain, { input, project: args.project ?? null, team: args.team ?? null });
   for (const w of res.warnings ?? []) console.error(`cortex: ${w}`);
   const what = `${res.stories} stor${res.stories === 1 ? "y" : "ies"}`;

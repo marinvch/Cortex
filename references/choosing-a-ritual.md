@@ -7,7 +7,7 @@ tags: [reference, framework, agents]
 
 # Choosing a ritual
 
-The complete list is the table in [`AGENTS.md`](../AGENTS.md#the-rituals), one line each. This page is
+The complete list is the table in [`AGENTS.md`](https://github.com/marinvch/Cortex/blob/master/AGENTS.md#the-rituals), one line each. This page is
 for the cases that line does not settle: two rituals that look alike, or one that has to come first.
 When you do not know which one you want, that is `/resume-work`.
 

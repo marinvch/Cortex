@@ -13,7 +13,8 @@ says how.
 On a team, an agent can send a question to a role or a project instead of to a person. The
 team-brain's `team.json` lists each member's handle, roles and projects; `/join-team` asks for yours
 and runs `cortex team member --roles backend --job developer`. Your handle is your memory author
-name: `CORTEX_AUTHOR`, or your git `user.name` as a slug.
+name: `CORTEX_AUTHOR`, or your git `user.name` as a slug. A name outside plain ASCII gets a short code
+at the end, so set `CORTEX_AUTHOR` to choose a readable one.
 
 Your **job** is one of `developer`, `architect`, `lead`, `pm`, `qa`, `po` (product owner) or `ba`
 (business analyst). It changes what

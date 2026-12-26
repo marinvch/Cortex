@@ -33,11 +33,15 @@ what drifts.
 command writes no auto-update unless that line was ticked in the confirmation. Only a yes adds `--auto-update`.
 A team that wants one fixed version gets `--ref <branch|tag|commit>` instead.
 
+`guards` is written by `cortex-guards.mjs . --write`. `--hook` and `--ask-mcp` (ask before a GitHub MCP tool merges,
+pushes or overwrites) are each a yes of their own. `--hook` exits 4 on Windows without Git Bash and writes no hook: stop there
+and name Git for Windows.
+
 The loop artifacts are written here, from `${CLAUDE_PLUGIN_ROOT}/templates/loop/`:
 
 | Template | Lands at | Fill in |
 |---|---|---|
-| `verification.md` | appended to `CLAUDE.md` | only commands `loop.mjs` **detected** or the user picked in [ASK.md](ASK.md); ask for any other. The opening comment is addressed to you, so leave it out |
+| `verification.md` | appended to `CLAUDE.md` | names no command. First make sure `AGENTS.md` § Running it lists each build, test and lint command `loop.mjs` **detected** or the user picked in [ASK.md](ASK.md), word for word; ask for any other. If the repo lists its commands under another heading, name that heading in the block. The opening comment is addressed to you, so leave it out |
 | `verifier.md` | `.claude/agents/verifier.md` | the run command |
 | `REVIEW.md` | `REVIEW.md` | the detected generated paths under out-of-scope, and the suggestion cap |
 | `settings.hooks.json` | merged into `.claude/settings.json` | **merge, never replace** — read the file first |
@@ -47,7 +51,7 @@ The loop artifacts are written here, from `${CLAUDE_PLUGIN_ROOT}/templates/loop/
 | `run-tests.sh`, `check-on-stop.sh` | `.claude/hooks/` | `TEST` with `state.commands.test`, never a watcher; `FAST_CHECK` with `state.fastCheck.command`, never the suite |
 | `intent-README.md`, `intent.md` | `intent/README.md`, `intent/TEMPLATE.md` | who accepts an intent |
 | `agent-evals.yml` | `.github/workflows/` | `{{TEST_CMD}}` with the detected test command; replace the `{{SETUP_STEPS}}` line with the toolchain and install steps from the repo's own CI, at that indentation, or delete it if there are none; keep checkout pinned by SHA with `persist-credentials: false`, and use the SHA the repo's own CI pins if it has one; cases live in `evals/cases/<name>/` |
-| `cortex-review.yml` | `.github/workflows/` | `{{CORTEX_REF}}` with `v` plus the version in `${CLAUDE_PLUGIN_ROOT}/VERSION`, so each PR runs the release that stamped it; keep checkout pinned by SHA with `persist-credentials: false`; leave it advisory, and tell the user that setting the repository variable `CORTEX_REVIEW_BLOCKING` to `true` makes a provable broken citation fail the PR |
+| `cortex-review.yml` | `.github/workflows/` | `{{CORTEX_REF}}` with `v` plus the version in `${CLAUDE_PLUGIN_ROOT}/VERSION`, so each PR runs the release that stamped it; keep checkout pinned by SHA with `persist-credentials: false`; leave it advisory, and tell the user that setting the repository variable `CORTEX_REVIEW_BLOCKING` to `true` makes a provable broken citation fail the PR, and `CORTEX_REVIEW_MONTHLY` to `true` runs the citation check once a month |
 | `bands.yaml` | repo root | one metric with a stable history, a read-only command, the rollback runbook |
 | `team/architect.md`, `team/implementer.md`, `team/tester.md`, `team/reviewer.md`, `team/project-manager.md` | `.claude/agents/`, one per role picked | the `values` from `cortex-loop.mjs . --team <roles>`, plus an answer to each of its `needs` ([TEAM.md](TEAM.md)) |
 | `team/test-paths.sh` | `.claude/hooks/` | the same values; only ever with `tester.md` |
@@ -111,7 +115,7 @@ session has to format by hand.
    `--json` output lists what this repo declares, as `{ glob, command }`. Run
    `<command> <file>` for each file you wrote that matches a glob. Never run it on `.`: that
    reformats files you did not write, and nobody asked for that diff.
-3. **Run the repo's own lint/format check**: the verification block's lint row, or the
+3. **Run the repo's own lint/format check**: the lint command in `AGENTS.md` § Running it, or the
    `format:check` / `lint` script the manifest declares. Then run
    `node "${CLAUDE_PLUGIN_ROOT}/tools/cortex-placeholders.mjs" <the files you wrote>`, which exits 1
    and names every template placeholder still left in them.

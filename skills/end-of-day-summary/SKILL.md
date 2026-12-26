@@ -78,12 +78,13 @@ Read back recent days with `... cortex-memory.mjs recent --days 7`.
 
 The command finds the author itself: `CORTEX_AUTHOR` when it is set, otherwise git `user.name` in
 this repo. Only a slug of it is written (`a-z`, `0-9`, `-`, at most 40 characters), in the path
-and the file's heading. No email address is read.
+and the file's heading. No email address is read. A name outside plain ASCII gets a short code, such
+as `author-3f9a1c2b`.
 
 - **To choose the name that is published, set `CORTEX_AUTHOR`** to a short handle, for example
   `dev-a`. Memory is committed, so the name is in every checkout.
 - **A line on stderr that starts `memory: this entry went to the shared day file`** means there
-  was no usable name: git has no `user.name` here, or the name has no ASCII letter or digit. The
+  was no usable name: git has no `user.name` here, or the name has no letter or digit. The
   entry is written, to `<date>.md`, and the exit is 0. That file is shared by everyone in the same
   position, and two branches that each write it on one day conflict when they merge. Pass the line
   on to the user with its fix, which is to set `CORTEX_AUTHOR`.

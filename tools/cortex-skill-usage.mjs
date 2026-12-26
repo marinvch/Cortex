@@ -184,7 +184,7 @@ const foreign = [...use.entries()]
   .map(([name, r]) => ({ name, total: r.typed + r.auto }))
   .sort((a, b) => b.total - a.total);
 
-const unused = rows.filter((r) => r.total === 0).sort((a, b) => a.name.localeCompare(b.name));
+const unused = rows.filter((r) => r.total === 0).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 
 if (asJson) {
   console.log(JSON.stringify({ sessions, projects, window: days ? `${days}d` : "all", rows, unused: unused.map((r) => r.name), foreign }, null, 2));
@@ -200,7 +200,7 @@ if (asJson) {
   const w = Math.max(...rows.map((r) => r.name.length)) + 1;
   console.log(`\n${sessions} sessions across ${projects} projects${days ? `, last ${days} days` : ""}\n`);
   console.log(`  ${"ritual".padEnd(w)} typed  auto  projects  last used`);
-  for (const r of rows.sort((a, b) => b.total - a.total || a.name.localeCompare(b.name))) {
+  for (const r of rows.sort((a, b) => b.total - a.total || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
     const mark = r.total === 0 ? "·" : " ";
     console.log(
       `${mark} /${r.name.padEnd(w)} ${String(r.typed).padStart(5)} ${String(r.auto).padStart(5)} ` +

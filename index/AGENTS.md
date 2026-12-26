@@ -29,7 +29,8 @@ holds the rules for that module alone — read it before editing the module.
      never written without the flag: a PreToolUse hook on the shell tools stops a `/ship` watch from
      starting, and `core/test/claude-code.test.js` allows this one only while the row and the CLI say so.
      A plain `--write` also extends a hook 3.3.0 wired on Bash alone to PowerShell and stamps its script
-     again when it is untouched; that yes was already given.
+     again when it is untouched; that yes was already given. On Windows without Git Bash it leaves that
+     hook alone, and `--hook` exits 4. `--ask-mcp` is a third yes: four `permissions.ask` rules.
   7. **`cortex-safe-to-run.mjs --write`** (#715) writes the `### Safe to run` list into CLAUDE.md and one
      exact `Bash(<command>)` entry and one `PowerShell(<command>)` entry per command into
      `permissions.allow`. Once the list exists it is the source: never regenerate it over the team's

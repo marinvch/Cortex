@@ -248,11 +248,11 @@ test("the author is read in the repo that holds --root, not in the directory the
 });
 
 test("with no usable author the entry goes to <day>.md, exit 0, and stderr says so on every write", () => {
-  // No git identity at all, and a repo whose git name has no ASCII letter. Both fall back.
+  // No git identity at all, and a repo whose git name has no letter or digit. Both fall back.
   const cases = [
     (root) => isolatedGit(root),
     (root) => {
-      gitRepo(root, isolatedGit(root), "Разработчик А"); // "developer A" in Cyrillic: nobody's name
+      gitRepo(root, isolatedGit(root), "***");
       return isolatedGit(root);
     },
     (root) => isolatedGit(root, { CORTEX_AUTHOR: "" }), // an empty setting is an unset one
@@ -267,7 +267,7 @@ test("with no usable author the entry goes to <day>.md, exit 0, and stderr says 
       assert.match(r.stderr, /shared day file \d{4}-\d{2}-\d{2}\.md/, `said on the ${text} write`);
       assert.match(r.stderr, /Set CORTEX_AUTHOR to /, "the line names the fix, as something to do");
       assert.equal(r.stderr.trim().split("\n").length, 1, "one line");
-      assert.ok(!r.stderr.includes("Разработчик"), "no name is repeated");
+      assert.ok(!r.stderr.includes("***"), "no name is repeated");
     }
     const files = tree(join(root, ".cortex", "memory"));
     assert.equal(files.length, 1, "one day file and no day directory");

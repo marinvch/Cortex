@@ -938,7 +938,8 @@ export function readLoopState(root, index = null, overrides = {}) {
     // unbuilt index is an unanswered question, so the honest default is "not greenfield": the cost
     // of treating a real greenfield repo as populated is one skipped offer, and the cost the other
     // way is telling a user their codebase does not exist.
-    greenfield: indexed && (stats.files ?? 0) === 0,
+    // Files that were seen but not read are code Cortex could not judge, so not "no code yet" either.
+    greenfield: indexed && (stats.files ?? 0) === 0 && !(stats.unread ?? []).length,
     commands: detected.commands,
     // Why a command is not the obvious one, by kind — `{ test: "the `test` script … starts a
     // watcher …" }`. Empty when every command was taken as declared.

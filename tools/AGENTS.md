@@ -105,7 +105,8 @@ A tool whose deletions cannot take a caller-supplied path opts out in its own he
 
 The reason is the point, and the test requires one. Four scripts carry it today and each argues a
 different case (the lib defines the guard; `cortex.sh` deletes its own `mktemp -d`; scan-projects
-deletes `$VAULT/projects/$slug.md` where `slugify()` cannot emit a `/`; vault-extract walks two
+deletes `$VAULT/projects/$slug.md` where `slugify()` cannot emit a `/`, and leaves a hand-written page
+alone unless its repo is a work repo; vault-extract walks two
 fixed in-file lists). That last claim used to live in a plan document from 2026-08-18, where no
 reader of the script would ever find it. A marker on a file that has stopped deleting anything is a
 failure too — a blanket permission nobody re-reads, the same rule `dormant-exemptions.test.sh`

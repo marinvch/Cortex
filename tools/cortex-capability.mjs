@@ -49,7 +49,7 @@ for (const name of readdirSync(SKILLS)) {
 
 for (const tier of Object.keys(TIERS)) {
   if (want && tier !== want) continue;
-  const inTier = rows.filter((r) => r.cap === tier).sort((a, b) => a.name.localeCompare(b.name));
+  const inTier = rows.filter((r) => r.cap === tier).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   if (!inTier.length) continue;
   console.log(`\n${tier}  — ${TIERS[tier]}`);
   for (const r of inTier) console.log(`  /${r.name}${r.degraded ? "   (has a degraded path)" : ""}`);

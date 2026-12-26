@@ -81,7 +81,8 @@ here, which is why the directory is small and stays small.
   `memory/<day>/<author>.md`, headed `# <day> · <author>`. The author is the `author` option, else
   `CORTEX_AUTHOR`, else git `user.name` read in the repo that holds `.cortex`
   (`resolveAuthor`, `author.js`). Only the slug from `authorSlug` is written: never the raw name,
-  and no email is ever read. The rules a change must keep:
+  and no email is ever read. An ASCII name's slug never changes; any other name ends in a hash of the
+  whole name, so two people never share a file. The rules a change must keep:
   - **No caller passes the author in production.** The writer resolves it, so neither the CLI nor
     `remember` can forget to ([ADR 0016](../docs/adr/0016-a-guarantee-belongs-to-the-act-not-to-the-skill.md)).
     The option, `env` and `git` exist so a test names its author and reads no machine identity.

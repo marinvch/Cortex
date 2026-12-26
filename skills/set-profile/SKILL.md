@@ -29,16 +29,25 @@ A work laptop can run a repo brain on a team; a lab box can hold a personal vaul
 ## 1. Report where things stand
 
 ```bash
-node -e "import('./core/profile.js').then(m=>{const r=m.resolveProfile({env:process.env});console.log(r.profile, '('+r.source+')');console.log(r.policy.summary)})"
+p="$(printf '%s' "${CORTEX_PROFILE:-}" | tr '[:upper:]' '[:lower:]' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
+case "$p" in
+  "") echo "home (default)" ;;
+  home|work|lab) echo "$p" ;;
+  *) echo "'$CORTEX_PROFILE' is not a profile, and Cortex refuses to start on it" ;;
+esac
 ```
 
-Or read it off the MCP server's startup line, which prints all three axes:
+In PowerShell, `$env:CORTEX_PROFILE`: empty is `home (default)`, and anything but the three names is an
+error, not a profile. That variable is the whole answer: Cortex reads
+the profile from it and from nothing else, so this works in any folder.
+The server may have been started with a different value than this shell has, so when the two could
+differ, read it off the MCP server's startup line, which prints all three axes:
 
 ```
 cortex: profile=home (default) audience=solo (...) mode=vault root=...
 ```
 
-`source=default` means nobody declared one, so it fell back to `home`. Say that plainly — a default
+`(default)` means nobody declared one, so it fell back to `home`. Say that plainly — a default
 is not a decision, and the user may not have realised they were relying on it.
 
 ## 2. Set it, if it is wrong

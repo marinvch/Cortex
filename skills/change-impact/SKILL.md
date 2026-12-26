@@ -73,6 +73,14 @@ Three sections carry the answer, in descending order of how much they should cha
    change; a small one that is not is where the regression comes from. Say this plainly.
 3. **Tests worth running** — the ones covering anything in the radius, plus the changed file's own.
 
+**Before you change behaviour in a file no test covers, pin what it does now.** Write a
+characterization test: run the code as it is, and assert the output it gives today, oddities
+included. See it pass on the untouched code, commit it, then make the change. A test that turns red
+afterwards is a behaviour you changed, and you decide whether you meant to. Without it, "still
+works" has nothing to compare against. An oddity it records is a finding to report, not a bug to
+fix in passing. Where the code cannot run in a test, record real input and output pairs instead,
+and say so.
+
 Coverage is three signals (name, import, string-mention) and is itself a floor — a file marked
 `??` may still be exercised in a way the index cannot see. Never write "this is untested"; write
 "no test Cortex can see exercises this".

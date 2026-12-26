@@ -68,8 +68,23 @@ say ""; say "  cortex-init — stamping a codebase brain (bash, no runtime deps)
 # ── 2. scan the repo ──────────────────────────────────────────────────────────
 NAME="$(json_str package.json name)"; [ -z "$NAME" ] && NAME="$(basename "$CWD")"
 PURPOSE_DEF="$(slurp README.md | grep -vE '^\s*#|^\s*$' | head -1 | sed -E 's/^[>*-]+\s*//')"
-LANG="JavaScript"; has tsconfig.json && LANG="TypeScript"
-PM="npm"; has pnpm-lock.yaml && PM="pnpm"; has yarn.lock && PM="yarn"; has bun.lockb && PM="bun"
+# The language comes from the manifest, and stays unknown when there is none. It used to default to
+# JavaScript and npm, so a Go repo's brief told every later session to run `npm install`. Named
+# CODE_LANG because LANG is the shell's own locale variable, and setting that changed it.
+CODE_LANG=""; PM=""
+if has package.json; then
+  CODE_LANG="JavaScript"; has tsconfig.json && CODE_LANG="TypeScript"
+  PM="npm"; has pnpm-lock.yaml && PM="pnpm"; has yarn.lock && PM="yarn"
+  { has bun.lockb || has bun.lock; } && PM="bun"
+elif has pyproject.toml || has requirements.txt || has setup.py; then CODE_LANG="Python"
+elif has go.mod; then CODE_LANG="Go"
+elif has Cargo.toml; then CODE_LANG="Rust"
+elif has pom.xml || has build.gradle || has build.gradle.kts; then CODE_LANG="Java or Kotlin"
+elif has composer.json; then CODE_LANG="PHP"
+elif has Gemfile; then CODE_LANG="Ruby"
+elif has mix.exs; then CODE_LANG="Elixir"
+elif [ -n "$(find "$CWD" -maxdepth 2 \( -name '*.sln' -o -name '*.csproj' \) 2>/dev/null | head -1)" ]; then CODE_LANG="C#"
+fi
 FW=""
 dep_present package.json '"next"' && FW="Next.js"
 [ -z "$FW" ] && dep_present package.json '"nuxt"' && FW="Nuxt"
@@ -78,7 +93,7 @@ dep_present package.json '"next"' && FW="Next.js"
 [ -z "$FW" ] && dep_present package.json '"svelte"' && FW="Svelte"
 [ -z "$FW" ] && dep_present package.json '"react"' && FW="React"
 [ -z "$FW" ] && dep_present package.json '"express"' && FW="Express"
-[ -z "$FW" ] && FW="(generic)"
+[ -z "$FW" ] && FW="none detected"
 DEV="$(json_str package.json dev)"; [ -n "$(slurp package.json | grep -oE '"dev"[[:space:]]*:')" ] && DEV="$PM run dev"
 BUILD=""; slurp package.json | grep -qE '"build"[[:space:]]*:' && BUILD="$PM run build"
 TEST=""; slurp package.json | grep -qE '"test"[[:space:]]*:' && TEST="$PM test"
@@ -92,7 +107,7 @@ ARCH=""; for d in src app lib pages components server api routes; do [ -d "$CWD/
 ARCH="$(printf '%s' "$ARCH" | sed 's/^ //')"
 
 say "  Detected:"
-say "    name: $NAME · $FW · $LANG · $PM"
+say "    name: $NAME · framework: $FW · language: ${CODE_LANG:-not detected} · package manager: ${PM:-not detected}"
 say "    run:  dev='${DEV:-?}' build='${BUILD:-?}' test='${TEST:-?}' lint='${LINT:-?}'"
 TOOL=""; [ $TSSTRICT -eq 1 ] && TOOL="strict TS"; [ -n "$ALIAS" ] && TOOL="$TOOL, alias @/*"
 [ $ESLINT -eq 1 ] && TOOL="$TOOL, ESLint"; [ $PRETTIER -eq 1 ] && TOOL="$TOOL, Prettier"; [ $CI -eq 1 ] && TOOL="$TOOL, CI"
@@ -100,10 +115,13 @@ say "    tooling: $(printf '%s' "${TOOL:- (none)}")"
 say "    dirs: ${ARCH:-(none found)}"; say ""
 
 # ── 2b. detect a pre-existing OLD engine-based AI OS ──────────────────────────
+# The engine also wrote into folders Copilot keeps a team's own files in, so a folder that exists
+# proves nothing there: a file in it has to name the engine.
+ENGINE_TEXT='\.ai-os[/\\]|\.github/ai-os|get_session_context|@ai-os'
 detect_engine(){ local m=()
   has .ai-os && m+=(".ai-os/ (engine MCP server)")
   has .github/ai-os && m+=(".github/ai-os/ (engine context + memory store)")
-  has .github/agents && m+=(".github/agents/ (engine-generated agents)")
+  grep -rqE "$ENGINE_TEXT" "$CWD/.github/agents" 2>/dev/null && m+=(".github/agents/ (a file there names the engine)")
   has .github/COPILOT_CONTEXT.md && m+=(".github/COPILOT_CONTEXT.md")
   # The engine's server ran out of the repo's own .ai-os/ directory, so the PATH marks it. The name
   # `ai-os` and the variable AI_OS_ROOT do not: Cortex's own server was documented under both, and
@@ -125,7 +143,7 @@ SUGGEST=()
 case "$FW" in Next.js|React|Remix) SUGGEST+=("vercel-react-best-practices — React/Next patterns & perf");; esac
 dep_present package.json '"@modelcontextprotocol' && SUGGEST+=("mcp-builder — you have an MCP SDK dep")
 { has prisma || dep_present package.json '"prisma"'; } && SUGGEST+=("investigate-bug — DB/Prisma flows benefit from root-cause discipline")
-[ -z "$TEST" ] && SUGGEST+=("(no test script found) — consider adding vitest/playwright before trusting CI")
+has package.json && [ -z "$TEST" ] && SUGGEST+=("(no test script found) — consider adding vitest/playwright before trusting CI")
 if [ ${#SUGGEST[@]} -gt 0 ]; then
   say "  Suggested skills for this stack:"; printf '%s\n' "${SUGGEST[@]}" | sed 's/^/     • /'
   say "    Enable with: cp -r <vault>/skills/* .claude/skills/   (or say \"run my <skill> skill\")"; say ""
@@ -146,13 +164,17 @@ AGENTS="$(printf '%s' "$AGENTS" | tr 'A-Z' 'a-z')"
 want(){ [ "$AGENTS" = "all" ] || printf '%s' "$AGENTS" | grep -q "$1"; }
 
 # ── 4. compose AGENTS.md ──────────────────────────────────────────────────────
+RUN_LINES="- <install command>"$'\n'"- <test command>"$'\n'"- <lint command>"
+if [ -n "$PM" ]; then
 RUN_LINES="- install: \`$PM install\`"
 [ -n "$DEV" ]   && RUN_LINES="$RUN_LINES"$'\n'"- dev: \`$DEV\`"
 [ -n "$BUILD" ] && RUN_LINES="$RUN_LINES"$'\n'"- build: \`$BUILD\`"
 [ -n "$TEST" ]  && RUN_LINES="$RUN_LINES"$'\n'"- test: \`$TEST\`" || RUN_LINES="$RUN_LINES"$'\n'"- test: (none configured — add one before trusting CI)"
 [ -n "$LINT" ]  && RUN_LINES="$RUN_LINES"$'\n'"- lint: \`$LINT\`"
-ARCH_LINES=""; for d in $ARCH; do ARCH_LINES="$ARCH_LINES- \`$d/\` — <what lives here>"$'\n'; done
-[ -z "$ARCH_LINES" ] && ARCH_LINES="- <map the key directories here>"$'\n'
+fi
+STACK_LINE="- Framework: $FW"
+[ -n "$CODE_LANG" ] && STACK_LINE="$STACK_LINE · Language: $CODE_LANG"
+[ -n "$PM" ] && STACK_LINE="$STACK_LINE · Pkg mgr: $PM"
 RULE_LINE=""; [ -n "$RULE" ] && RULE_LINE="- **Project rule:** $RULE"$'\n'
 
 AGENTS_MD="# $NAME — Project Brain (codebase-scoped)
@@ -162,21 +184,23 @@ AGENTS_MD="# $NAME — Project Brain (codebase-scoped)
 ${PURPOSE:-<one paragraph: what this app does, who uses it>}
 
 ## Stack & tooling
-- Framework: $FW · Language: $LANG · Pkg mgr: $PM
+$STACK_LINE
 - Tooling: $(printf '%s' "${TOOL:- (none detected)}")
 
 ## Run it
 $RUN_LINES
 
-## Architecture (key directories)
-$ARCH_LINES
+## Directories that mislead
+- <a directory whose name does not say what it holds. A listing shows the rest; do not copy it here>
+
 ## Area map (scoped briefs - load the brief for the part you touch)
 _None yet. Run /write-area-brief <dir> on a critical area (auth, billing, a pipeline) to add a deep AGENTS.md leaf, then list it here._
 
 ## Conventions
-$RULE_LINE- Validate external inputs at the boundary; keep business logic out of UI components.
-- Match existing file/naming conventions; prefer early returns; async/await over .then().
-- Never commit secrets. Standard to hold: clear, maintainable, scalable code.
+$RULE_LINE- Validate external inputs at the boundary.
+- Match the file and naming conventions already here.
+- Never commit secrets.
+- Decisions go in \`docs/adr/\`, one numbered file per decision, with the option that lost and why.
 
 ## Development cycle (the hard rule)
 1. **Plan before implementing.** No code until there's a written plan (use \`/plan-feature\`).
@@ -229,10 +253,6 @@ description: Systematically investigate a bug in THIS repo. Find root cause befo
 2. Trace the data/render path; form a root-cause hypothesis (don't patch symptoms).
 3. Confirm root cause with evidence.
 4. Propose the smallest correct fix + how to verify. Plan before editing.
-"
-has docs/decisions.md || write_file docs/decisions.md "# Decision Log — $NAME
-
-Append-only. Newest on top. Record why a technical call was made so it isn't re-litigated.
 "
 
 # ── 5b. stamp Claude Code plugin settings (Core tier) ─────────────────────────
@@ -309,16 +329,16 @@ if [ -n "$REGISTER" ]; then
     SLUG="$(printf '%s' "$NAME" | tr 'A-Z' 'a-z' | sed -E 's/[^a-z0-9]+/-/g; s/^-+|-+$//g')"; [ -z "$SLUG" ] && SLUG=project
     mkdir -p "$VROOT/projects"
     printf -- "---\ntype: project\ntitle: %s\nstatus: active\nstack: %s, %s, %s\npath: %s\ncreated: %s\ntags: [project, registered]\n---\n\n> Metadata-only stub registered by cortex-init on %s. No code, secrets, or client data.\n" \
-      "$NAME" "$FW" "$LANG" "$PM" "$CWD" "$TODAY" "$TODAY" > "$VROOT/projects/$SLUG.md"
+      "$NAME" "$FW" "${CODE_LANG:-unknown}" "${PM:-unknown}" "$CWD" "$TODAY" "$TODAY" > "$VROOT/projects/$SLUG.md"
     say ""; say "  ✓ registered (metadata only) → $VROOT/projects/$SLUG.md"
   else say ""; say "  Warning: --register-to-vault: vault not found at $VROOT (skipped)."; fi
 fi
 
 # ── 8. done ───────────────────────────────────────────────────────────────────
 say ""; say "  ✅ Done. This repo now has a brain."
-say "  For a deep, AI-driven pass that fills Architecture/Conventions/Gotchas from the"
+say "  For a deep, AI-driven pass that fills Conventions and Gotchas from the"
 say "  actual code, open this repo in Claude Code and run /setup-repo."
-  say "  For critical parts (auth, billing, a pipeline), run /write-area-brief to give them a deep brief."
+say "  For critical parts (auth, billing, a pipeline), run /write-area-brief to give them a deep brief."
 if [ $PLUGIN_STAMPED -eq 1 ]; then
   say "  Stamped the Core plugin bundle into .claude/settings.json (superpowers, skill-creator,"
   say "  claude-md-management, claude-code-setup, feature-dev, code-review, code-simplifier, context7)."

@@ -157,6 +157,12 @@ before overturning one; the line here is the trigger, not the case.
   [ADR 0002](adr/0002-committed-repo-memory.md) — the gate is mandatory *because* the store is
   committed; the two cannot be reasoned about apart.
 
+- **A ritual that reads a repo and writes what later sessions follow says the repo is data, not
+  instructions.** A sentence planted in a README would otherwise be copied into a brief and obeyed by
+  every session after it. `index/test/ritual-text.test.mjs` holds the list of rituals; add a new one.
+- **A ritual writes a user's own words only to a path git ignores in the target repo**, and asks
+  `git check-ignore` first. Cortex's own `.gitignore` says nothing about anybody else's repo.
+
 - **A ritual a model may invoke has trigger prompts.** `evals/triggers/<ritual>.json` holds what a
   person would type to reach it, and one prompt that belongs to another ritual. `node evals/run.mjs
   --check` fails without the file, and when an edit to a `description` drops the words those prompts

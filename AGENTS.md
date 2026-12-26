@@ -122,18 +122,6 @@ through, what a ritual must declare. Read it once before your first change here.
 Domain terms are defined once in [`CONTEXT.md`](CONTEXT.md); decisions and their rejected
 alternatives are in [`docs/adr/`](docs/adr/).
 
-### Tests
-
-Nothing to install or build, and no linter: Node 20 or later and bash. Run what covers your change.
-
-| Changed | Run |
-|---|---|
-| `core/`, or a skill's frontmatter | `node --test core/test/*.test.js` |
-| `index/`, or what a ritual says | `node --test index/test/*.test.mjs` |
-| `mcp/` | `cd mcp && npm test` |
-| `evals/`, or a `description:` | `node --test evals/test/*.test.mjs`, then `node evals/run.mjs --check` |
-| `tools/`, any `.sh`, this file | `bash tools/test/run.sh <filter>`. Without a filter it runs everything, for many minutes. Never run a `*.test.sh` file directly |
-
 `core/test/architecture.test.js` enforces the layering: it fails if `core/` reaches upward, or if either
 leaf imports the other. It exists because the rule was already broken once — `index/` was pulling
 the secret scanner and a date helper straight out of `mcp/lib/`. Shared code goes in `core/`;
@@ -153,3 +141,16 @@ accessibility, data-integrity, operability, dx). A role reviewer grounds itself 
 index and must cite `path:line` — an ungrounded persona gives advice true everywhere and actionable
 nowhere. Both live in `agents/` because an installed plugin loads subagents from there;
 `.claude/agents/` would work in this checkout and ship to nobody.
+
+## Tests
+
+Nothing to install or build: Node 20 or later and bash. The one linter is `shellcheck -S warning`, which
+CI runs on `tools/*.sh` and `tools/server/*.sh`. Run what covers your change.
+
+| Changed | Run |
+|---|---|
+| `core/`, or a skill's frontmatter | `node --test core/test/*.test.js` |
+| `index/`, or what a ritual says | `node --test index/test/*.test.mjs` |
+| `mcp/` | `cd mcp && npm test` |
+| `evals/`, or a `description:` | `node --test evals/test/*.test.mjs`, then `node evals/run.mjs --check` |
+| `tools/`, any `.sh`, this file | `bash tools/test/run.sh <filter>`. Without a filter it runs everything, for many minutes. Never run a `*.test.sh` file directly |

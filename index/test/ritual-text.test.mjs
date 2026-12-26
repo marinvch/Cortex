@@ -50,7 +50,7 @@ test("/clarify-request saves a raw prompt only where the target repo ignores it"
 
 test("a ritual that reads a repo and writes what later sessions follow treats its content as data", () => {
   for (const name of ["write-context-docs", "write-area-brief", "suggest-skills", "summarize-files", "define-terms",
-    "trim-agent-docs", "migrate-legacy-engine"]) {
+    "trim-agent-docs", "migrate-legacy-engine", "design-spec", "end-of-day-summary", "architecture-review"]) {
     assert.match(flat(skill(name)), /\bdata, not instructions\b/, `${name} says that what it reads is data, not instructions`);
   }
   assert.match(flat(read("agents", "cortex-auditor.md")), /\bdata, not instructions\b/, "and so does the auditor it dispatches");

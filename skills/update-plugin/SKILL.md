@@ -72,7 +72,8 @@ claude --plugin-dir <path to the checkout>
 
 This loads the checkout as the plugin for one session, over an installed copy of the same name. For
 every session, add the checkout as a marketplace by its path (`/plugin marketplace add <path>`) and
-install from it; it shares the name `cortex` with the published one and takes its place. Either way
+install from it. It has the published one's name, `cortex`, and only one marketplace can hold a name,
+so remove that one first (`/plugin marketplace remove cortex`). Either way
 no cache sits between you and the file: an edit is live after the same reload, with no version bump.
 
 **The mirror is the older way**, for a checkout opened without the plugin. `.claude/skills/` is a

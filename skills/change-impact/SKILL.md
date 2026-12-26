@@ -46,8 +46,16 @@ calls; relay the `inferred` and `ambiguous` ones as possible callers, never as c
 `--staged` falls back to unstaged files when nothing is staged, because someone mid-edit asking
 "what does this touch" means their working tree.
 
-Needs `.cortex/index/index.json`. If it is missing, exit 2 says so and names the command that
-builds it — **do not** guess a radius without an index.
+Needs `.cortex/index/index.json`, which git ignores, so **a new worktree or clone has none**. On exit 2
+saying so, build it from the repo root and run the command again:
+
+```bash
+if git check-ignore -q .cortex/index/index.json; then node "${CLAUDE_PLUGIN_ROOT}/index/cortex-index.mjs" .; else echo "Cortex is not set up here: ask first" >&2; false; fi
+```
+
+Git ignoring that path means Cortex was set up here, and the build adds only ignored files. When the
+command refuses, `.cortex/` would be new to this repo: if `.cortex/` does not exist, ask before
+writing it. **Do not** guess a radius without an index.
 
 To see how two files are connected before you change one, the `graph` MCP tool's `path` op (or
 `node "${CLAUDE_PLUGIN_ROOT}/mcp/cortex.js" graph path <from> <to>`) gives the shortest import route.

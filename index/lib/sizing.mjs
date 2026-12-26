@@ -80,6 +80,19 @@ export const SIZING_THRESHOLDS = Object.freeze({
   untestedDependents: 10,
 });
 
+/**
+ * When a recommendation is far enough from its line to be acted on without asking (#735). PROVISIONAL
+ * like the lines themselves. The lines are uncertain, so an answer that sits on one is a coin toss
+ * and is worth the developer's question; one well clear of it survives moving the line.
+ */
+export const SIZING_MARGINS = Object.freeze({
+  // `single` is confident when every signal is at or under this share of its line.
+  single: 0.5,
+  // `team` is confident when at least `teamSignals` signals cross, or one reaches this share.
+  team: 1.5,
+  teamSignals: 2,
+});
+
 /** `categoryOf` values that are source a task changes, rather than what accompanies the change. */
 const SOURCE_CATEGORIES = new Set(["code", "script", "schema", "markup"]);
 
@@ -110,13 +123,18 @@ export function scopedBriefs(index) {
  * Returns `{ recommendation, provisional: true, reasons, signals, thresholds }`. `recommendation`
  * is `"single"`, `"team"` or `null`; `reasons` holds one sentence per signal, crossings first, each
  * carrying its number.
+ *
+ * `confident` is true when the recommendation can be acted on without putting the question to the
+ * developer, and `why` is the one sentence that says why or why not (`confidenceOf`). It is still
+ * only read off the evidence: whether a repo asks or picks is the playbook's to say.
  */
 export function sizeTask(index, files, { root = null, thresholds = SIZING_THRESHOLDS } = {}) {
-  const base = { provisional: true, thresholds };
+  const base = { provisional: true, confident: false, thresholds };
   if (!index || !Array.isArray(index.files) || !Array.isArray(index.edges)) {
     return {
       ...base,
       recommendation: null,
+      why: "There is no index to size this from.",
       reasons: [
         "No index, so there is no evidence to size this task from. Build one with node index/cortex-index.mjs — Cortex will not guess.",
       ],
@@ -128,6 +146,7 @@ export function sizeTask(index, files, { root = null, thresholds = SIZING_THRESH
     return {
       ...base,
       recommendation: null,
+      why: "No files were named.",
       reasons: ["No files were named, so there is nothing to size. Name the files the task will touch."],
       signals: null,
     };
@@ -269,5 +288,52 @@ export function sizeTask(index, files, { root = null, thresholds = SIZING_THRESH
     recommendation = "single";
   }
 
-  return { ...base, recommendation, reasons: [...crossedReasons, ...otherReasons], signals };
+  return {
+    ...base,
+    ...confidenceOf(recommendation, signals, {
+      thresholds: T,
+      unseen: r.unknown.filter((p) => SOURCE_CATEGORIES.has(categoryOf(langOf(p)))),
+    }),
+    recommendation,
+    reasons: [...crossedReasons, ...otherReasons],
+    signals,
+  };
+}
+
+/** Each signal as a share of its line: 1 is on it. The file signal needs both halves, so it is the smaller. */
+function shares(s, T) {
+  return [
+    { name: "areas of source", share: s.areas.count / s.areas.threshold },
+    { name: "source files changed together", share: Math.min(s.sourceFiles.count / T.sourceFiles, s.dependents.atLeast / T.sourceFilesDependents) },
+    { name: "direct dependents", share: s.dependents.directAtLeast / T.directDependents },
+    { name: "dependents", share: s.dependents.atLeast / T.dependents },
+    { name: "untested dependents", share: s.untestedDependents.atLeast / T.untestedDependents },
+  ].sort((a, b) => b.share - a.share);
+}
+
+/**
+ * `{ confident, why }`. What was not seen can only add to a count, so it never weakens `team` and
+ * always weakens `single`: a source file the index does not know is new or a typo, and either way
+ * its dependents were not looked at.
+ */
+function confidenceOf(recommendation, signals, { thresholds: T, unseen }) {
+  if (recommendation === null) {
+    return { confident: false, why: "Cortex cannot size this task, because it cannot see what depends on part of it." };
+  }
+  const all = shares(signals, T);
+  const crossed = all.filter((x) => x.share >= 1);
+  const top = all[0];
+  const pct = `${Math.round(top.share * 100)}% of its team line`;
+  if (recommendation === "team") {
+    if (crossed.length >= SIZING_MARGINS.teamSignals) {
+      return { confident: true, why: `${crossed.length} signals are at or over their team lines (${list(crossed.map((x) => x.name))}).` };
+    }
+    if (top.share >= SIZING_MARGINS.team) return { confident: true, why: `One signal is well over: ${top.name}, at ${pct}.` };
+    return { confident: false, why: `Only one signal crosses, and it sits close to its line: ${top.name}, at ${pct}.` };
+  }
+  if (unseen.length) {
+    return { confident: false, why: `${plural(unseen.length, "source file")} not in the index (${list(unseen)}): new, ignored or a typo, so what depends on ${unseen.length === 1 ? "it" : "them"} was not counted.` };
+  }
+  if (top.share > SIZING_MARGINS.single) return { confident: false, why: `Under every line, but one is near: ${top.name}, at ${pct}.` };
+  return { confident: true, why: `Every signal is at or under half its team line; the nearest is ${top.name}, at ${pct}.` };
 }

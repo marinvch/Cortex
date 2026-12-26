@@ -27,7 +27,8 @@
 // `--size` answers a third question (spec T2): for a task touching these files, does the evidence
 // say one agent or a team? It RECOMMENDS; the developer chooses. The thresholds are provisional and
 // live in one constant in lib/sizing.mjs. It refuses --depth and --against: sizing reads the whole
-// radius of one change set.
+// radius of one change set. `--json` also carries `confident` and `why` (#735): whether the answer is
+// clear of its lines, over evidence seen in full, so a playbook may act on it without asking.
 //
 // Exit codes, unchanged by --against and --size, and shared with every CLI that opens through lib/open.mjs:
 //   0  an answer was printed — including one that found overlap. Findings are data, never a
@@ -43,7 +44,7 @@ import { impactOf, groupUnknown } from "./lib/impact.mjs";
 import { overlapOf, parseChangeList } from "./lib/overlap.mjs";
 import { sizeTask } from "./lib/sizing.mjs";
 import { blindLanguages, unfollowedLine } from "./lib/imports.mjs";
-import { openTarget } from "./lib/open.mjs";
+import { indexFreshness, openTarget } from "./lib/open.mjs";
 import { branchChanges, changedFiles, failureLines, unreadChangeLines, unreadChanges, normalizeChangedPath } from "./lib/changed.mjs";
 import { buildCoverage } from "./lib/coverage.mjs";
 import { callerFiles, callersOf, findDefinition, hasSymbols, nearSymbols, splitSymbolId } from "../core/symbol-calls.js";
@@ -53,7 +54,7 @@ import { unknownExtensions } from "./lib/langs.mjs";
 // Bare arguments here are FILE PATHS, so the root comes from `--root` — a command that took both
 // positionally could not tell one from the other, and the one it guessed wrong is the one that
 // decides where it looks.
-const { root, args, paths, index } = openTarget(process.argv.slice(2), {
+const { root, args, paths, index, indexPath } = openTarget(process.argv.slice(2), {
   usage:
     "usage: node index/cortex-impact.mjs [paths...] [--staged] [--since REF] " +
     "[--depth N] [--against FILE|-] [--against-ref REF] [--size] [--symbol PATH#NAME] [--root DIR] [--index FILE] [--json]",
@@ -178,7 +179,7 @@ if (comparing) {
 }
 
 if (args.size) {
-  reportSize(sizeTask(index, changed, { root }));
+  reportSize(withEvidenceGaps(sizeTask(index, changed, { root })));
   process.exit(0);
 }
 
@@ -345,6 +346,19 @@ function reportOverlap(o) {
 
 // --- --size: single or team (spec T2) -----------------------------------------------------------------
 
+/**
+ * What this command knows and `sizeTask` cannot: a change set git could not read in full, and an index
+ * older than the code. Either takes `confident` away (#735), because the numbers describe something
+ * other than the task. The recommendation itself stands.
+ */
+function withEvidenceGaps(z) {
+  if (!z.confident) return z;
+  if (failures.length || leftLines.length) return { ...z, confident: false, why: "The change set was not read in full, so the counts may miss part of it." };
+  const f = indexFreshness(root, indexPath);
+  if (f.stale) return { ...z, confident: false, why: `The index is older than the code (${f.changedSince.slice(0, 3).join(", ")}), so these counts describe files that have moved on. Rebuild it and size again.` };
+  return z;
+}
+
 function reportSize(z) {
   if (args.json) {
     printJson(z);
@@ -357,6 +371,7 @@ function reportSize(z) {
   const head = z.recommendation === null ? "none — Cortex has no grounds to size this" : z.recommendation;
   console.log(`\nRecommendation: ${head} (provisional)\n`);
   for (const reason of z.reasons) console.log(`  - ${reason}`);
+  if (z.recommendation !== null) console.log(`\n${z.confident ? "Clear of the lines" : "Close call, or not all of it was seen"}: ${z.why}`);
 
   // The two sentences a reader must leave with: the lines are a starting point rather than a
   // measurement, and the decision is theirs. A recommendation that reads as a verdict is what

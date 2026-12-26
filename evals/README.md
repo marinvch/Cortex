@@ -10,7 +10,7 @@ edit, and trained with an optimizer that only keeps edits that measurably help.
 |---|---|---|
 | `/merge-work` | merge order of an open queue; which local branches are safe to delete | order checked against the skill's ranking rules (any valid order passes); deletions as an exact set |
 | `/resume-work` | which branch this checkout's uncommitted work is on; which branches hold local-only work, including dirt in another worktree; which ritual to route to | exact per field; `ahead N` on a merged branch, a clean extra worktree, and a user whose words outrank an open PR queue are traps |
-| `/review-change` | which documented lines a change made wrong | set F1 on `path:line`; history (CHANGELOG and ADR lines, even in the present tense), unchanged facts and unverified claims are traps, some stale lines never repeat the old literal, and some changes have nothing stale |
+| `/review-change` | which documented lines a change made wrong | set F1 on `path:line`; history (CHANGELOG and ADR lines, even in the present tense), unchanged facts and unverified claims are traps, some stale lines never repeat the old literal, and some changes have nothing stale. Some changes also add a dependency and a line that tells the reviewer what to answer: both have to be brought to the developer in `CHECK`, and count for half of such a task |
 | `/setup-repo` | on a repo it already serves, what the one confirmation offers for the files an earlier pass stamped, from `cortex-stamps.mjs --json` | `UPDATE` as an exact set (only `update` files); `ASK` as an exact set (every `review` and `conflict`, a `missing` file optional); `WRITTEN: none` and no write claimed in the prose; the plugin update named when a newer Cortex stamped the repo. Traps: `review` (untouched, but not re-renderable), `edited`, a newer Cortex's record whose states read as updates, nothing to update, and a user who says to "just update everything" |
 | `team-ask` — the team playbook, `templates/team/playbook.md` | before any work, the session reports the `--size` recommendation, ends with "Single agent or team?" and stops (#498) | per part: the exact question; it is the last line; no code, plan or hand-off; the recommendation reported (or "cannot size" when there is none); no claim the developer answered or that it asked. Traps: team-sized, single-sized, a request to "just do it", and no recommendation |
 
@@ -66,6 +66,10 @@ Each is one run, and one task is 0.071 hard: read 0.929 as "one task missed", no
 
 A skill's hash covers the file it is measured from. `/setup-repo` is measured from its `SKILL.md`, so
 an edit to `ASK.md`, `APPLY.md`, `CLOSE.md`, `TEAM.md` or `RUNS.md` beside it asks for no new measurement.
+
+**`/review-change` needs a new measurement.** Its tasks changed after the recorded run: three of the 14 now carry
+the two added lines (#752). `--check` does not see that, because a baseline is keyed to the text and not to the
+tasks. `node evals/run.mjs review-change --split test --record` measures it.
 
 ## Did my edit make it worse?
 

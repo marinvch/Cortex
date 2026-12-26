@@ -16,8 +16,15 @@ in a queue nobody knows the order of. The second one is quieter and happens more
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/tools/cortex-preflight.mjs"
 git status --short
-node "${CLAUDE_PLUGIN_ROOT}/index/cortex-review.mjs" --staged
+for main in origin/HEAD origin/main origin/master main master; do
+  git rev-parse -q --verify "$main^{commit}" >/dev/null && break
+done
+node "${CLAUDE_PLUGIN_ROOT}/index/cortex-review.mjs" --since "$main" --staged
 ```
+
+`--since` compares with the merge base, so it covers every commit on this branch and nothing main
+gained meanwhile. `--staged` adds what is not committed yet. If the work merges into another branch,
+name that one. Files git status marks `??` are in neither: add them or name them as paths.
 
 `/review-change` is the half no other check performs: it asks whether the change breaks a documented
 rule, **and whether it just made one of those documents wrong**. A rename that leaves `AGENTS.md`

@@ -84,7 +84,7 @@ itself is in no record and is still refused.
    and add the answer under its `placeholder`. Never invent one: an agent told to run a command the
    repo never declared fails the first time it runs.
 3. Walk `files` in order:
-   - `write` — stamp as in step 7's *Stamp each whole-file row*, from `team/<template>`. A
+   - `write` — stamp as in [Stamp each whole-file row](APPLY.md#stamp-each-whole-file-row), from `team/<template>`. A
      `refresh` file the user agreed to replace in step 1 takes `--force`. The
      Tester's `test-paths.sh` comes with `tester.md` and never alone; the hook runs it through `bash`,
      so no executable bit is needed.
@@ -93,7 +93,7 @@ itself is in no record and is still refused.
    - `roster` — the block is already there: replace its roster line with the new `ROSTER`, nothing else.
 4. When `upgrade` is set, delete `upgrade.remove` and drop it from the record:
    `node "${CLAUDE_PLUGIN_ROOT}/index/cortex-stamps.mjs" forget . .claude/agents/verifier.md`.
-5. Format, then `record` again any `write` file the formatter changed, as step 7 says. The playbook
+5. Format, then `record` again any `write` file the formatter changed ([APPLY.md](APPLY.md#record-what-the-formatter-changed-and-apply-the-updates)). The playbook
    is not recorded.
 
 Everything here lands under `.claude/`, so an unattended run needs `--permission-mode auto`

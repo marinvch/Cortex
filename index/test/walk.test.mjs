@@ -210,7 +210,7 @@ test("generated output under those names is left out and counted, whatever gives
     "a source map": { "dist/x.js": "export const x = 1;\n", "dist/x.js.map": "{}\n" },
     "the source it mirrors": { "dist/a.js": "export const a = 1;\n", "dist/sub/b.js": "export const b = 1;\n", "src/a.ts": "", "src/sub/b.ts": "" },
     "a package that ships it and builds it": { "dist/lib.js": "export const a = 1;\n", "dist/lib.css": "a {}\n" },
-    "a declaration beside its script": { "out/a.js": "export const a = 1;\n", "out/a.d.ts": "export declare const a: number;\n" },
+    "declarations beside their scripts": { "out/a.js": "1;\n", "out/a.d.ts": "", "out/b.js": "2;\n", "out/b.d.ts": "" },
     "a coverage report": { "coverage/lcov.info": "TN:\n", "coverage/index.html": "<html></html>\n" },
     "a cargo target": { "target/CACHEDIR.TAG": "x\n", "target/debug/build.rs": "fn main() {}\n" },
   };
@@ -225,6 +225,16 @@ test("generated output under those names is left out and counted, whatever gives
     assert.ok(!kept.some((f) => out.includes(f.path)), `${name}: ${kept.map((f) => f.path)}`);
     assert.deepEqual(skipped, [{ dir: out[0].split("/")[0], files: out.length, why: "generated" }], name);
   }
+});
+
+test("one sign on one file does not condemn a directory a team writes in", () => {
+  // A package that happens to be called `build`, with hand-written types beside its entry point.
+  const typed = tracked({ "packages/build/index.js": "1;\n", "packages/build/index.d.ts": "", "packages/build/lib/run.js": "2;\n", "packages/build/lib/plan.js": "3;\n" });
+  assert.equal(paths(typed).length, 4, String(paths(typed)));
+  const mapped = tracked({ "build/a.js": "1;\n", "build/a.js.map": "{}\n", "build/b.js": "2;\n", "build/c.js": "3;\n" });
+  assert.deepEqual(paths(mapped), ["build/b.js", "build/c.js"]);
+  const even = tracked({ "build/hand.js": "1;\n", "build/gen.js": "// @generated\n2;\n", "build/notes.md": "x\n" });
+  assert.deepEqual(paths(even), ["build/hand.js", "build/notes.md"]);
 });
 
 test("one generated file does not hide the hand-written ones beside it", () => {

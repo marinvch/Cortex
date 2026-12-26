@@ -679,7 +679,7 @@ export function resolveImport(spec, fromPath, fileSet, lang) {
 export const UNRESOLVED_LANGUAGES = new Set(["kotlin", "csharp", "swift", "scala", "elixir", "c", "cpp"]);
 
 /** An import as a person reads it: the resolver's own tags off. */
-export const plainImport = (spec) => String(spec).replace(/^(?:dynamic|inc|dir|path|ext):(?::)?/, "");
+export const plainImport = (spec) => String(spec).replace(/^(?:(?:dynamic|inc|dir|path):|::)/, "");
 
 /**
  * The languages this index's graph says nothing about: those with no resolver at all, and those
@@ -928,19 +928,20 @@ export function resolveRubyImport(spec, fromPath, fileSet, loadPaths = []) {
 }
 
 /**
- * A `use`, whose first segment says where it starts: `crate::`, `self::`, `super::` or `ext::name`.
+ * A `use`, whose first segment says where it starts: `crate::`, `self::`, `super::`, or
+ * `::name` for a crate.
  *
  * The path is walked down from there, longest first, because its last segment is usually an item and
  * only the file list knows where the modules stop. When no module matches, the item lives in the
  * module the walk started from: `use super::Config` is an edge to the parent's file, and
  * `use crate::Config` to the crate root's, which is where a crate's most used types tend to sit.
  *
- * `crates` maps a workspace crate's name, from its Cargo.toml, to its root file. Any other `ext::`
- * name is a dependency.
+ * `crates` maps a workspace crate's name, from its Cargo.toml, to its root file. Any other
+ * `::name` is a dependency.
  */
 function resolveRustUse(spec, fromPath, fileSet, crateRoots, crates) {
   const segs = spec.split("::").filter(Boolean);
-  const start = segs.shift();
+  const start = spec.startsWith("::") ? "::" : segs.shift();
   const under = (dir, rel) => [dir, rel].filter(Boolean).join("/");
   const down = (dir, path) => {
     for (let n = path.length; n > 0; n--) {
@@ -963,7 +964,7 @@ function resolveRustUse(spec, fromPath, fileSet, crateRoots, crates) {
     const hit = down(root ?? ownDir, segs);
     return hit ?? (root === undefined || root === ownDir && /(^|\/)src\/bin$/.test(ownDir) ? null : rootFile(root));
   }
-  if (start === "ext") {
+  if (start === "::") {
     const crate = crates.get(segs.shift());
     if (!crate) return null;
     const dir = crate.includes("/") ? crate.slice(0, crate.lastIndexOf("/")) : "";
@@ -986,7 +987,7 @@ function resolveRustUse(spec, fromPath, fileSet, crateRoots, crates) {
 export function resolveRustImport(spec, fromPath, fileSet, crateRoots = [], crates = new Map()) {
   if (!spec) return null;
   if (spec.startsWith("path:")) return inSet(joinRel(fromPath, spec.slice(5)), fileSet);
-  if (/^(?:crate|self|super|ext)(?:::|$)/.test(spec)) return resolveRustUse(spec, fromPath, fileSet, crateRoots, crates);
+  if (/^(?:::|(?:crate|self|super)(?:::|$))/.test(spec)) return resolveRustUse(spec, fromPath, fileSet, crateRoots, crates);
   const segs = spec.split("::").filter(Boolean);
   if (!segs.length) return null;
 

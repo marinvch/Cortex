@@ -341,8 +341,8 @@ const rustAdapter = {
   resolve: (spec, from, { fileSet, crateRoots, crates }) =>
     one(resolveRustImport(spec, from.path, fileSet, crateRoots, crates)),
   // `mod x;` must be a file, and `crate::` and `super::` never leave the crate. `self::x` is usually
-  // an item of the file itself, and `ext::` a dependency.
-  inRepo: (spec) => spec !== "crate" && !/^(?:self|ext)(?:::|$)/.test(spec),
+  // an item of the file itself, and `::name` a dependency.
+  inRepo: (spec) => spec !== "crate" && !/^(?:::|self(?:::|$))/.test(spec),
 };
 
 // --- Java ----------------------------------------------------------------------------------------

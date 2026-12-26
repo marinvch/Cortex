@@ -180,6 +180,11 @@ test("rust: a workspace crate is reached by the name its Cargo.toml gives it; a 
   ]);
 });
 
+test("rust: a module may be called ext, path or anything else a tag could be", () => {
+  graph({ "src/lib.rs": "mod ext;\nmod path;\nuse ext::thing;\n", "src/ext.rs": "", "src/path.rs": "use crate::ext::Y;\n" },
+    ["src/lib.rs -> src/ext.rs", "src/lib.rs -> src/path.rs", "src/path.rs -> src/ext.rs"]);
+});
+
 // --- PHP ---------------------------------------------------------------------------------------------
 
 test("php: require and include, bare and anchored to the file", () => {

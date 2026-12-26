@@ -229,7 +229,10 @@ if (!r.affected.length) {
   process.exit(0);
 }
 
-console.log(`\nAt least ${r.atLeast} file${r.atLeast === 1 ? "" : "s"} affected, nearest first:\n`);
+console.log(`\nAt least ${r.atLeast} file${r.atLeast === 1 ? "" : "s"} affected, nearest first:`);
+// Said here too: these imports may hold a dependent the list cannot.
+if (unfollowedLine(index)) console.log(`(${unfollowedLine(index)})`);
+console.log("");
 for (const a of r.affected) {
   const mark = a.isTest ? "test" : a.covered ? "  ok" : "  ??";
   console.log(`  ${mark}  d${a.depth}  ${a.path}${a.commits ? `   (${a.commits} commits)` : ""}`);

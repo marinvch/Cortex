@@ -14,6 +14,9 @@
 /** Directory names that mean build output unless git tracks the file and nothing marks it generated. */
 export const BUILD_DIRS = new Set(["dist", "build", "out", "target", "coverage"]);
 
+// `dist` is hardly ever anything else; the other four are ordinary words.
+const isDist = (dir) => /(^|\/)dist$/.test(dir);
+
 /** The build directory a path sits in, from the root down to the first such name, or null. */
 export function buildDirOf(rel) {
   const parts = rel.split("/");
@@ -62,11 +65,14 @@ function declaredOutput(dir, read) {
 }
 
 /** Whether the files' names alone show the whole directory is output. */
-function outputByName(dir, files, all) {
+function outputByName(dir, files, all, most) {
+  if (files.some((f) => TOOL_FILES.test(f.slice(dir.length)))) return true;
   const has = new Set(files);
-  if (files.some((f) => TOOL_FILES.test(f.slice(dir.length)) || (f.endsWith(".map") && has.has(f.slice(0, -4))))) return true;
-  // A compiler writes `a.d.ts` beside `a.js`; a person who has the one writes the other as `.ts`.
-  if (files.some((f) => /\.d\.[cm]?ts$/.test(f) && ["js", "cjs", "mjs"].some((e) => has.has(f.replace(/\.d\.[cm]?ts$/, `.${e}`))))) return true;
+  // A compiler writes `a.d.ts` beside `a.js`. So does a person, for an entry point, so it has to be
+  // the rule in the directory and not one file.
+  const scripts = files.filter((f) => /\.[cm]?js$/.test(f));
+  const typed = scripts.filter((f) => has.has(f.replace(/\.([cm]?)js$/, ".d.$1ts")) || has.has(f.replace(/\.[cm]?js$/, ".d.ts")));
+  if (typed.length >= (isDist(dir) ? 1 : 2) && most(typed.length, scripts.length)) return true;
   // `dist/a.js` beside `src/a.ts`. For the names a team is likelier to use itself, one shared
   // `index` is a coincidence, so there it takes two.
   const code = files.filter((f) => CODE.test(f));
@@ -75,15 +81,15 @@ function outputByName(dir, files, all) {
     const stem = f.slice(dir.length + 1).replace(/^(?:esm|cjs|es|umd|types|src)\//, "").replace(/(?:\.d)?\.[^./]+$/, "");
     return COMPILED_FROM.some((ext) => all.has(`${parent}src/${stem}.${ext}`));
   }).length;
-  return mirrored >= (/(^|\/)dist$/.test(dir) ? 1 : 2) && mirrored * 2 >= code.length;
+  return mirrored >= (isDist(dir) ? 1 : 2) && most(mirrored, code.length);
 }
 
 /**
  * Which of `rels`, tracked files under a build directory, are generated.
  *
  * `all` is every tracked path, `read(rel)` a file's text or null, and `declared(rel)` what
- * `.gitattributes` says: true, false or undefined. When half of a directory's code carries a mark,
- * the rest of it, the HTML and the manifests, came out of the same build.
+ * `.gitattributes` says: true, false or undefined. When most of a directory's code carries a mark, the
+ * rest of it, the HTML and the manifests, came out of the same build. For `dist` half is enough.
  */
 export function generatedFiles(rels, { all, read, declared }) {
   const out = new Set();
@@ -97,13 +103,15 @@ export function generatedFiles(rels, { all, read, declared }) {
     groups.get(dir).push(rel);
   }
   for (const [dir, files] of groups) {
-    if (outputByName(dir, files, all) || declaredOutput(dir, read)) {
+    const most = (n, of) => (isDist(dir) ? n * 2 >= of : n * 2 > of);
+    if (outputByName(dir, files, all, most) || declaredOutput(dir, read)) {
       for (const f of files) out.add(f);
       continue;
     }
-    const marked = files.filter((f) => looksGenerated(f, read(f) ?? ""));
+    const has = new Set(files);
+    const marked = files.filter((f) => has.has(`${f}.map`) || looksGenerated(f, read(f) ?? ""));
     const code = (list) => list.filter((f) => CODE.test(f)).length;
-    const whole = code(marked) > 0 && code(marked) * 2 >= code(files);
+    const whole = code(marked) > 0 && most(code(marked), code(files));
     for (const f of whole ? files : marked) out.add(f);
   }
   return out;

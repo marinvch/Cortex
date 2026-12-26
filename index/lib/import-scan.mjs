@@ -10,7 +10,8 @@
 // Specifiers are plain strings, so the ones a path or a name cannot express carry a tag:
 //
 //   python  `pkg:name`      `from pkg import name`, where `name` may be a module inside `pkg`
-//   rust    `crate::` `self::` `super::` `ext::`    a `use`, relative to the FILE's own module
+//   rust    `crate::` `self::` `super::`    a `use`, relative to the FILE's own module; a crate by
+//                           name starts with `::`, as Rust writes it, so no module can be mistaken for it
 //           `path:x.rs`     `#[path = "x.rs"] mod y;`      (a bare `a` is still `mod a;`)
 //   java    `pkg.*:Name`    `import pkg.*;` in a file whose code names `Name`
 //   php     `dir:x` `inc:x` an include anchored to this file, and one that is not
@@ -214,12 +215,12 @@ export function rustImports(text) {
       else if (pathAttr === null) out.push([...inline.map((x) => x.name), m[2]].join("::"));
       else if (!inline.length) out.push(`path:${pathAttr}`);
     } else if (m[4] !== undefined) {
-      if (/^::/.test(m[4])) out.push(...useLeaves(m[4]).map((p) => `ext::${p.join("::")}`));
+      if (/^::/.test(m[4])) out.push(...useLeaves(m[4]).map((p) => `::${p.join("::")}`));
       else for (const leaf of useLeaves(m[4])) {
         const [first] = leaf;
         if (!first || !/^[\p{L}_]/u.test(first)) continue; // `$crate::…` in a macro body
         if (first === "crate") out.push(leaf.join("::"));
-        else if (first !== "self" && first !== "super") out.push(`ext::${leaf.join("::")}`);
+        else if (first !== "self" && first !== "super") out.push(`::${leaf.join("::")}`);
         else {
           const within = inline.map((x) => x.name);
           const rest = [...leaf];

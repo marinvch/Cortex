@@ -391,7 +391,7 @@ test("every team command is reachable from the CLI, and `help` lists each one (R
   const bare = { ...process.env, CORTEX_ROOT: "", AI_OS_ROOT: "" };
   const r = spawnSync(process.execPath, [CLI, "help"], { encoding: "utf8", env: bare });
   assert.equal(r.status, 0, r.stderr);
-  for (const cmd of ["team init", "team add", "team member", "ask --to", "inbox", "answer --id", "contract publish|show|who-calls|list", "catch-up"]) {
+  for (const cmd of ["team init", "team add", "team member", "ask --to", "inbox", "answer --id", "contract publish|show|who-calls|list", "catch-up", "recall <words>"]) {
     assert.ok(r.stdout.includes(cmd), `help names ${cmd}`);
   }
   for (const flag of ["--help", "-h"]) assert.equal(spawnSync(process.execPath, [CLI, flag], { encoding: "utf8", env: bare }).status, 0, flag);

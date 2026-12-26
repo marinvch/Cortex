@@ -14,7 +14,8 @@ import { CatchUpRefused, catchUp } from "./lib/catchup.js";
 import { openBrain, NoRootError } from "./lib/brain.js";
 import { askFrom, inboxFrom, answerFrom, memberFrom } from "./lib/asks.js";
 import { JOBS, jobOf } from "./lib/roster.js";
-import { assertPublishable } from "./lib/tools.js";
+import { assertPublishable, UNTRUSTED_NOTE } from "./lib/tools.js";
+import { RecallRefused, recallFrom } from "./lib/recall.js";
 import { contractFrom, publishFrom } from "./lib/contract.js";
 import { genNoteId } from "./lib/noteid.js";
 import { syncFrom, integrationsFrom } from "./lib/sync.js";
@@ -696,6 +697,31 @@ function graphText(res) {
   return lines;
 }
 
+const RECALL_USAGE = "usage: cortex recall <words> [--project <name>] [--limit <n>] [--json]";
+
+// The `recall` tool's CLI half: the same search where a policy starts no local MCP server. What it
+// searches with no root set is `recallFrom`'s (lib/recall.js).
+function cmdRecall(argv, args, brain) {
+  for (const k of ["query", "project", "limit"]) if (args[k] === true) throw new Error(`--${k} needs a value\n${RECALL_USAGE}`);
+  let res;
+  try {
+    res = recallFrom(
+      brain,
+      { query: args.query ?? positionals(argv).join(" "), project: args.project, ...(args.limit === undefined ? {} : { limit: Number(args.limit) }) },
+      { cwd: process.cwd() },
+    );
+  } catch (e) {
+    if (e instanceof RecallRefused && e.code !== "nothing_to_read") throw new Error(`${e.message}\n${RECALL_USAGE}`);
+    throw e;
+  }
+  if (args.json) { console.log(JSON.stringify(res.hits, null, 2)); return 0; }
+  if (!res.hits.length) { console.log(`Nothing found in ${res.root}.`); return 0; }
+  // A snippet is somebody's text on a terminal: an escape sequence in it is shown as nothing.
+  for (const h of res.hits) console.log(`${h.path}\n  ${h.snippet.replace(/\p{Cc}/gu, "")}\n`);
+  console.log(UNTRUSTED_NOTE);
+  return 0;
+}
+
 // --- check and remove (#717) ----------------------------------------------------------------------
 //
 // What Cortex delivered into a repo, compared and taken out. Both read the stamp record and the edit
@@ -845,7 +871,7 @@ function open(what, { rootOptional = false } = {}) {
     return brain;
   } catch (e) {
     // Only a command that writes nothing and reads no vault it was not given may go on without a
-    // root — today that is `catch-up` and `graph`. The profile was settled before this error was thrown
+    // root — today that is `catch-up`, `graph` and `recall`. The profile was settled before this error was thrown
     // (lib/brain.js), so a misspelt CORTEX_PROFILE still fails here rather than riding along.
     if (e instanceof NoRootError && rootOptional) return null;
     if (e instanceof NoRootError) throw new Error(`${e.message} (required for ${what})`);
@@ -875,6 +901,10 @@ The team-brain (needs a repo joined with \`team add\`, or a vault with a team cl
   sync [--dry-run] [--status]                move asks and tracker items both ways; one commit per run
   catch-up --since <YYYY-MM-DD>              what the team captured, and which contracts changed
   project list|check|remove                  the projects the team-brain knows
+
+Memory (writes nothing):
+  recall <words> [--project <name>]          search the notes, or a repo's committed memory: what the
+                                             recall tool answers, for when the server cannot run
 
 The code graph (writes nothing):
   graph stats|node|neighbors|cluster|hubs|bridges|path
@@ -915,6 +945,8 @@ try {
       process.exit(cmdDigest(args));
     case "catch-up":
       process.exit(cmdCatchUp(args, open("catch-up", { rootOptional: true })));
+    case "recall":
+      process.exit(cmdRecall(rest, args, open("recall", { rootOptional: true })));
     case "ask":
       process.exit(await cmdAsk(args, open("ask")));
     case "inbox":
@@ -937,7 +969,7 @@ try {
       // Writes nothing, so like catch-up it reads the repo the cwd is in when no root is set.
       process.exit(cmdGraph(rest[0], rest.slice(1), args, open("graph", { rootOptional: true })));
     default:
-      console.error("usage: cortex <setup-plugins|team|project|digest|catch-up|ask|inbox|answer|contract|stories|sync|integrations|graph|check|remove|help> [--flags]");
+      console.error("usage: cortex <setup-plugins|team|project|digest|catch-up|recall|ask|inbox|answer|contract|stories|sync|integrations|graph|check|remove|help> [--flags]");
       process.exit(sub ? 1 : 2);
   }
 } catch (e) {

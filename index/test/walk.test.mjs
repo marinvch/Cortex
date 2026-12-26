@@ -164,7 +164,7 @@ test("a nested vendor/ is the same directory, and outside git it is pruned with 
   mkdirSync(join(nogit, "vendor"));
   writeFileSync(join(nogit, "vendor", "a.go"), "package a\n");
   writeFileSync(join(nogit, "README.md"), "# fixture\n");
-  assert.deepEqual(listFiles(nogit), { files: [{ path: "README.md", lines: 2, bytes: 10 }], skipped: [] });
+  assert.deepEqual(listFiles(nogit), { files: [{ path: "README.md", lines: 2, bytes: 10 }], skipped: [], unread: [] });
 });
 
 // F8 of the 3.3.0 audit: `src/build/`, `internal/target/` and an `out/` a team writes by hand were

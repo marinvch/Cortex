@@ -30,6 +30,7 @@
 
 import { normalizeRoutePath } from "./routes.mjs";
 import { byText } from "./order.mjs";
+import { parseJson } from "../../core/read-text.js";
 
 export const CONTRACT_FORMAT = 1;
 
@@ -398,7 +399,7 @@ export function readSpecFile(file, text) {
   if (text === null || text === undefined) return { serves: [], events: [], unread: [{ what: file, why: "could not be read" }] };
   let doc;
   try {
-    doc = /\.json$/i.test(file) ? JSON.parse(text) : parseYaml(text);
+    doc = /\.json$/i.test(file) ? parseJson(text) : parseYaml(text);
   } catch (e) {
     const why = e instanceof YamlUnsupported ? `YAML this reader does not cover (${e.message})` : `not valid JSON (${String(e.message).split("\n")[0]})`;
     return { serves: [], events: [], unread: [{ what: file, why }] };

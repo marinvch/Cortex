@@ -1,4 +1,5 @@
-import { javaCode } from "./imports.mjs";
+import { UNRESOLVED_LANGUAGES, javaCode } from "./imports.mjs";
+import { byText } from "./order.mjs";
 import { TEST_DATA_DIRS, inTestSupportDir, isTestData } from "../../core/path-kinds.js";
 
 // The fixture and test-support rules live in `core/path-kinds.js`, because the `graph` MCP tool
@@ -19,7 +20,42 @@ const BY_EXT = {
   md: "markdown", mdx: "markdown", rst: "restructuredtext", txt: "text",
   json: "json", yml: "yaml", yaml: "yaml", toml: "toml", ini: "ini", xml: "xml",
   html: "html", css: "css", scss: "scss", sass: "scss", less: "less", vue: "vue", svelte: "svelte",
-  tf: "terraform", hcl: "terraform", dockerfile: "dockerfile",
+  tf: "terraform", hcl: "terraform", dockerfile: "dockerfile", gradle: "gradle", bat: "batch", cmd: "batch", tex: "tex",
+  // Languages with no resolver (`UNRESOLVED_LANGUAGES`). An extension several languages share is
+  // here only when one of them is the usual meaning; `SHARED` below reads the file for the rest.
+  cbl: "cobol", cob: "cobol", cpy: "cobol", cobol: "cobol", jcl: "jcl", pli: "pl1", pl1: "pl1", rexx: "rexx", rex: "rexx",
+  rpg: "rpg", rpgle: "rpg", sqlrpgle: "rpg", abap: "abap", sas: "sas",
+  pas: "pascal", dpr: "pascal", dpk: "pascal", lpr: "pascal",
+  vb: "visual-basic", bas: "visual-basic", frm: "visual-basic", ctl: "visual-basic", vbs: "visual-basic",
+  f: "fortran", for: "fortran", ftn: "fortran", f77: "fortran", f90: "fortran", f95: "fortran", f03: "fortran", f08: "fortran",
+  adb: "ada", ads: "ada", ada: "ada", asm: "assembly", s: "assembly", prg: "foxpro",
+  sru: "powerbuilder", srw: "powerbuilder", srd: "powerbuilder", srf: "powerbuilder", srm: "powerbuilder", sra: "powerbuilder",
+  tsql: "tsql", plsql: "plsql", pls: "plsql", plb: "plsql", pks: "plsql", pkb: "plsql", pck: "plsql",
+  prc: "plsql", fnc: "plsql", trg: "plsql", tps: "plsql", tpb: "plsql",
+  pl: "perl", pm: "perl", t: "perl", asp: "asp", asa: "asp", cfm: "coldfusion", cfc: "coldfusion", trigger: "apex",
+  lua: "lua", r: "r", dart: "dart", clj: "clojure", cljs: "clojure", cljc: "clojure", hs: "haskell", erl: "erlang", hrl: "erlang",
+  groovy: "groovy", m: "objective-c", mm: "objective-c", fs: "fsharp", fsi: "fsharp", fsx: "fsharp", ml: "ocaml", mli: "ocaml",
+  jl: "julia", zig: "zig", nim: "nim", cr: "crystal", sol: "solidity", tcl: "tcl", lisp: "lisp", lsp: "lisp", el: "lisp", scm: "lisp",
+};
+
+// Extensions that name no one language, and what the file has to say for each. The first match wins;
+// none leaves the path's own answer. Every pattern starts at a line start or a word and repeats
+// nothing twice, so a hostile file costs time in proportion to its size.
+const SQL_ROUTINE = /^[ \t]*(?:create|alter)\s+(?:or\s+(?:replace|alter)\s+)?(?:(?:non)?editionable\s+)?(?:proc|procedure|function|package|trigger|type\s+body)\b/im;
+const POSTGRES = /\$\w{0,40}\$|\blanguage\s+'?plpgsql/i;
+const TSQL = /^[ \t]*go[ \t]?;?\r?$|\bset\s+nocount\b|\bdeclare\s+@\w|\bdbo\./im;
+const PLSQL = /^[ \t]*create\s+(?:or\s+replace\s+)?(?:(?:non)?editionable\s+)?package\b|\bvarchar2\b|\bpls_integer\b|\bsys_refcursor\b|\bdbms_\w|%(?:row)?type\b/im;
+const routine = (dialect) => (text) => SQL_ROUTINE.test(text) && !POSTGRES.test(text) && dialect.test(text);
+const says = (re) => (text) => re.test(text);
+const SHARED = {
+  cls: [
+    ["visual-basic", says(/^VERSION \d|^Attribute VB_/m)],
+    ["tex", says(/\\(?:NeedsTeXFormat|ProvidesClass|LoadClass)\b/)],
+    ["apex", says(/^[ \t]*(?:@\w+[ \t]+)?(?:public|private|global)\s+(?:(?:virtual|abstract|(?:with|without|inherited)\s+sharing)\s+){0,3}(?:class|interface|enum)\b/im)],
+  ],
+  // T-SQL and PL/SQL are programs that call each other. A table definition stays `sql`, a schema.
+  sql: [["tsql", routine(TSQL)], ["plsql", routine(PLSQL)]],
+  m: [["objective-c", says(/^[ \t]*(?:#import|@interface|@implementation|@protocol|@import)\b/m)], ["matlab", says(/^[ \t]*(?:function\b|classdef\b|%)/m)]],
 };
 
 const BY_NAME = {
@@ -28,23 +64,87 @@ const BY_NAME = {
 };
 
 const CODE = new Set([
-  "javascript", "typescript", "python", "ruby", "go", "rust", "java", "kotlin", "csharp",
-  "php", "swift", "scala", "elixir", "c", "cpp", "vue", "svelte",
+  "javascript", "typescript", "python", "ruby", "go", "rust", "java",
+  "php", "vue", "svelte",
+  ...UNRESOLVED_LANGUAGES,
 ]);
 /** Every language `categoryOf` calls code — each needs an import extractor or a place on the blind list. */
 export const CODE_LANGUAGES = CODE;
-const DOCS = new Set(["markdown", "restructuredtext", "text"]);
+const DOCS = new Set(["markdown", "restructuredtext", "text", "tex"]);
 const CONFIG = new Set(["json", "yaml", "toml", "ini", "xml", "config", "prisma"]);
-const INFRA = new Set(["dockerfile", "terraform", "make"]);
-const SCRIPT = new Set(["shell", "powershell"]);
+const INFRA = new Set(["dockerfile", "terraform", "make", "gradle"]);
+const SCRIPT = new Set(["shell", "powershell", "batch"]);
 const SCHEMA = new Set(["sql", "graphql", "protobuf"]);
+
+const extOf = (path) => {
+  const name = path.split("/").pop().toLowerCase();
+  return name.includes(".") ? name.split(".").pop() : "";
+};
 
 export function detectLanguage(path) {
   const name = path.split("/").pop().toLowerCase();
-  if (BY_NAME[name]) return BY_NAME[name];
+  // Own keys only: a file named `constructor` found Object's member, and its language was a function.
+  if (Object.hasOwn(BY_NAME, name)) return BY_NAME[name];
   if (name.startsWith("dockerfile")) return "dockerfile";
-  const ext = name.includes(".") ? name.split(".").pop() : "";
-  return BY_EXT[ext] || "other";
+  const ext = extOf(path);
+  return Object.hasOwn(BY_EXT, ext) ? BY_EXT[ext] : "other";
+}
+
+/** Whether `languageOf` needs the text of this file to answer. */
+export const needsTextForLanguage = (path) => Object.hasOwn(SHARED, extOf(path));
+
+/** Whether the name says what the file is, or its text would: what a reader would call source. */
+export const isKnownType = (path) => detectLanguage(path) !== "other" || needsTextForLanguage(path);
+
+/** `detectLanguage`, settled by the file's text where the extension names more than one language. */
+export function languageOf(path, text) {
+  const rows = needsTextForLanguage(path) && text ? SHARED[extOf(path)] : [];
+  return rows.find(([, is]) => is(text))?.[0] ?? detectLanguage(path);
+}
+
+// Files nobody expects a graph of: data, assets, settings, and the names a repo carries by custom.
+const KNOWN_DATA = new Set([
+  "svg", "csv", "tsv", "log", "snap", "map", "env", "example", "sample", "cfg", "conf", "config", "properties", "po", "pot", "resx", "strings",
+  "lock", "sum", "mod", "work", "pem", "crt", "cer", "key", "pub", "patch", "diff", "plist", "sln", "csproj", "vbproj", "fsproj", "vcxproj",
+  "props", "targets", "dproj", "vbp", "geojson", "jsonl", "ndjson", "json5", "jsonc", "ipynb", "webmanifest", "adoc", "asciidoc", "org", "j2", "tmpl",
+]);
+const KNOWN_NAME = /^(?:\.|(?:licen[cs]e|copying|notice|authors|contributors|changelog|changes|news|readme|install|todo|codeowners|owners|maintainers|procfile|gemfile|rakefile|podfile|brewfile|vagrantfile|jenkinsfile|justfile|gradlew|mvnw|cname)(?:$|[.-]))/i;
+
+/** `.nsp`, or "no extension", for an indexed file of a type Cortex does not know; else null. */
+function unknownExt(f) {
+  if (f?.lang !== "other") return null;
+  const ext = extOf(f.path);
+  if (KNOWN_DATA.has(ext) || KNOWN_NAME.test(f.path.split("/").pop())) return null;
+  return ext ? `.${ext}` : "no extension";
+}
+
+/** The unknown types among `files`, sorted. */
+export const unknownExtensions = (files) => [...new Set(files.map(unknownExt).filter(Boolean))].sort(byText);
+
+/**
+ * `{ files, types: [{ ext, files }] }` for the files of no type Cortex knows, or null when they are too
+ * few to change what a report means: under 5, or under a tenth of the repo with no type of 50.
+ */
+export function unknownTypes(files) {
+  const counts = new Map();
+  let total = 0;
+  for (const f of files) {
+    const key = unknownExt(f);
+    if (!key) continue;
+    total++;
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  const types = [...counts].map(([ext, n]) => ({ ext, files: n })).sort((a, b) => b.files - a.files || byText(a.ext, b.ext));
+  if (total < 5 || (total < files.length / 10 && types[0].files < 50)) return null;
+  return { files: total, types };
+}
+
+/** One line naming the most common of them, or null. */
+export function unknownTypesLine(index) {
+  const u = unknownTypes(index.files);
+  if (!u) return null;
+  const shown = u.types.slice(0, 5).map((t) => `${t.ext} ${t.files}`).join(", ");
+  return `${u.files} files are of a type Cortex does not know: ${shown}${u.types.length > 5 ? ` and ${u.types.length - 5} more type${u.types.length === 6 ? "" : "s"}` : ""}`;
 }
 
 export function categoryOf(lang) {
@@ -71,7 +171,9 @@ const TEST_NAME_PATTERNS = [
   // next to `foo.sh` — and bats is the other shell convention. Restricted to these extensions on
   // purpose: `src/test-utils.ts` is a helper, not a test.
   /\.bats$/,
-  /Test[s]?\.(java|kt|cs|scala)$/, /Spec\.(kt|scala)$/,
+  /Test[s]?\.(java|kt|cs|scala|vb|pas|groovy|fs)$/, /Spec\.(kt|scala|groovy)$/,
+  // Perl's own suffix, and the name Delphi's DUnit wizard writes.
+  /\.t$/, /(^|\/)Test[A-Z_][^/]*\.pas$/,
 ];
 const TEST_PREFIX_PATTERN = /(^|\/)test-[^/]+\.(sh|bash|zsh|py)$/;
 
@@ -96,9 +198,10 @@ const AGENT_CONFIG = /(^|\/)\.claude\//;
  * never tests anything; `lib/coverage.mjs` asks this too, so an index built before this rule
  * cannot lend coverage from one either.
  */
-export function canBeTest(path) {
+export function canBeTest(path, lang = null) {
   if (/\.bats$/.test(path)) return true;
-  const cat = categoryOf(detectLanguage(path));
+  // The index's answer counts only where the path has none: `tests/pay.sql` may be T-SQL.
+  const cat = categoryOf(lang && needsTextForLanguage(path) ? lang : detectLanguage(path));
   return cat === "code" || cat === "script";
 }
 
@@ -113,8 +216,8 @@ export function inTestPath(path) {
   return TEST_LIKE_DIR.test(path);
 }
 
-export function isTestPath(path) {
-  if (!canBeTest(path)) return false;
+export function isTestPath(path, lang) {
+  if (!canBeTest(path, lang)) return false;
   if (TEST_NAME_PATTERNS.some((re) => re.test(path))) return true;
   if (AGENT_CONFIG.test(path)) return false;
   if (TEST_PREFIX_PATTERN.test(path)) return true;

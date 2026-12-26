@@ -29,6 +29,7 @@ export function testStem(path) {
     .replace(/\.(test|spec)$/i, "")
     .replace(/_(test|spec)$/i, "")
     .replace(/^(test|spec)_/i, "")
+    .replace(/\.pas$/i.test(path) ? /^Test(?=[A-Z])/ : /^$/, "") // DUnit's `TestFoo.pas`
     .replace(/(Test|Tests|Spec|Specs)$/, "");
   return name.toLowerCase();
 }
@@ -53,7 +54,7 @@ export function buildCoverage(index, text) {
     // `canBeTest` as well as the index's flag: an index built before langs.mjs learned that a
     // document is never a test still says `tests/AGENTS.md` is one, and its prose would otherwise
     // lend coverage by name, import and mention.
-    if (!f.isTest || !canBeTest(f.path)) continue;
+    if (!f.isTest || !canBeTest(f.path, f.lang)) continue;
     testPaths.add(f.path);
     const stem = testStem(f.path);
     if (!byStem.has(stem)) byStem.set(stem, []);

@@ -1,3 +1,4 @@
+import { parseJson } from "../../core/read-text.js";
 // What this repo is built out of — runtime, frameworks, data layer, test runner, tooling.
 //
 // The index already knew the repo's SHAPE (files, languages, layers, imports) and nothing about its
@@ -153,7 +154,7 @@ function dependencyBlocks(manifestText, manifestPath) {
   if (!names) return [];
   let doc;
   try {
-    doc = JSON.parse(manifestText.replace(/^﻿/, "")); // npm reads a BOM'd manifest; so must this
+    doc = parseJson(manifestText); // npm reads a BOM'd manifest; so must this
   } catch {
     return [];
   }

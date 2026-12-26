@@ -24,7 +24,7 @@
 // and under `.cortex/` only to a generated directory.
 
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import { keysInBranch, keysInMessage, mergedBranch, repoFromRemote } from "../core/story-key.js";
 import { rebuildHint } from "../core/index-file.js";
@@ -35,6 +35,7 @@ import { defaultIndexPath, generatedNotice, indexFreshness, openTarget } from ".
 import { textSource } from "./lib/repo-text.mjs";
 import { buildStoryLinks, LOG_FORMAT, parseLog, renderStoryLinksJson } from "./lib/stories.mjs";
 import { GIT_MAX_BUFFER, NAME_ARGS, zPaths } from "./lib/changed.mjs";
+import { readJson } from "../core/read-text.js";
 
 const usage =
   "usage: node index/cortex-stories.mjs [root] [--out FILE] [--project SLUG] [--repo OWNER/NAME] [--keys ABC,DEF]\n" +
@@ -164,7 +165,7 @@ function connectorProject() {
   const p = join(root, ".cortex", "connector.json");
   if (!existsSync(p)) return null;
   try {
-    const v = JSON.parse(readFileSync(p, "utf8"))?.project;
+    const v = readJson(p)?.project;
     return typeof v === "string" && v.trim() ? v.trim() : null;
   } catch {
     return null;

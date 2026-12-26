@@ -57,6 +57,7 @@ import {
   phpConstantPath,
 } from "./imports.mjs";
 import { phpDefines } from "./import-scan.mjs";
+import { parseJson } from "../../core/read-text.js";
 
 /** A resolver that returned one path or null, as the array the seam speaks. */
 const one = (hit) => (hit ? [hit] : []);
@@ -198,7 +199,7 @@ export function workspacePackages(files, readText) {
   for (const dir of dirs) {
     let manifest;
     try {
-      manifest = JSON.parse(readText(`${dir}/package.json`) ?? "");
+      manifest = parseJson(readText(`${dir}/package.json`) ?? "");
     } catch {
       continue; // a manifest that does not parse costs its own package and nothing else
     }
@@ -463,7 +464,7 @@ const phpAdapter = {
       if (raw === null) continue;
       let json;
       try {
-        json = JSON.parse(raw);
+        json = parseJson(raw);
       } catch {
         continue; // a malformed manifest costs us autoload data, never the whole index
       }

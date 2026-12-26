@@ -36,6 +36,7 @@ import { SectionRefused, appendBlock, eolOf, findSections, replaceSection, secti
 import { SHIPPED_SECTIONS } from "./shipped-sections.mjs";
 import { TEMPLATES_DIR, hashText, runningCortex } from "./stamps.mjs";
 import { PLAYBOOK_HEADING } from "./team.mjs";
+import { parseJson } from "../../core/read-text.js";
 
 
 /** Every section Cortex writes into a shared file. `id` is what `cortex-section.mjs --replace` and `--keep` take. */
@@ -62,7 +63,7 @@ function readKept(root) {
   const text = readText(join(root, ...SECTIONS_REL.split("/")));
   if (text === null) return { kept: {}, problem: null };
   let doc;
-  try { doc = JSON.parse(text); } catch (e) { return { kept: {}, problem: `not readable as JSON (${e.message})` }; }
+  try { doc = parseJson(text); } catch (e) { return { kept: {}, problem: `not readable as JSON (${e.message})` }; }
   if (doc && typeof doc === "object" && typeof doc.format === "number" && doc.format > SECTIONS_FORMAT) {
     return { kept: {}, problem: `format ${doc.format} was written by a newer Cortex than this one; update the plugin` };
   }

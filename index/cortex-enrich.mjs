@@ -10,13 +10,14 @@
 // grouping, and whether the result is acceptable — lives in code, so an interrupted run resumes
 // by simply re-running `plan` and doing what `status` still lists as pending.
 
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { buildIndex } from "./lib/build.mjs";
 import { computeBatches, batchStats } from "./lib/batch.mjs";
 import { mergeEnrichment, isStale, classifyBatches, ENRICHED_REL } from "./lib/enrich.mjs";
 import { ensureGeneratedDir } from "./lib/generated.mjs";
 import { defaultIndexPath, generatedNotice, openTarget, readIndex, staleNote } from "./lib/open.mjs";
+import { readJson, readTextFile } from "../core/read-text.js";
 
 const cmd = process.argv[2];
 
@@ -82,12 +83,12 @@ function loadBatches() {
     process.stderr.write("no batches.json — run `cortex-enrich.mjs plan` first\n");
     process.exit(1);
   }
-  return JSON.parse(readFileSync(batchesPath, "utf8"));
+  return readJson(batchesPath);
 }
 
 function readBatchResult(n) {
   const p = join(batchDir, `batch-${n}.json`);
-  return existsSync(p) ? readFileSync(p, "utf8") : null;
+  return existsSync(p) ? readTextFile(p) : null;
 }
 
 if (cmd === "plan") {
@@ -157,7 +158,7 @@ if (cmd === "plan") {
     }
     let result;
     try {
-      result = JSON.parse(readFileSync(p, "utf8"));
+      result = readJson(p);
     } catch (e) {
       process.stderr.write(`batch ${batch.batchIndex}: invalid JSON — ${e.message}\n`);
       continue;

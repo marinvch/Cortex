@@ -24,13 +24,15 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { reviewContext, citationDrift } from "./lib/review.mjs";
-import { changedDiff, changedFiles, failureLines, gitReader, zPaths } from "./lib/changed.mjs";
+import { binaryInDiff, changedDiff, changedFiles, failureLines, gitReader, unreadChangeLines, unreadChanges, zPaths } from "./lib/changed.mjs";
 import { loweredBar } from "./lib/lowered-bar.mjs";
 import { manifestOf, newDependencies } from "./lib/new-dependency.mjs";
 import { instructionText } from "./lib/instruction-text.mjs";
 import { ruleLedger } from "./lib/rule-ledger.mjs";
 import { openTarget } from "./lib/open.mjs";
 import { byText } from "./lib/order.mjs";
+import { isKnownType } from "./lib/langs.mjs";
+import { readTextFile } from "../core/read-text.js";
 
 // Bare arguments are FILE PATHS, so the root comes from `--root`. The index is required: this
 // command reads the context layer back against the graph, and there is no honest half-answer.
@@ -57,7 +59,7 @@ const { root, args, paths, index } = openTarget(process.argv.slice(2), {
 
 const readText = (p) => {
   try {
-    return readFileSync(join(root, p), "utf8");
+    return readTextFile(join(root, p));
   } catch {
     return null;
   }
@@ -151,7 +153,10 @@ const { files: changed, failures } = changedFiles(root, {
   git: run,
 });
 
-for (const line of failureLines(failures)) console.error(line);
+// Half a change is staged often enough, and a review of that half read like a review of the whole.
+const left = args.staged && !args.citations ? unreadChanges(root, { git: run }) : null;
+const leftLines = left ? unreadChangeLines(left) : [];
+for (const line of failureLines([...failures, ...(left?.failures ?? [])])) console.error(line);
 
 if (!changed.length && !args.citations) {
   console.error(
@@ -161,6 +166,7 @@ if (!changed.length && !args.citations) {
       ? "The change set could not be read, so nothing was reviewed. This is git failing, not a branch with no changes."
       : "nothing to review. Pass file paths, or --staged, or --since <ref>.",
   );
+  for (const line of leftLines) console.error(line);
   process.exit(2);
 }
 
@@ -219,7 +225,13 @@ if (args.citations) {
     }
     let patch = "";
     for (const [doc, group] of [...byDoc].sort((a, b) => byText(a[0], b[0]))) {
-      const lines = (readText(doc) ?? "").split("\n");
+      // The bytes as they are, a byte-order mark included: a patch must match them. UTF-16 has no
+      // line a text patch could match, so its citations are named and left to a person.
+      const lines = readFileSync(join(root, doc), "utf8").split("\n");
+      if (!group.every((f) => lines[f.line - 1]?.includes(f.cited))) {
+        console.error(`${doc} is not UTF-8, so no patch can edit it. Change ${group.map((f) => `${f.cited} to ${f.suggestion}`).join(", ")} by hand.`);
+        continue;
+      }
       patch += `--- a/${doc}\n+++ b/${doc}\n`;
       for (const f of group.sort((a, b) => a.line - b.line)) {
         const old = lines[f.line - 1];
@@ -268,6 +280,9 @@ const r = reviewContext(index, changed, { readText });
 // reported in the same sentence.
 const bar = changedDiff(root, { paths, staged: args.staged, since: args.since, git: run });
 r.loweredBar = { read: bar.failures.length === 0, citations: loweredBar(bar.diff) };
+// Every list read from the diff is silent about these, and silence there reads as "nothing found". A
+// picture is no news; a file of a type that holds text is.
+r.linesNotRead = binaryInDiff(bar.diff).filter(isKnownType);
 
 // A manifest is read whole, so each added line knows which section it sits in (lib/new-dependency.mjs).
 // Only the manifests: the rest of the change has no use for the width. A moved manifest brings the
@@ -315,6 +330,16 @@ const BAR_TITLES = {
   threshold: "a threshold lowered or removed",
 };
 const BAR_SHOWN = 8;
+
+function printLinesNotRead() {
+  const files = r.linesNotRead;
+  if (!files.length) return;
+  const one = files.length === 1;
+  console.log(`\nLines not read in ${files.length} changed file${one ? "" : "s"}, which git shows as binary (often UTF-16, or marked so in .gitattributes):`);
+  for (const f of files.slice(0, 12)) console.log(`  ${f}`);
+  if (files.length > 12) console.log(`  ... and ${files.length - 12} more — --json lists every one`);
+  console.log(`Nothing below covers ${one ? "its" : "their"} lines. Read ${one ? "it" : "them"} whole.`);
+}
 
 function printLoweredBar() {
   const { read, citations } = r.loweredBar;
@@ -390,15 +415,18 @@ function printAddedLines() {
 }
 
 if (args.json) {
+  if (left) r.notRead = { edited: left.edited, untracked: left.untracked };
   console.log(JSON.stringify(r, null, 2));
   process.exit(0);
 }
+if (leftLines.length) console.log(`\n${leftLines.join("\n")}`);
 
 if (!r.hasContextLayer) {
   // The honest answer, and an actionable one: there is nothing to review against yet.
   console.log(`\nThis repo has no context layer — no AGENTS.md, CONTEXT.md or ADRs.`);
   console.log(`There is nothing to review the change against. Run /setup-repo to add one.`);
   // The lines below are read from the diff and need no context layer.
+  printLinesNotRead();
   printLoweredBar();
   printAddedLines();
   process.exit(0);
@@ -441,5 +469,6 @@ if (r.stale.length) {
   console.log(`name. A rule described in prose, without naming a path, is invisible here.`);
 }
 
+printLinesNotRead();
 printLoweredBar();
 printAddedLines();

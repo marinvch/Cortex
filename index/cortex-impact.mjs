@@ -44,9 +44,11 @@ import { overlapOf, parseChangeList } from "./lib/overlap.mjs";
 import { sizeTask } from "./lib/sizing.mjs";
 import { blindLanguages, unfollowedLine } from "./lib/imports.mjs";
 import { openTarget } from "./lib/open.mjs";
-import { branchChanges, changedFiles, failureLines, normalizeChangedPath } from "./lib/changed.mjs";
+import { branchChanges, changedFiles, failureLines, unreadChangeLines, unreadChanges, normalizeChangedPath } from "./lib/changed.mjs";
 import { buildCoverage } from "./lib/coverage.mjs";
 import { callerFiles, callersOf, findDefinition, hasSymbols, nearSymbols, splitSymbolId } from "../core/symbol-calls.js";
+import { decodeText, readTextFile } from "../core/read-text.js";
+import { unknownExtensions } from "./lib/langs.mjs";
 
 // Bare arguments here are FILE PATHS, so the root comes from `--root` — a command that took both
 // positionally could not tell one from the other, and the one it guessed wrong is the one that
@@ -107,7 +109,7 @@ const theirFailures = [];
 if (args.against !== null) {
   let text;
   if (args.against === "-") {
-    text = readFileSync(0, "utf8");
+    text = decodeText(readFileSync(0));
   } else {
     const listPath = resolve(args.against);
     if (!existsSync(listPath) || !statSync(listPath).isFile()) {
@@ -117,7 +119,7 @@ if (args.against !== null) {
       );
       process.exit(1);
     }
-    text = readFileSync(listPath, "utf8");
+    text = readTextFile(listPath);
   }
   theirs.push(...parseChangeList(text));
 }
@@ -132,7 +134,12 @@ const { files: changed, failures: myFailures } = changedFiles(root, {
   staged: args.staged,
   since: args.since,
 });
-const failures = [...myFailures, ...theirFailures];
+// Impact works from names, so a staged file with later edits is not one it missed.
+const left = args.staged ? unreadChanges(root, { known: changed }) : null;
+const leftLines = left ? unreadChangeLines(left) : [];
+const failures = [...myFailures, ...theirFailures, ...(left?.failures ?? [])];
+/** One JSON answer, with what `--staged` left out beside it. */
+const printJson = (o) => console.log(JSON.stringify(left ? { ...o, notRead: { edited: left.edited, untracked: left.untracked } } : o, null, 2));
 
 // A failure is not an empty diff, and this is the command where confusing the two costs the most:
 // every number here is a floor, and a floor computed from a change set git could not read is not a
@@ -147,8 +154,10 @@ if (!changed.length) {
       ? "The change set could not be read, so nothing was analysed. This is git failing, not a repository with no changes."
       : "nothing to analyse. Pass file paths, or --staged, or --since <ref>.",
   );
+  for (const line of leftLines) console.error(line);
   process.exit(2);
 }
+if (leftLines.length && !args.json) console.log(`\n${leftLines.join("\n")}`);
 
 if (comparing) {
   if (!theirs.length) {
@@ -176,7 +185,7 @@ if (args.size) {
 const r = impactOf(index, changed, { root, maxDepth: depth });
 
 if (args.json) {
-  console.log(JSON.stringify(r, null, 2));
+  printJson(r);
   process.exit(0);
 }
 
@@ -220,6 +229,12 @@ if (!r.affected.length) {
     console.log(`\nCortex cannot resolve ${blind.join(", ")} imports, so it has no graph for these files.`);
     console.log(`This is not "nothing depends on them" — it is "Cortex did not look". Find the`);
     console.log(`dependents another way before treating this as a safe change.`);
+    process.exit(0);
+  }
+  const unknown = unknownExtensions(r.changed.map((c) => byPath.get(c)));
+  if (unknown.length) {
+    console.log(`\nCortex does not know what ${unknown.join(", ")} files are, so it read no imports in them or to them.`);
+    console.log(`This is not "nothing depends on them" — it is "Cortex did not look".`);
     process.exit(0);
   }
   console.log(`\nNothing in the index imports these.`);
@@ -269,7 +284,7 @@ if (failures.length) {
 
 function reportOverlap(o) {
   if (args.json) {
-    console.log(JSON.stringify(o, null, 2));
+    printJson(o);
     return;
   }
   const list = (label, paths, cap) => {
@@ -332,7 +347,7 @@ function reportOverlap(o) {
 
 function reportSize(z) {
   if (args.json) {
-    console.log(JSON.stringify(z, null, 2));
+    printJson(z);
     return;
   }
   console.log(`\nChanged (${changed.length}):`);

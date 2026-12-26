@@ -137,7 +137,8 @@ here, which is why the directory is small and stays small.
   writes the file and records the edit in `.cortex/edits.json` as one act; every writer into a shared
   file uses it: the guards and team-plugin merges, the `CLAUDE.md` append and replace, the
   `.gitignore` append, safe-to-run, `tools/cortex-setup.mjs`. A new writer into a shared file that
-  writes around it is a change removal cannot undo, and `test/shared-writers.test.js` fails it.
+  writes around it is a change removal cannot undo, and `test/shared-writers.test.js` fails it. It
+  refuses a file whose bytes are not UTF-8, because writing the decoded text back destroys them.
   `undoEdits` reverts only a file that is exactly what Cortex last left, so a team's edit is never
   guessed around. `stampFile --force` over a file Cortex did not write adds a `stamp-replaced`
   marker (hashes only) so removal keeps that file. Its header holds the format.
@@ -146,6 +147,10 @@ here, which is why the directory is small and stays small.
   name, because `mcp/cortex.js` needs it too. `delivery.js` is `cortex check` and `cortex remove`'s
   logic; its header holds removal's rules, each one a refusal to delete or modify what Cortex cannot
   show it wrote.
+- **`read-text.js` reads what somebody else's editor wrote**: it strips a byte-order mark and decodes
+  UTF-16 (by its mark only). Both leaves read a user's JSON, source and lists through it, the denylist
+  included: a UTF-16 denylist matched nothing. A file about to be edited is not read here, because its
+  bytes are compared and written back. `isBinary` is asked of the decoded text.
 - **`json-text.js` inserts one entry into a JSON file's text** (#623), for
   `index/lib/shared-plugin.mjs` and `tools/cortex-setup.mjs`. It only finds and inserts, in the
   file's own indent and line endings. Parsing first, refusing, keeping an existing entry and

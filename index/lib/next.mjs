@@ -8,7 +8,7 @@
 // checked is reported `optional` and stays visible — claiming a step is finished when nothing on
 // disk says so is worse than admitting the sequence cannot tell.
 
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { defaultIndexPath } from "./format.mjs";
 import { ENRICHED_REL } from "./enrich.mjs";
@@ -20,6 +20,7 @@ import { listRepoSkills, skillDrift } from "./skill-drift.mjs";
 import { STAMPS_REL, stampReport } from "./stamps.mjs";
 import { sectionReport } from "./sections.mjs";
 import { leavesNotLoaded, leavesNote } from "./instructions.mjs";
+import { readTextFile } from "../../core/read-text.js";
 
 // The templates this Cortex ships — what a stamped file is compared against. Next to this file in a
 // clone and in an installed plugin alike.
@@ -195,7 +196,7 @@ function standaloneAgentDocs(root) {
       const abs = join(root, d);
       const stat = statSync(abs);
       if (!stat.isFile()) return false;
-      return stat.size > POINTER_BYTES || !pointsAtRootBrief(readFileSync(abs, "utf8"));
+      return stat.size > POINTER_BYTES || !pointsAtRootBrief(readTextFile(abs));
     } catch {
       return false;
     }

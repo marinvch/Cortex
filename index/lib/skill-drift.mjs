@@ -46,11 +46,12 @@
 // directory that is no checkout — which is unanswered, never "not edited".
 
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { premiseGone } from "./skills.mjs";
 import { labelsFor } from "./stack.mjs";
 import { byText } from "./order.mjs";
+import { readJson, readTextFile } from "../../core/read-text.js";
 
 export const SKILLS_REL = ".claude/skills";
 
@@ -66,7 +67,7 @@ function mirrorFinding(root, name, text) {
   const rel = `${MIRROR_REL}/${name}/SKILL.md`;
   let copy;
   try {
-    copy = readFileSync(join(root, ...rel.split("/")), "utf8");
+    copy = readTextFile(join(root, ...rel.split("/")));
   } catch {
     return null; // no copy is a choice, not drift
   }
@@ -236,7 +237,7 @@ function declaredScripts(root, index) {
   let unreadable = false;
   for (const rel of manifests) {
     try {
-      const pkg = JSON.parse(readFileSync(join(root, rel), "utf8"));
+      const pkg = readJson(join(root, rel));
       for (const k of Object.keys(pkg?.scripts ?? {})) if (!scripts.has(k)) scripts.set(k, rel);
     } catch {
       // A manifest that cannot be read might declare the very script in question, so while one
@@ -322,7 +323,7 @@ export function skillDrift(root, index, { isIgnored = defaultIsIgnored(root), hi
   for (const skill of checked) {
     let text;
     try {
-      text = readFileSync(join(root, ...skill.rel.split("/")), "utf8");
+      text = readTextFile(join(root, ...skill.rel.split("/")));
     } catch {
       continue;
     }

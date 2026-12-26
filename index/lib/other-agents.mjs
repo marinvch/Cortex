@@ -15,6 +15,7 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { POINTER_BYTES, pointsAtRootBrief } from "./context-docs.mjs";
+import { parseJson, readTextFile } from "../../core/read-text.js";
 
 // The agents with a project config the repo can answer for. Codex is written at user scope and
 // nothing is written for Cursor, so neither has one.
@@ -45,7 +46,7 @@ function ownText(root, rel) {
   if (!st?.isFile()) return false;
   if (st.size > POINTER_BYTES) return true;
   try {
-    const text = readFileSync(abs, "utf8");
+    const text = readTextFile(abs);
     return text.trim() !== "" && !pointsAtRootBrief(text);
   } catch {
     return false;
@@ -64,13 +65,13 @@ function readConfig(root, label, key) {
   if (!st.isFile()) return refused(`${label} is not a file, so Cortex will not write into it`);
   let text;
   try {
-    text = readFileSync(abs, "utf8");
+    text = readFileSync(abs, "utf8"); // not decoded: the writer reads it this way, and refuses UTF-16
   } catch (e) {
     return refused(`${label} could not be read (${e.code ?? e.message}), so Cortex will not write into it — make it readable and run again`);
   }
   let doc;
   try {
-    doc = JSON.parse(text.replace(/^\uFEFF/, ""));
+    doc = parseJson(text);
   } catch (e) {
     return refused(`${label} is not plain JSON (${e.message}; comments or trailing commas are not read here), so Cortex will not write into it — add the entry by hand, or remove them and run again`);
   }
@@ -146,7 +147,7 @@ export function setupPaths(root, detected) {
   if (out.length && isFile(root, ".cortex/connector.json")) {
     let brief = "";
     try {
-      brief = readFileSync(join(root, "AGENTS.md"), "utf8");
+      brief = readTextFile(join(root, "AGENTS.md"));
     } catch {
       /* no brief yet: the brief row writes it first, and setup then adds the line */
     }

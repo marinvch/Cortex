@@ -14,8 +14,8 @@
 //    Not 400_000, not 512 * 1024 — those were two different second caps applied to a set that
 //    `walk.mjs` had already bounded, so a scanner silently read LESS than the Index it was
 //    scanning and nothing said so. Every file in the Index is already text under 2 MB: walk.mjs
-//    drops binary extensions, anything with a NUL byte in its first 8 KB, lockfiles and
-//    `.min.js`, and anything larger. One number, owned by the walker, is the whole rule.
+//    drops binary extensions, anything that looks binary once decoded (`core/read-text.js`),
+//    lockfiles and `.min.js`, and anything larger, and counts the ones that look like source. One number, owned by the walker, is the whole rule.
 //    What changes, and in which direction:
 //      · secret scan   — now reads the 400 KB – 2 MB band it skipped. Strictly MORE scanning;
 //                        a missed credential is the expensive error, a false one costs a re-read.
@@ -45,11 +45,12 @@
 //
 // Zero runtime dependencies (ADR 0004), no clock, no randomness: same tree, same bytes.
 
-import { readFileSync, statSync } from "node:fs";
+import { statSync } from "node:fs";
 import { join } from "node:path";
 
 import { MAX_INDEXED_BYTES } from "./walk.mjs";
 import { byText } from "./order.mjs";
+import { readTextFile } from "../../core/read-text.js";
 
 /** The single cap. It is the Index's own ceiling — see decision 1 above. */
 export const MAX_TEXT_BYTES = MAX_INDEXED_BYTES;
@@ -122,7 +123,7 @@ export function repoText(root, { index = null, cap = MAX_TEXT_BYTES } = {}) {
       }
       if (bytes > cap) return note(path, "too-large");
       try {
-        return readFileSync(join(root, path), "utf8");
+        return readTextFile(join(root, path));
       } catch {
         return note(path, "unreadable");
       }

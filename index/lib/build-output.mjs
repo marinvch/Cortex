@@ -1,3 +1,4 @@
+import { parseJson } from "../../core/read-text.js";
 // build-output.mjs — is a committed file under `dist/` or `build/` written by hand, or by a build?
 //
 // The five names below mean build output nearly everywhere, and a package somewhere: `src/build/`,
@@ -53,7 +54,7 @@ function declaredOutput(dir, read) {
   const cut = dir.lastIndexOf("/");
   let pkg;
   try {
-    pkg = JSON.parse(read(`${dir.slice(0, cut + 1)}package.json`) ?? "null");
+    pkg = parseJson(read(`${dir.slice(0, cut + 1)}package.json`) ?? "null");
   } catch {
     return false; // a manifest that does not parse says nothing
   }

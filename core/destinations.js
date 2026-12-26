@@ -42,10 +42,11 @@
 //     value, a scheme, a wildcard or a port is a `problem` with its line number, and the good lines
 //     still apply.
 
-import { readFileSync, statSync } from "node:fs";
+import { statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { RefusedWriteError } from "./scrub.js";
+import { readTextFile } from "./read-text.js";
 
 /** What a line may name: a git remote, an https endpoint, an npm registry. */
 export const DESTINATION_KINDS = Object.freeze(["git", "https", "npm"]);
@@ -247,7 +248,7 @@ export function loadDestinations({ env = {} } = {}) {
   let text;
   try {
     if (!statSync(path).isFile()) throw new Error("not a file");
-    text = readFileSync(path, "utf8");
+    text = readTextFile(path);
   } catch {
     const state = from === "CORTEX_DESTINATIONS" ? "missing" : "absent";
     return { path, from, state, entries: [], problems: [] };

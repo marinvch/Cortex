@@ -207,7 +207,7 @@ export function ruleLedger(index, { readText = () => null } = {}) {
             const cited = m[1].replace(/[#?].*$/, "").replace(/^\.\//, "");
             const path = cited && resolve(home, cited);
             if (!path || path === doc) continue;
-            (known.get(path).isTest && canBeTest(path) ? tests : others).add(path);
+            (known.get(path).isTest && canBeTest(path, known.get(path).lang) ? tests : others).add(path);
           }
         }
       }

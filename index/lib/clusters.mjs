@@ -57,6 +57,15 @@
 //
 // Edges come from regex import resolution, so a dynamic import is invisible. A file that looks
 // unclustered may be loaded at runtime. A cluster is a floor, in the sense depth is.
+//
+// ## Validated on
+//
+// Seven cloned repos, each indexed twice to the same bytes. Modularity, clusters against folder areas:
+// zustand 0.445 / 0.045, flask 0.295 / 0.047, fzf 0.196 / -0.262, ripgrep 0.865 / 0.289, a stock Vite
+// React-TS app 0.220 / -0.080, bulletproof-react 0.699 / 0.667, got 0.250 / 0.251. Leiden alone scores
+// 0.341 on got: the large-cluster rule splits its 41 tests by the helper they share, which reads better
+// than one cluster called `test/`. fzf's largest cluster names no one concern, because a Go import names a
+// whole package. 7.6 ms on 410 files, 505 ms on a synthetic 20,000.
 
 import { layerKeyFor } from "./layers.mjs";
 import { UNSURE_WEIGHT, edgeWeight } from "../../core/graph.js";

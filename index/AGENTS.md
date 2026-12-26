@@ -10,69 +10,40 @@ holds the rules for that module alone — read it before editing the module.
   returns data; `/write-context-docs` is the separate skill that applies changes. This separation is
   what makes "the user decides" structural rather than a promise a model has to keep — if you add
   a write to a source file here, you have broken the product's central claim. **Seven named
-  exceptions.** The first is `cortex-stamps.mjs`, in two commands. `stamp` writes one file
-  `/setup-repo` was told to stamp, renders and records it in the same act (`stampFile`), and refuses
-  to write over a file the record does not hold or one edited since, unless `--force` carries the
-  developer's yes. `update` rewrites a file Cortex itself stamped, and only in state
-  `update` — untouched since it was recorded, re-renderable, template changed. `/setup-repo` runs each
-  only for the paths the user confirmed. The rule lives in the code (`planUpdates`), not in the
-  skill, because a guarantee belongs to the act (ADR 0016). Never widen it to `edited`,
-  `conflict` or `review`. **And never from an older plugin:** when the record's `cortex` is newer
-  than the running `VERSION`, its templates are the older ones, every untouched file reads as
-  `update`, and applying it puts the older template back. `planUpdates` refuses the whole plan
-  then, and takes `running` as a required argument so the check cannot be forgotten; status,
-  `diff` and `next.mjs` name it with the two plugin-update commands (`olderPlugin`). `cortex: null`
-  (adopted only) and equal versions never warn. The second, **`cortex-shared-plugin.mjs --write`**,
-  adds two entries to `.claude/settings.json` on a team's repo (spec S6). It **merges and never
-  replaces**: it inserts text in the file's own style, leaving every other byte where it was, and
-  keeps an entry already there whatever it says. It refuses a file that does not parse. The parser
-  must agree the result is exactly the original plus the two entries, or nothing is written. Do not
-  re-serialise the file, which reflows every inline array a team wrote. `--auto-update` adds
-  `"autoUpdate": true` **only on a `cortex` entry this run adds**. An entry already there keeps its
-  `autoUpdate` — true, false or unset — because the committed value outranks each teammate's own
-  `/plugin` toggle, and someone chose it. Without the flag the key is never written. The third,
-  **`cortex-section.mjs --replace`**, rewrites one section of `CLAUDE.md`, and only in state
-  `outdated` (below). Every byte outside the section stays where it was, and the result is read back
-  as exactly one section holding exactly the new text before it is written. Never widen it to
-  `edited`. The fourth, **`ensureGitignored`** (`lib/generated.mjs`), appends the generated
-  directories a target's `.gitignore` lacks when a CLI writes under that repo's `.cortex/` — append
-  only, never `.cortex/memory/` (it is committed), and nothing at all when `--out` points elsewhere.
-  The fifth, **`cortex-section.mjs --append`**, adds a block to the end of a markdown file inside the
-  repo, in that file's own line endings (`appendBlock`, `lib/section.mjs`). Every byte already there
-  stays where it was, a block whose heading is already a section is refused, and the path goes
-  through `resolveInRoot`. Never let it take a file that is not markdown.
-  The sixth, **`cortex-guards.mjs --write`** (#729), merges deny rules into `.claude/settings.json`
-  with the same discipline as the shared plugin (`lib/guards.mjs`, with `appendItems` in
-  `core/json-text.js` for the arrays). It refuses a file, or a `permissions`, `deny`, `hooks` or
-  `PreToolUse` of the wrong shape, before it writes anything. `--hook` stamps
-  `guard-irreversible.sh` through `stampFile` before the settings entry that runs it, so no entry
-  names a missing script. The hook is a yes/no of its own and is never written without the flag: a
-  PreToolUse hook on Bash stops a `/ship` watch from starting, and `core/test/claude-code.test.js`
-  allows this one only while the row and the CLI say so.
-  The seventh, **`cortex-safe-to-run.mjs --write`** (#715), writes the `### Safe to run` list at the
-  end of the CLAUDE.md verification block and one exact `Bash(<command>)` entry per command into
-  `permissions.allow`, both from `safeToRunCommands` (`lib/loop.mjs`), which names only commands the
-  repo defines, each with the script or recipe it runs. Settings follow the guards discipline
-  (`lib/safe-to-run.mjs`); the CLAUDE.md insertion is read back as exactly one new section with
-  every other byte in place, and is refused with no verification block. Once the list exists it is
-  the source, so never regenerate it over the team's edits: `--drop` and `--keep` there are one-line
-  edits (`markSection`), read back the same way. Never allow a bullet the repo does not define, nor
-  one a struck line (`~~`) names, nor a body `commandHazards` flags unless the bullet says `(kept`.
-  The only removal is `staleRules`: the exact entry of a command the repo defines that is off the
-  list; never widen it to another allow entry, `deny` or `ask`. `assertNarrow` refuses any wildcard,
-  shell, runner or bare tool, and a command a deny or ask rule matches is left out. `--log` stamps
-  `log-refusal.sh` through `stampFile` and wires a PermissionDenied hook, never a PreToolUse or
-  PermissionRequest one.
-  **Every exception that writes into a file the team also writes records the edit as it writes**,
-  through `writeTracked` (`core/edit-record.js`, #717): the second to the seventh above (the shared
-  plugin, the section replace, `ensureGitignored`, the section append, the guards and safe-to-run),
-  and `tools/cortex-setup.mjs` for the other agents. The first writes whole stamped files, which the
-  stamp record holds; `stampFile --force` over a file Cortex did not write also marks the path in
-  the edit record, by hash only, so removal keeps it rather than delete what was the team's. Safe-to-run's removals (a stale allow entry, a struck bullet) are recorded
-  as well as its insertions, each as a write of its own, so no hunk spans the team's lines between
-  two changes. That record is the only way `cortex remove` can take the change out again; the next
-  writer must use it too, and `core/test/shared-writers.test.js` fails a module that writes a shared
-  file without it.
+  exceptions**, each writing no more than its line says, with the rest of its rules in the header of the
+  module named here. A guarantee belongs to the act (ADR 0016), so the refusals are in the code:
+  1. **`cortex-stamps.mjs`** `stamp` writes one file `/setup-repo` was told to stamp and refuses to write
+     over one the record does not hold or one edited since, unless `--force` carries the developer's
+     yes. `update` rewrites only a file in state `update`. Never widen it to `edited`, `conflict` or
+     `review`, **and never from an older plugin**: its templates are the older ones, so `planUpdates`
+     refuses the whole plan and takes `running` as a required argument.
+  2. **`cortex-shared-plugin.mjs --write`** adds two entries to `.claude/settings.json`. It merges as text
+     and never re-serialises or replaces. `--auto-update` applies only to a `cortex` entry this run adds.
+  3. **`cortex-section.mjs --replace`** rewrites one section of `CLAUDE.md`, only in state `outdated`.
+     Never widen it to `edited`.
+  4. **`ensureGitignored`** (`lib/generated.mjs`) appends the generated directories a `.gitignore` lacks:
+     never `.cortex/memory/`, which is committed, and nothing when `--out` points elsewhere.
+  5. **`cortex-section.mjs --append`** adds a block to the end of a markdown file inside the repo, in its
+     own line endings, through `resolveInRoot`. Never let it take a file that is not markdown.
+  6. **`cortex-guards.mjs --write`** (#729) merges deny rules as (2) does. `--hook` is a yes/no of its own,
+     never written without the flag: a PreToolUse hook on the shell tools stops a `/ship` watch from
+     starting, and `core/test/claude-code.test.js` allows this one only while the row and the CLI say so.
+     A plain `--write` also extends a hook 3.3.0 wired on Bash alone to PowerShell and stamps its script
+     again when it is untouched; that yes was already given.
+  7. **`cortex-safe-to-run.mjs --write`** (#715) writes the `### Safe to run` list into CLAUDE.md and one
+     exact `Bash(<command>)` entry and one `PowerShell(<command>)` entry per command into
+     `permissions.allow`. Once the list exists it is the source: never regenerate it over the team's
+     edits, and never allow a bullet the repo does not define, one a struck line (`~~`) names, or a body
+     `commandHazards` flags unless the bullet says `(kept`. The only removal is `staleRules`: the exact
+     entries, Bash and PowerShell, of a command the repo defines that is off the list. Never widen it to
+     another allow entry, `deny` or `ask`. `--log` wires a PermissionDenied hook, never a PreToolUse or
+     PermissionRequest one.
+
+  **Every exception that writes into a file the team also writes goes through `writeTracked`**
+  (`core/edit-record.js`, #717): the second to the seventh above. That record is the only way
+  `cortex remove` can take the change out again, and `core/test/shared-writers.test.js` fails a module
+  that writes a shared file without it. A removal is recorded too, each as a write of its own, so no
+  hunk spans the team's lines between two changes. The first writes whole files, which the stamp record holds.
 - **Tests that count loop rows delete `CORTEX_PROFILE` at the top of the file**, because a developer
   on a work profile must get CI's answers. Which repo is a team's is `teamServed`
   (`lib/shared-plugin.mjs`).
@@ -88,6 +59,14 @@ holds the rules for that module alone — read it before editing the module.
   prints it and `lib/next.mjs` ranks from it. A new fact about the record goes in the report, never
   in one of the two readers. `TEMPLATES_DIR` is exported from `lib/stamps.mjs` for the same
   reason: four files each resolved the plugin's `templates/` folder.
+- **A file somebody else wrote is read through `core/read-text.js`**, which strips a byte-order mark and
+  decodes UTF-16: `readTextFile`, `readJson`, and `parseJson` for text in hand. A bare `JSON.parse`
+  read a manifest saved by a Windows editor as no manifest, and its edges went without a word. The
+  exception is a file about to be edited, whose bytes are kept.
+- **What was not read is counted and named.** `stats.unread` holds the files that belong in the index and
+  could not be read (`lib/walk.mjs`), `unknownTypes` the types with no name here (`lib/langs.mjs`), and
+  `unreadChanges` what `--staged` left out and `binaryInDiff` the changed files whose lines a diff does
+  not hold (`lib/changed.mjs`). A new way to drop a file gets a count.
 - **A command reads the repo once.** One that holds a plan prints its last line with `loopLineOf`
   or `nextLineOf`; `loopLine` and `nextLine` read the repo, and are for a command that has no plan
   (`cortex-index`, and `cortex-findings` after it wrote its report). `findings.mjs` takes
@@ -160,17 +139,12 @@ holds the rules for that module alone — read it before editing the module.
 - **A path read from git is asked for with `NAME_ARGS` and split with `zPaths`** (`lib/changed.mjs`).
   Without `-z` a name outside ASCII comes back quoted, and without `--relative` a root below the top
   of the checkout gets paths that match nothing. Both failures read as "nothing changed".
-- **"Stale" has exactly one definition, and it is `indexFreshness`**, in `core/index-file.js` since
-  the `graph` MCP tool needed it, and re-exported by `lib/open.mjs`, which every CLI and
-  `tools/cortex-preflight.mjs` still ask. `readIndex` and `INDEX_VERSION` moved with it. It briefly
-  meant two things, which is worth remembering because neither copy was wrong: preflight's was
-  written when it was the only reachable definition, and the CLIs grew one because they could not
-  reach `tools/`. Two right answers to one question still disagree the moment one of them changes.
-  Do not add a second.
+- **"Stale" has exactly one definition, `indexFreshness`** in `core/index-file.js`, re-exported by
+  `lib/open.mjs`. It briefly had two, and neither copy was wrong. Do not add a second.
 - **Import resolution is regex-based**, so dynamic and computed imports are missed. That is a
   documented limit, not a bug — it is why the orphan finding says "worth checking", never "safe to
-  delete". A code language `extractImports` has no case for belongs in `UNRESOLVED_LANGUAGES`
-  (`lib/imports.mjs`). A statement one pattern cannot hold (Python, Go, Rust, PHP) is read in
+  delete". A language `extractImports` has no case for belongs in `UNRESOLVED_LANGUAGES`
+  (`lib/imports.mjs`), which makes it code (`lib/langs.mjs`) and blind. A statement one pattern cannot hold (Python, Go, Rust, PHP) is read in
   `lib/import-scan.mjs`, whose header lists the tagged specifiers it hands the resolvers.
 - **An in-repo import that reached no file is counted, never dropped** (`stats.unresolved`, one row
   per language, from an adapter's `inRepo`). `unfollowedLine` prints it beside every import count,
@@ -206,35 +180,13 @@ holds the rules for that module alone — read it before editing the module.
   unreferenced files. Validate resolver changes against cloned repos,
   and check that every resolved target actually exists on disk; more edges is not the same as
   correct edges.
-- **Clusters are not areas, and neither replaces the other** (`lib/clusters.mjs`, whose header
-  holds the method, the rules and what makes it deterministic). Order is code-unit path order,
-  never `localeCompare`: a test pins it. Validated on seven cloned repos, each indexed twice to the
-  same bytes. Modularity, clusters against folder areas: zustand 0.445 / 0.045, flask 0.295 /
-  0.047, fzf 0.196 / −0.262, ripgrep 0.865 / 0.289, a stock Vite React-TS app 0.220 / −0.080,
-  bulletproof-react 0.699 / 0.667. got is the exception, at 0.250 / 0.251. Leiden alone scores
-  0.341 there, and the large-cluster rule costs the difference: it splits got's 41 tests into
-  groups by the helper they share, which reads better than one cluster called `test/`. Most
-  clusters name one concern: ripgrep's crates, flask's app core, CLI and sessions, zustand's
-  `shallow` across `react/` and `vanilla/`. fzf's largest (`main.go` and 18 platform files,
-  cohesion 0.105) does not, because a Go import names a whole package. Clustering took 7.6 ms on
-  bulletproof-react (410 files, 993 edges) and 505 ms on a synthetic 20,000. 37 guards mutated, 36
-  test failures. The other is the fallback that aggregates by the moved partition when refinement
-  merged nothing. Without it the same answer comes back after up to 64 idle levels.
+- **Clusters are not areas, and neither replaces the other** (`lib/clusters.mjs`, whose header holds the
+  method, the rules, what makes it deterministic and what it was validated on).
 - **The graph report** (`core/graph.js`, re-exported by `lib/graph-report.mjs`; printed by
-  `cortex-graph.mjs`) reads clusters and cycles off the index and never recomputes either. Its
-  header holds the rules. It is in `core/` because the `graph` MCP tool returns the same hubs and
-  bridges, and so are `layerKeyFor`, `isTestData` and `inTestSupportDir` (`core/path-kinds.js`),
-  `edgeWeight` and Tarjan's `components`; `layers.mjs`, `langs.mjs`, `clusters.mjs` and `depth.mjs`
-  re-export them, so no caller here changed. Two departures from the spec
-  were measured, not chosen: the spec's +1 for a low-degree file reaching a hub fired on 27
-  bridges across nine repos and 26 were the most expected import in the repo, so it is not
-  scored; and a shared dependency or a re-export scores 2 less. Hubs and bridges leave out tests,
-  fixtures, test helpers (`inTestSupportDir`, shared with the viewer) and vendored files. Files
-  with identical importers and imports fold into one row, which is what makes Go readable. It is
-  information only: one glance line in the findings report, no offer, no finding moved (ADR 0006).
-  Validated on this repo and eight cloned ones: every hub recounted from `index.edges` and every
-  bridge's edge found on disk, 159 of 159; two runs byte-identical on each. 49 guards mutated,
-  49 test failures.
+  `cortex-graph.mjs`) reads clusters and cycles off the index and never recomputes either. Its header
+  holds the scoring and what was measured. It is in `core/` because the `graph` MCP tool returns the
+  same rows. It is information only: one glance line in the findings report, no offer, no finding
+  moved (ADR 0006).
 - **Symbols come from an add-on, and the index must not need them** (ADR 0029; G4 of the code-graph
   spec). `lib/parsers.mjs` is the only file that imports a computed path (`core/test/install.test.js`
   holds it to that), and it loads only an install whose every file hashes to the lock
@@ -245,22 +197,9 @@ holds the rules for that module alone — read it before editing the module.
   each pair once at its surest confidence (`callEdges`). `lib/symbols.mjs`'s header holds what a
   definition and a call are, the resolution rules and the unresolved reasons. `INDEX_VERSION` did
   not move: both fields may be ignored, and none changed meaning.
-  - **Validated** with the add-on installed into a scratch home, on zustand, got, flask and
-    bulletproof-react:
-    - Twenty call edges per repo were opened against the source: 80 of 80 right, plus 12 got
-      source-only edges and all 19 of flask's inferred ones.
-    - Every target is a listed definition, and its line names it.
-    - Cold cache, warm cache and a third run gave the same bytes on those four and on
-      vite-react-ts, fzf and ripgrep.
-  - **On bulletproof-react**, calls moved cluster hubs from barrel `index.ts` files to the
-    components behind them, and the largest cluster's cohesion went from 0.060 to 0.194.
-  - **Mutation-tested**: 54 mutants across the integrity check, the destination check, the tar
-    guards and resolution, and 53 caught. The survivor re-verifies the install after writing it,
-    which no input reaches because every byte was hashed before it was written.
-  - **Go, Java and Rust (G5)** were validated on fzf, spring-petclinic and ripgrep: sixty sampled
-    edges read against the source, one wrong (a Go type conversion, now dropped), and cold, warm and
-    third runs byte-identical. Nine mutants of the new resolution rules, nine caught
-    (`test/symbols-langs.test.mjs`). The package and declared-type rules are in `symbols.mjs`'s header.
+  - **Validated** on seven public repos (JS, Python, Go, Java, Rust): 140 sampled call edges read against
+    the source, one wrong and since dropped, and cold, warm and third runs byte-identical. Validate a
+    change to it the same way (`test/symbols-langs.test.mjs` holds the rules).
   - **The cache key carries a digest of `symbols.mjs` itself** (`EXTRACTOR_VERSION`), so an edit
     there cannot reuse an extraction made by older code. Without it, a fix looked like it had changed
     nothing, because every file came from the cache.

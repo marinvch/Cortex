@@ -77,8 +77,9 @@ holds the rules for that module alone — read it before editing the module.
   on a work profile must get CI's answers. Which repo is a team's is `teamServed`
   (`lib/shared-plugin.mjs`).
 - **The index is deterministic.** No LLM, no network, no clock, no randomness. Same tree, same
-  bytes, on any machine: text is ordered by `byText` (`lib/order.mjs`), never `localeCompare`. This is what makes it safe in CI and cheap on every install; `build.test.mjs` asserts two
-  runs agree exactly.
+  bytes, on any machine: text is ordered by `byText` (`lib/order.mjs`), never `localeCompare`. This
+  is what makes it safe in CI and cheap on every install; `build.test.mjs` asserts two runs agree
+  exactly.
 - **A stamped file's state, adoption and the hash rule are `lib/stamps.mjs`'s header.** The reader
   and `stampStatus` live in `core/stamp-record.js` since #717, so `cortex check` can read them;
   `stamps.mjs` re-exports them, and every caller here still imports from it. Where each
@@ -179,11 +180,14 @@ holds the rules for that module alone — read it before editing the module.
 - **Validated for the forms the 3.3.0 audit found missing.** Python: 320 modules imported by
   `from package import module` in public repos, 272 with no edge before and none after, no true edge
   lost, 59 of 59 sampled edges right. PHP: WordPress core went from 0 edges to 1,176 and each of 1,255
-  new edges over five trees has an include line naming its target. Go: 227 new edges on a repo
+  new edges checked has an include line naming its target. Go: 227 new edges on a repo
   with nested modules, 34 unreferenced files down to 1. Rust: 26 new edges on one crate, each read.
   Java wildcards were checked on fixtures only.
 - **One slot per language: a row in `ADAPTERS` (`lib/resolvers.mjs`).** Its header holds the
-  `prepare` / `resolve` contract.
+  `prepare` / `resolve` contract. `prepare` returns data only, never a function: a test compares two runs.
+- **A pattern in `lib/import-scan.mjs` must read any file in time that grows with its size**, and never
+  recurse once per character: one crafted file would hang or stop the whole index
+  (`import-forms.test.mjs`, "one hostile file").
 - **Rust: a file no crate root contains is rooted at its own directory** (`resolveRustImport`).
   Known limit: a nested helper (`tests/index/basic.rs` in ripgrep) roots at its own directory rather
   than at the test crate's, so its `crate::util` finds nothing.

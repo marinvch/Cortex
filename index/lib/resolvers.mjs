@@ -326,13 +326,9 @@ export function rustCrates(files, fileSet, readText) {
 // What `use core::fmt` means in a crate that does not depend on a crate called `core`.
 const RUST_STD = new Set(["std", "core", "alloc", "proc_macro", "test"]);
 
-/**
- * `(path, name) → boolean`: whether the crate `path` belongs to means something else by `name` than
- * the workspace member called that. Its Cargo.toml says so: the name is a registry version there, or it
- * is one of std's own crates and is not declared at all.
- */
-export function rustForeign(files, readText) {
-  const manifests = files.filter((f) => /(^|\/)Cargo\.toml$/.test(f.path)).map((f) => {
+/** What each Cargo.toml says of its dependencies, and what a workspace says for its members. Nearest first. */
+function rustManifests(files, readText) {
+  return files.filter((f) => /(^|\/)Cargo\.toml$/.test(f.path)).map((f) => {
     const deps = new Map(); // name → what is said of it
     const shared = new Map(); // the same under [workspace.dependencies]
     for (const part of (readText(f.path) ?? "").split(/^[ \t]*\[/m)) {
@@ -348,16 +344,22 @@ export function rustForeign(files, readText) {
     }
     return { dir: dirOfPath(f.path), deps, shared };
   }).sort((a, b) => b.dir.length - a.dir.length);
+}
+
+/**
+ * Whether the crate `path` belongs to means something else by `name` than the workspace member called
+ * that. Its Cargo.toml says so: the name is a registry version there, or it is one of std's own crates
+ * and is not declared at all.
+ */
+function rustForeign(path, name, manifests) {
   const local = (said) => /\bpath\s*=/.test(said);
-  return (path, name) => {
-    const above = manifests.filter((m) => m.dir === "" || path.startsWith(`${m.dir}/`));
-    const said = above[0]?.deps.get(name);
-    if (said === undefined) return RUST_STD.has(name);
-    if (local(said)) return false;
-    if (!/\bworkspace\s*=\s*true/.test(said)) return true;
-    const root = above.find((m) => m.shared.has(name));
-    return root ? !local(root.shared.get(name)) : false;
-  };
+  const above = manifests.filter((m) => m.dir === "" || path.startsWith(`${m.dir}/`));
+  const said = above[0]?.deps.get(name);
+  if (said === undefined) return RUST_STD.has(name);
+  if (local(said)) return false;
+  if (!/\bworkspace\s*=\s*true/.test(said)) return true;
+  const root = above.find((m) => m.shared.has(name));
+  return root ? !local(root.shared.get(name)) : false;
 }
 
 const rustAdapter = {
@@ -375,11 +377,11 @@ const rustAdapter = {
       files.filter((f) => /(^|\/)(lib|main)\.rs$/.test(f.path)).map((f) => dirOfPath(f.path)),
     ),
     crates: rustCrates(files, fileSet, readText),
-    foreign: rustForeign(files, readText),
+    manifests: rustManifests(files, readText),
   }),
-  resolve(spec, from, { fileSet, crateRoots, crates, foreign }) {
+  resolve(spec, from, { fileSet, crateRoots, crates, manifests }) {
     const crate = spec.startsWith("::") ? spec.split("::")[1] : null;
-    if (crate && (!crates.has(crate) || foreign(from.path, crate))) return [];
+    if (crate && (!crates.has(crate) || rustForeign(from.path, crate, manifests))) return [];
     return one(resolveRustImport(spec, from.path, fileSet, crateRoots, crates));
   },
   // `mod x;` must be a file, and `crate::` and `super::` never leave the crate. `self::x` is usually

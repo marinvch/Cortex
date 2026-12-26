@@ -235,7 +235,6 @@ a trend.
   other plugins, memory and skills are absent, so nothing competes for the prompt.
 - **It says the ritual was chosen**, not that it did its job.
 - **Three sessions are a small sample.** 2 of 3 is a question to look at. Nothing gates on this number.
-- On Windows each session leaves a `claude-eval-*` directory in the temp dir. Delete them afterwards.
 
 The first measurement, on 2026-12-26 (`claude-sonnet-5`, Claude Code 2.1.358, 21 sessions, $1.81):
 `/setup-repo` was reached in 17 of 18 sessions over its six prompts, and its one `elsewhere` prompt

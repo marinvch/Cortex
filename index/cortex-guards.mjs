@@ -24,7 +24,7 @@
 // file it will not write into stops the run before anything else; with --hook the script is stamped
 // next (`stampFile` refuses a file Cortex did not write before touching it); settings.json is written
 // last, through a temp file renamed into place. A hook entry naming a script that never landed would
-// block every Bash call, so the script always lands first.
+// block every shell call, so the script always lands first.
 //
 // The index is read when there is one (`index: "optional"`), because the loop reads it too: a stack the
 // index lists in a subdirectory is a stack whose reset the loop wants denied, and the two must agree.

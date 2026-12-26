@@ -357,7 +357,7 @@ eval_case() { # key case
   rm -rf "$WORK/evals-job" "$WORK/evals-tmp"; mkdir -p "$WORK/evals-tmp"
   git clone -q "$evals_repo" "$WORK/evals-job"
   while read -r i id when holds; do
-    [ "$when" = "-" ] || grep -qx "open=true" "$WORK/evals-tmp/out-$when" 2>/dev/null || continue
+    if [ "$when" != "-" ] && [ "$(cat "$WORK/evals-tmp/out-$when" 2>/dev/null)" != "open=true" ]; then continue; fi
     : > "$WORK/evals-tmp/out-$id"
     (
       cd "$WORK/evals-job" || exit 1

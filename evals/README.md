@@ -257,7 +257,8 @@ node evals/harness/run.mjs                              # the measurement: 2 pro
 node evals/harness/run.mjs --record                     # the same, appended to harness/RESULTS.md
 node evals/harness/run.mjs --resume <run> [--record]    # continue an interrupted run from its records
 node evals/harness/run.mjs --generated [--record]       # four arms: 4 probes, then 60 sessions
-node evals/harness/capture.mjs <cortex|init>            # one session: write a generated arm's layer again
+node evals/harness/run.mjs --answered [--record]        # three arms: 3 probes, then 45 sessions
+node evals/harness/capture.mjs <cortex|answered|init>   # one session: write a generated arm's layer again
 node evals/harness/accept.mjs <task> <tree>             # the scorer alone: exit 0 pass · 1 fail · 2 could not run
 ```
 
@@ -343,8 +344,39 @@ tasks the hand-written layer passed 11 of 12, `cortex` 8, `init` 7 and no layer 
 - The hand-written layer led by 3, which reads **inconclusive**; the earlier run's lead was 4.
 - One small repo, one capture of each generator, three repeats. It does not show that the layer does harm either.
 - A guess, not a finding: the hand-written layer states rules the code does not show, and a generator that
-  only reads code cannot know them. `/setup-repo` asks for such rules, and nobody was there to answer. An arm
-  with those answers given would test it.
+  only reads code cannot know them. `/setup-repo` asks for such rules, and nobody was there to answer. The
+  answered arm, next, is built to test it.
+
+### The answered arm
+
+`--answered` compares what `/setup-repo` writes when the owner answers its five questions with what it writes
+when nobody does. **It has not been captured or measured**, and nothing may cite it until it is.
+
+| Arm | Its layer |
+|---|---|
+| `answered` | `/setup-repo` with the answers in `harness/fixture/answers.mjs` added to its prompt |
+| `cortex` | `/setup-repo` with nobody to answer |
+| `without` | none |
+
+It is read on two pairs, fixed before the first session: `answered` against `cortex`, and `answered` against
+`without`. Capture `cortex` and then `answered` from one commit, without committing in between. The run
+refuses two layers that differ in Cortex commit, model, effort, Claude Code version or base tree, because then
+more than the answers separates them.
+
+**How leakage was avoided, and what is left of it.**
+
+- The answers were written as an owner would give them, and committed before the acceptance checks and the
+  reference patches were opened. The git history shows that order.
+- They quote no task and no solution. A test fails when an answer shares five words in a row with a task, a
+  check, a patch or the hand-written layer, or uses a name a task gives to what it asks for.
+- They cover what an owner would think of, tasks or not: the tax rate, a dropped framework, prices in a cart.
+- One rule was left out on purpose. The owner does not say what happens to stock when an order ends early,
+  because that is too close to being the solution of T2.
+- **The writer was not blind.** The task prompts, the rule list and the failed checks named in `RESULTS.md` had
+  been read before the answers were written, so three of the four rules are there because they are the shop's
+  rules and the writer knew them. A lead for this arm would show that `/setup-repo` carries an owner's rule into
+  the brief and that agents then follow it. It would not show that a typical owner thinks of the right rule.
+  To test that, have someone who has not seen this directory write the answers, and capture again.
 
 ### How a result is decided
 

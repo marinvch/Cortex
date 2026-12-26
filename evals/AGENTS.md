@@ -58,7 +58,8 @@ prints rests on the rules below. [`README.md`](README.md#the-outcome-harness) sa
   Capture again when the generator changed, not to get a better one. The build refuses a layer
   written for another base tree, so a fixture change means a new capture of both.
 - **`COMPARISONS` lists every pair a four-arm run is read for**, fixed before its first session. The
-  thresholds are the two-arm ones. Do not add a pair after seeing a result.
+  thresholds are the two-arm ones. Do not add a pair after seeing a result. `ANSWERED_COMPARISONS` is the
+  same list for `--answered`. Never edit `fixture/answers.mjs` to suit a result either.
 - **No base file states a rule.** Each rule in `RULES` keeps a list of `phrases` beside its
   sentence, and a test fails if a base file carries one. The code may hold a rule's *evidence* (a
   helper, a pattern to copy), and it must: a task only a reader of the layer could pass is rigged.

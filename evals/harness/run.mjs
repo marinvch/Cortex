@@ -5,6 +5,7 @@
 //   node evals/harness/run.mjs                   # the measurement: 2 probes, then 30 sessions; prints the table
 //   node evals/harness/run.mjs --record          # the same, and append the result to evals/harness/RESULTS.md
 //   node evals/harness/run.mjs --resume <run>    # continue an interrupted run from its records (add --record to record it)
+//   node evals/harness/run.mjs --answered        # three arms: /setup-repo's layer with and without the owner's answers. 3 probes, 45 sessions
 //   node evals/harness/run.mjs --generated       # four arms: also the layers /setup-repo and /init wrote. 4 probes, 60 sessions
 //   node evals/harness/run.mjs --probe           # the preflight and the two probes only
 //   node evals/harness/run.mjs --tasks <id,id> --once     # a partial run: some tasks, one repeat. Never read.
@@ -27,8 +28,8 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { claudeBin, parseResult, spawnClaude } from "../claude.mjs";
-import { ALL_ARMS, ARMS, CODENAME, FIXTURE_NAME, FIXTURE_VERSION, buildFixture, sessionDiff, treeHash } from "./fixture.mjs";
-import { GENERATORS, readGenerated } from "./fixture/generated.mjs";
+import { ALL_ARMS, ANSWERED_ARMS, ARMS, CODENAME, FIXTURE_NAME, FIXTURE_VERSION, KNOWN_ARMS, buildFixture, layerFiles, sessionDiff, treeHash } from "./fixture.mjs";
+import { WRITTEN, readGenerated } from "./fixture/generated.mjs";
 import { PROBE_PROMPT, TASKS, promptFor, taskById } from "./tasks.mjs";
 import { HarnessFault, accept as realAccept } from "./accept.mjs";
 import { stubSession } from "./stub.mjs";
@@ -221,7 +222,7 @@ export async function measure(d = {}) {
     meta = {
       runId: `${startedAt.replace(/[-:]|\.\d+/g, "")}-${randomBytes(2).toString("hex")}`,
       startedAt, model: MODEL, effort: EFFORT, maxTurns: MAX_TURNS, cliVersion, arms: [...o.arms], fixture: fixtureOf(o.arms),
-      ...(o.arms.some((arm) => GENERATORS.includes(arm)) ? { layers: Object.fromEntries(o.arms.filter((arm) => GENERATORS.includes(arm)).map((arm) => [arm, provenance(arm)])) } : {}),
+      ...(o.arms.some((arm) => WRITTEN.includes(arm)) ? { layers: Object.fromEntries(o.arms.filter((arm) => WRITTEN.includes(arm)).map((arm) => [arm, provenance(arm)])) } : {}),
       userClaudeMd: existsSync(join(o.home, ".claude", "CLAUDE.md")),
       tasks: o.tasks.map((t) => t.id), repeats: o.repeats, probes: [], wallMs: 0, finished: false,
     };
@@ -341,7 +342,7 @@ export async function measure(d = {}) {
 
 const order = (list, id) => { const i = list.indexOf(id); return i < 0 ? list.length : i; };
 const byCell = (ids) => (a, b) =>
-  order(ids, a.task) - order(ids, b.task) || order(ALL_ARMS, a.arm) - order(ALL_ARMS, b.arm) || a.repeat - b.repeat || a.attempt - b.attempt;
+  order(ids, a.task) - order(ids, b.task) || order(KNOWN_ARMS, a.arm) - order(KNOWN_ARMS, b.arm) || a.repeat - b.repeat || a.attempt - b.attempt;
 
 // Raw counts per task and arm, from a run's records. A cell's count is over the sessions that were
 // scored: three repeats with one call lost read 2/2, never 2/3.
@@ -378,7 +379,7 @@ export function summarise(run) {
   };
   const cellOf = (task, arm) => cells.find((c) => c.task === task && c.arm === arm);
   const control = tasks.find((t) => t.control);
-  const full = meta.repeats === REPEATS && ids.join() === TASKS.map((t) => t.id).join() && (sameArms(arms, ARMS) || sameArms(arms, ALL_ARMS));
+  const full = meta.repeats === REPEATS && ids.join() === TASKS.map((t) => t.id).join() && [ARMS, ALL_ARMS, ANSWERED_ARMS].some((set) => sameArms(arms, set));
   const everyCellFinal = tasks.every((t) => arms.every((arm) =>
     Array.from({ length: meta.repeats }, (_, i) => i + 1).every((repeat) => isFinal(attemptsOf(records, t.id, arm, repeat)))));
   const scoredRecords = records.filter((r) => r.kind === "scored");
@@ -440,9 +441,13 @@ export function reading(s, [one, other] = ARMS) {
 // chances to be wrong, so one "supported" among them is weaker than the same word from a two-arm run.
 export const COMPARISONS = Object.freeze([["with", "without"], ["cortex", "without"], ["init", "without"], ["cortex", "init"]]);
 
-/** Every reading of a run: one for the two arms, or one per comparison when the run had all four. */
+// What an `--answered` run is read for, fixed before its first session: do the owner's answers change
+// what the layer does, and does the answered layer do anything at all?
+export const ANSWERED_COMPARISONS = Object.freeze([["answered", "cortex"], ["answered", "without"]]);
+
+/** Every reading of a run: one for the two arms, or one per comparison fixed for the run's arms. */
 export function readings(s, arms = ARMS) {
-  const pairs = sameArms(arms, ARMS) ? [ARMS] : COMPARISONS.filter((pair) => pair.every((arm) => arms.includes(arm)));
+  const pairs = sameArms(arms, ARMS) ? [ARMS] : (arms.includes("answered") ? ANSWERED_COMPARISONS : COMPARISONS).filter((pair) => pair.every((arm) => arms.includes(arm)));
   return pairs.map((pair) => ({ pair, label: pairs.length > 1 ? `${pair[0]} against ${pair[1]}` : null, ...reading(s, pair) }));
 }
 
@@ -546,12 +551,20 @@ export function appendRecord(file, run) {
   appendFileSync(file, `\n${renderSection(run)}`);
 }
 
+// The answered-arm is read against the cortex-arm, so the answers must be the only thing that differs
+// between their two captures. Null when they are.
+export function answeredPairProblem(cortex, answered) {
+  const differs = ["cortexCommit", "model", "effort", "cliVersion", "baseTree"].filter((k) => cortex[k] !== answered[k]);
+  if (!differs.length) return null;
+  return `the cortex- and answered-arms were captured with a different ${differs.join(", ")}, so more than the answers separates them. Capture both again, one after the other: node evals/harness/capture.mjs cortex, then answered`;
+}
+
 // ── the CLI ───────────────────────────────────────────────────────────────────────────────────────
 
-const USAGE = "usage: node evals/harness/run.mjs [--dry] [--generated] [--record] [--resume <run>] [--probe] [--tasks <id,id>] [--once]";
+const USAGE = "usage: node evals/harness/run.mjs [--dry] [--generated | --answered] [--record] [--resume <run>] [--probe] [--tasks <id,id>] [--once]";
 
 function parse(argv) {
-  const o = { dry: false, record: false, probe: false, once: false, generated: false };
+  const o = { dry: false, record: false, probe: false, once: false, generated: false, answered: false };
   const value = (i, flag) => {
     const v = argv[i + 1];
     if (v === undefined || v.startsWith("--") || !v.trim()) throw new Error(`${flag} needs a value. ${USAGE}`);
@@ -564,6 +577,7 @@ function parse(argv) {
     else if (a === "--probe") o.probe = true;
     else if (a === "--once") o.once = true;
     else if (a === "--generated") o.generated = true;
+    else if (a === "--answered") o.answered = true;
     else if (a === "--resume") o.resume = value(i++, a);
     else if (a === "--tasks") o.tasks = value(i++, a).split(",").map((s) => s.trim()).filter(Boolean);
     else if (a.startsWith("--")) throw new Error(`unknown flag ${a}. ${USAGE}`);
@@ -587,13 +601,20 @@ export async function main(argv, deps = {}) {
   try { o = parse(argv); } catch (e) { error(e.message); return 2; }
   if (o.dry && (o.record || o.resume || o.probe)) { error("a dry run is never recorded, resumed or probed: it has no model in it"); return 2; }
   if (o.probe && (o.record || o.resume)) { error(`--probe runs the two probes and nothing else. ${USAGE}`); return 2; }
-  if (o.generated && o.resume) { error("a run continues with the arms it started with: leave --generated out of --resume"); return 2; }
+  if (o.generated && o.answered) { error(`--generated and --answered are two measurements. ${USAGE}`); return 2; }
+  const extra = o.generated ? "--generated" : o.answered ? "--answered" : null;
+  if (extra && o.resume) { error(`a run continues with the arms it started with: leave ${extra} out of --resume`); return 2; }
   if (!o.dry && !deps.session && process.env.CI) { error("a model run never happens in CI — run it on your own machine; CI runs --check"); return 2; }
   if (o.record && o.resume && recordedIn(resultsFile, o.resume)) { error(`run ${o.resume} is already recorded in ${resultsFile}; a section is never written twice`); return 1; }
 
   const tasks = o.tasks ? TASKS.filter((t) => o.tasks.includes(t.id)) : deps.tasks ?? TASKS;
   const repeats = o.once ? 1 : deps.repeats ?? REPEATS;
-  const arms = o.generated ? ALL_ARMS : deps.arms ?? ARMS;
+  const arms = o.generated ? ALL_ARMS : o.answered ? ANSWERED_ARMS : deps.arms ?? ARMS;
+  if (o.answered) {
+    try { for (const arm of arms) layerFiles(arm); } catch (e) { error(e.message); return 2; }
+    const why = answeredPairProblem(readGenerated("cortex"), readGenerated("answered"));
+    if (why) { error(why); return 2; }
+  }
   const dryRoot = o.dry ? mkdtempSync(join(tmpdir(), "cortex-harness-dry-")) : null;
   const d = {
     ...deps, log, tasks, repeats, arms, resume: o.resume, probeOnly: o.probe,

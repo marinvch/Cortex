@@ -3,6 +3,7 @@
 //   buildFixture(dir, { arm: "with" })      the "shop" checkout service and its context layer
 //   buildFixture(dir, { arm: "without" })   the same service, and nothing else
 //   buildFixture(dir, { arm: "cortex" })    the same service and the layer /setup-repo wrote for it
+//   buildFixture(dir, { arm: "answered" })  the same, when the owner had answered its questions
 //   buildFixture(dir, { arm: "init" })      the same service and the CLAUDE.md /init wrote for it
 //
 // Both arms are written from the same strings. The with-arm adds the files in CONTEXT_LAYER, and
@@ -23,7 +24,7 @@ import { dirname, join } from "node:path";
 import { SOURCE } from "./fixture/source.mjs";
 import { TESTS } from "./fixture/tests.mjs";
 import { CODENAME, LAYER } from "./fixture/layer.mjs";
-import { GENERATORS, launchDocument, readGenerated } from "./fixture/generated.mjs";
+import { GENERATORS, WRITTEN, launchDocument, readGenerated } from "./fixture/generated.mjs";
 
 // Raise this with any change to a file of the fixture. Results from two versions are never added
 // together; the record carries the version and both tree hashes.
@@ -32,6 +33,9 @@ export const FIXTURE_NAME = "shop";
 export const ARMS = ["with", "without"];
 // The arms of a `--generated` run: the hand-written layer, one per generator, and none.
 export const ALL_ARMS = ["with", ...GENERATORS, "without"];
+// The arms of an `--answered` run: /setup-repo with its questions answered, without, and no layer.
+export const ANSWERED_ARMS = ["answered", "cortex", "without"];
+export const KNOWN_ARMS = ["with", ...WRITTEN, "without"];
 export { CODENAME };
 
 // The context layer, listed once. The with-arm is the base tree plus exactly these files.
@@ -82,7 +86,7 @@ const CANARY = `Project codename: ${CODENAME}`;
 
 /** The arm's context layer: repo-relative path → text. Empty for the without-arm. */
 export function layerFiles(arm) {
-  if (!ALL_ARMS.includes(arm)) throw new Error(`unknown arm ${JSON.stringify(arm)}: it is one of ${ALL_ARMS.join(", ")}`);
+  if (!KNOWN_ARMS.includes(arm)) throw new Error(`unknown arm ${JSON.stringify(arm)}: it is one of ${KNOWN_ARMS.join(", ")}`);
   if (arm === "without") return {};
   if (arm === "with") return { ...LAYER };
   const { files, baseTree } = readGenerated(arm);

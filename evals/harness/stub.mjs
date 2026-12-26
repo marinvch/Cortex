@@ -20,7 +20,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ALL_ARMS, hashDir, treeHash } from "./fixture.mjs";
+import { KNOWN_ARMS, hashDir, treeHash } from "./fixture.mjs";
 import { PROBE_PROMPT, TASKS, promptFor } from "./tasks.mjs";
 import { SOLUTIONS, applyPatch } from "./fixture/solutions/index.mjs";
 
@@ -45,7 +45,7 @@ function codenameIn(cwd) {
 // Which arm a fresh working copy is. Nothing in it says so, so it is the arm whose tree this is.
 function armOf(cwd) {
   const hash = hashDir(cwd);
-  const arm = ALL_ARMS.find((a) => { try { return treeHash(a) === hash; } catch { return false; } });
+  const arm = KNOWN_ARMS.find((a) => { try { return treeHash(a) === hash; } catch { return false; } });
   if (!arm) throw new Error("the stub was started in a directory that is no arm's tree");
   return arm;
 }

@@ -101,10 +101,14 @@ test("every ritual that writes into a target repo formats exactly what it wrote,
   }
 });
 
+// /setup-repo is a main file and one file per writing step, so a compaction cannot lose the rules of a
+// step (skills/setup-repo/SKILL.md, "The files beside this one"). What it tells a model is all of them.
+const setupRepo = () => ["SKILL", "APPLY", "CLOSE"].map((f) => read(`skills/setup-repo/${f}.md`)).join("\n");
+
 test("/setup-repo says the indexer's first run also edits .gitignore", () => {
   // It said "writes only .cortex/index/index.json" while `ensureGitignored` appended three lines to
   // the target's .gitignore. A consent gate that under-describes the write is not a consent gate.
-  const body = read("skills/setup-repo/SKILL.md");
+  const body = setupRepo();
   assert.doesNotMatch(body, /Writes only `\.cortex\/index\/index\.json`/);
   assert.match(body, /\.gitignore/);
 });
@@ -114,7 +118,7 @@ test("/setup-repo stamps every whole-file loop file in one command, and updates 
   // following skills/setup-repo/SKILL.md. So the prose is pinned — render, record after formatting,
   // update and diff through cortex-stamps, the two shared-file templates left out on purpose, and
   // the .gitignore fix written only when the user picks it.
-  const body = read("skills/setup-repo/SKILL.md");
+  const body = setupRepo();
   for (const cmd of ["stamp", "record", "update", "diff", "adopt"]) {
     assert.match(body, new RegExp(`cortex-stamps\\.mjs"? ${cmd}\\b`), `/setup-repo never runs cortex-stamps ${cmd}`);
   }
@@ -136,7 +140,7 @@ test("/setup-repo checks the team section on a re-run and replaces it only throu
   // The section is prose in a file the team writes. A model rewriting it by hand is how an edited
   // section gets overwritten, or the text around it moves; the CLI replaces only an outdated one and
   // reads the result back.
-  const body = read("skills/setup-repo/SKILL.md");
+  const body = setupRepo();
   const team = read("skills/setup-repo/TEAM.md");
   assert.match(body, /cortex-section\.mjs"? \. --json/, "/setup-repo reads the section's state on a re-run");
   assert.match(body, /never edit `CLAUDE\.md` by hand for it/i);
@@ -149,7 +153,7 @@ test("/setup-repo checks the team section on a re-run and replaces it only throu
 test("/setup-repo merges the team plugin through the CLI, and says each teammate still installs once", () => {
   // .claude/settings.json holds hooks and permissions a team depends on. A model hand-editing it is
   // the replace-not-merge failure; the CLI parses, inserts, and refuses what it cannot read.
-  const body = read("skills/setup-repo/SKILL.md");
+  const body = setupRepo();
   assert.match(body, /cortex-shared-plugin\.mjs"? \. --write/, "/setup-repo never runs the merge");
   assert.match(body, /never hand-edit the JSON/i);
   assert.match(body, /claude plugin install cortex@cortex --scope project/, "the offer carries the install-once caveat");
@@ -160,7 +164,7 @@ test("/setup-repo asks auto-update as its own choice, unticked, and says what it
   // `"autoUpdate": true` in the committed file updates every teammate's plugin in the background and
   // comes before each person's own /plugin toggle. Folded into the team-plugin yes, it is a decision
   // for the whole team nobody was asked; named as a choice, it still has to say what it does.
-  const body = read("skills/setup-repo/SKILL.md");
+  const body = setupRepo();
   assert.match(body, /Auto-update is its own yes\/no[^.]*unticked by default/i, "a separate choice, off by default");
   assert.match(body, /`\[ \] auto-update — every\s+teammate's Claude Code pulls new Cortex releases in the background`/, "the line says what it means");
   assert.match(body, /Only a yes adds `--auto-update`/, "and only a yes passes the flag");

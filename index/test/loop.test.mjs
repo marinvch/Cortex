@@ -1105,7 +1105,7 @@ test("every hook script settings.hooks.json runs has a template, and the skill s
   const commands = Object.values(settings.hooks).flat().flatMap((m) => m.hooks.map((h) => h.command));
   const scripts = commands.map((c) => /\.claude\/hooks\/([^\s"']+)/.exec(c)?.[1]).filter(Boolean);
   assert.ok(scripts.length >= 2, `parsed only ${scripts.length} hook scripts from settings.hooks.json`);
-  const skill = fsRead(new URL("../../skills/setup-repo/SKILL.md", import.meta.url), "utf8");
+  const skill = fsRead(new URL("../../skills/setup-repo/APPLY.md", import.meta.url), "utf8");
   for (const name of scripts) {
     assert.ok(fsExists(new URL(name, here)), `settings.hooks.json runs .claude/hooks/${name}, but templates/loop/${name} does not exist`);
     assert.ok(skill.includes(`| \`${name}\` |`), `the /setup-repo skill never says where ${name} lands`);
@@ -1159,7 +1159,7 @@ test("every template a row or the /setup-repo skill names exists on disk", () =>
     if (!row.template) continue;
     assert.ok(fsExists(new URL(row.template, here)), `${row.id}: templates/loop/${row.template} is missing`);
   }
-  const skill = fsRead(new URL("../../skills/setup-repo/SKILL.md", import.meta.url), "utf8");
+  const skill = fsRead(new URL("../../skills/setup-repo/APPLY.md", import.meta.url), "utf8");
   const table = skill.slice(skill.indexOf("| Template | Lands at |"), skill.indexOf("**Never invent a command.**"));
   // Every code span in each row's first cell: one template, two, or the five team roles.
   const named = [...table.matchAll(/^\| (`[^|]+`) \|/gm)].flatMap((m) => [...m[1].matchAll(/`([^`]+)`/g)].map((x) => x[1]));
@@ -1274,7 +1274,7 @@ test("agent-evals.yml carries only the placeholders the /setup-repo skill tells 
   // Each appears once, where it is filled. A placeholder quoted in a comment would be "filled" too,
   // and the comment would then say the command is the placeholder.
   for (const name of found) assert.equal(src.split(`{{${name}}}`).length - 1, 1, `{{${name}}} appears more than once`);
-  const skill = fsRead(new URL("../../skills/setup-repo/SKILL.md", import.meta.url), "utf8");
+  const skill = fsRead(new URL("../../skills/setup-repo/APPLY.md", import.meta.url), "utf8");
   const row = skill.split("\n").find((l) => l.startsWith("| `agent-evals.yml`"));
   for (const name of found) assert.ok(row?.includes(name), `the skill's agent-evals.yml row does not say how to fill {{${name}}}`);
 });
@@ -1431,7 +1431,7 @@ test("cortex-review.yml carries only the placeholders /setup-repo or the stamp a
   // CORTEX_SHA256 is the digest of the code it clones (docs/adr/0028), filled by the stamp act.
   assert.deepEqual(found, ["CORTEX_REF", "CORTEX_REPO", "CORTEX_SHA256"]);
   for (const name of found) assert.equal(src.split(`{{${name}}}`).length - 1, 1, `{{${name}}} appears once, where it is filled`);
-  const skill = fsRead(new URL("../../skills/setup-repo/SKILL.md", import.meta.url), "utf8");
+  const skill = fsRead(new URL("../../skills/setup-repo/APPLY.md", import.meta.url), "utf8");
   const row = skill.split("\n").find((l) => l.startsWith("| `cortex-review.yml`"));
   assert.ok(row?.includes("CORTEX_REF"), "the skill's cortex-review.yml row does not say how to fill {{CORTEX_REF}}");
   // {{CORTEX_REPO}} is filled by stampFile from the resolved source (stamps.test.mjs), not by the
@@ -1968,7 +1968,7 @@ test("other agents: the sequence holds the loop step open while the row is missi
 });
 
 test("other agents: /setup-repo, the README and the team page all say the row exists", () => {
-  const skill = fsRead(new URL("../../skills/setup-repo/SKILL.md", import.meta.url), "utf8");
+  const skill = fsRead(new URL("../../skills/setup-repo/APPLY.md", import.meta.url), "utf8");
   assert.match(skill, /`other-agents`/);
   assert.match(skill, /cortex-setup\.mjs/, "and that the writing is that script's, not the skill's");
   assert.match(skill, /CORTEX_HOME/);

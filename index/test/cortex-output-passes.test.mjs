@@ -1,6 +1,6 @@
 // cortex-output-passes.test.mjs — everything /setup-repo writes into a repo passes Cortex's own checker.
 //
-// Stamping is done by the model following skills/setup-repo/SKILL.md, not by code, so this test does
+// Stamping is done by the model following skills/setup-repo/APPLY.md, not by code, so this test does
 // what the skill says: it reads the skill's "Template | Lands at" table, copies each template in
 // templates/loop/ to where the table says it lands, adds the root brief and its CLAUDE.md shim, and
 // commits the lot into a fresh git repo. Then it indexes that repo and runs claudeSetupFindings over
@@ -31,7 +31,7 @@ const templateId = (t) => (t.includes("/") ? t : `loop/${t}`);
 
 /** [{ template, dest, mode: "write" | "append" | "merge" }] from the /setup-repo skill's table. */
 function destinations() {
-  const skill = readFileSync(join(REPO, "skills", "setup-repo", "SKILL.md"), "utf8").replace(/\r\n/g, "\n");
+  const skill = readFileSync(join(REPO, "skills", "setup-repo", "APPLY.md"), "utf8").replace(/\r\n/g, "\n");
   const table = skill.slice(skill.indexOf("| Template | Lands at |"), skill.indexOf("**Never invent a command.**"));
   const out = [];
   for (const line of table.split("\n").slice(2)) {

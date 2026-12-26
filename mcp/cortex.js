@@ -716,8 +716,9 @@ function cmdRecall(argv, args, brain) {
   }
   if (args.json) { console.log(JSON.stringify(res.hits, null, 2)); return 0; }
   if (!res.hits.length) { console.log(`Nothing found in ${res.root}.`); return 0; }
-  // A snippet is somebody's text on a terminal: an escape sequence in it is shown as nothing.
-  for (const h of res.hits) console.log(`${h.path}\n  ${h.snippet.replace(/\p{Cc}/gu, "")}\n`);
+  // A snippet and a file name are somebody's text on a terminal: an escape sequence in one is shown as nothing.
+  const shown = (s) => s.replace(/\p{Cc}/gu, "");
+  for (const h of res.hits) console.log(`${shown(h.path)}\n  ${shown(h.snippet)}\n`);
   console.log(UNTRUSTED_NOTE);
   return 0;
 }

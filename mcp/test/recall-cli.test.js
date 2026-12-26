@@ -51,6 +51,15 @@ test("for a person: each path and its snippet, no control characters, and the no
   assert.ok(r.stdout.includes(UNTRUSTED_NOTE));
 });
 
+test("a file name is somebody's text too: no control character in it reaches the terminal", () => {
+  const root = vault();
+  const CSI = "\u009b"; // the one-character form of ESC [, which a file name can hold on Windows too
+  writeFileSync(join(root, `zebra${CSI}31m.md`), "zebra\n");
+  const r = cli(["zebra"], { cwd: root, root });
+  assert.match(r.stdout, /zebra31m\.md/);
+  assert.ok(!r.stdout.includes(CSI));
+});
+
 test("with no root it searches the repo's committed memory, and nothing else in the repo", () => {
   const dir = repo();
   mkdirSync(join(dir, "src"));

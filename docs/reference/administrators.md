@@ -8,7 +8,8 @@ step on one machine first.
 ## What you are approving
 
 [What it runs, reads, writes and sends](../../README.md#what-it-runs-reads-writes-and-sends) is the
-short answer and [Privacy](privacy.md) the long one. A machine needs `git` and Node.js 20 or later.
+short answer and [Privacy](privacy.md) the long one. A machine needs `git` and Node.js 20 or later,
+and on Windows [Git for Windows](install.md#windows).
 The plugin installs no packages, no hooks and no mods. `/setup-repo` can offer hooks and CI workflows for
 a repository; they are files in that repository, written only after someone picks them.
 
@@ -86,6 +87,8 @@ is, pin included.
 - Deploy `~/.cortex/allowed-destinations`. On `work`, a push, pull, clone or tracker request to a
   host that is not on the list is refused, and no list means nothing is approved.
   [Approved destinations](privacy.md#approved-destinations-on-work) has the format.
+- Behind a proxy, or with your own certificate, set three variables in the same `env` block:
+  [Behind a company proxy](install.md#behind-a-company-proxy). Node ignores `HTTPS_PROXY` without them.
 
 These settings guide Cortex's own code. They are not a sandbox: Claude can still run any command your
 Claude Code permissions allow. Use Claude Code's own permission and sandbox settings for that.
@@ -99,9 +102,39 @@ Cortex's plugin starts a local MCP server with `node`. Several policies stop it:
 | Claude Code: a [`managed-mcp.json`](https://code.claude.com/docs/en/managed-mcp) file is deployed | It does not load. Plugin servers are suppressed |
 | Claude Code: `allowedMcpServers` is set | It loads only if an entry matches it. An entry for a local server is the exact command, and an installed plugin's path differs per user and per version |
 | Claude Code: `strictPluginOnlyCustomization` covers `mcp` | It loads: plugin servers are the ones still allowed |
-| Claude Desktop: [`isLocalDevMcpEnabled` is `false`](https://claude.com/docs/third-party/claude-desktop/extensions), a key [the sample HIPAA policy](https://claude.com/docs/cowork/hipaa-setup) also sets | It does not load in the app when the plugin came from a marketplace, your own included. It is Claude Desktop's key, separate from Claude Code's managed settings |
+| Enterprise Admin Console: [**Allow local MCP servers** is off](https://claude.com/docs/third-party/claude-desktop/admin-console-claude-code-reference) | It does not start in Claude Code either: the terminal, VS Code, `claude -p` and Agent SDK apps follow the switch when the developer is signed in to your organisation (Claude Code 2.1.335 or later). A plugin from your own marketplace is no exception |
+| Claude Desktop: [`isLocalDevMcpEnabled` is `false`](https://claude.com/docs/third-party/claude-desktop/extensions), a key [the sample HIPAA policy](https://claude.com/docs/cowork/hipaa-setup) also sets | It does not load in the app when the plugin came from a marketplace, your own included. This key reaches the app only; the console switch above reaches the terminal too |
 
-**To allow it in Claude Code**, define the server in `managed-mcp.json` yourself, pointing at a copy
+**The message people see** when the console switch is off is `Your organization blocks MCP servers that run on
+this computer`, or `limited by your admin` beside `cortex` in `/mcp`. Nothing is broken on their machine, and
+reinstalling changes nothing. The rituals still work; [below](#what-still-works-without-the-server) is what
+replaces the server.
+
+**To keep only Cortex's server running with that switch off**, add its exact command to `allowedMcpServers` in
+the JSON on the console's **Claude Code** page. An installed plugin's folder is
+`~/.claude/plugins/cache/<marketplace>/<plugin>/<version>/`, so for macOS and Linux:
+
+```json
+{
+  "allowManagedMcpServersOnly": true,
+  "allowedMcpServers": [
+    { "serverCommand": ["node", "${HOME}/.claude/plugins/cache/cortex/cortex/<version>/mcp/server.js"] },
+    { "serverUrl": "*" }
+  ]
+}
+```
+
+- `serverUrl` `*` keeps every remote server you have not blocked. Replace it to allow only some.
+- On Windows begin the path with `C:/Users/${USERNAME}`, with forward slashes.
+- An entry that uses `${CLAUDE_PLUGIN_ROOT}` does not match. **The version is in the path, so change the entry with
+  every Cortex update**, or the server stops. A [pinned version](#2-pin-the-version) makes that one step of the upgrade.
+- The list is ignored if **Allowed plugin MCP servers** on the console's Connectors page is filled in, and it
+  replaces an `allowedMcpServers` list the computer already has: copy those entries over first.
+
+Cortex has not been tested under this policy. The rules are from Anthropic's pages; the entry follows their
+example.
+
+**To allow it in Claude Code with no console**, define the server in `managed-mcp.json` yourself, pointing at a copy
 only administrators can change. Users then start Claude Code at the root of the repository:
 
 ```json

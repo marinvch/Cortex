@@ -4,6 +4,55 @@ The install steps are in the [README](../../README.md#install-as-a-claude-plugin
 is what comes after: keeping Cortex current, sharing it on a team, and installing it from a copy
 your organisation hosts.
 
+## Windows
+
+Install [Git for Windows](https://git-scm.com/downloads/win) before Cortex. Claude Code starts without it,
+and Cortex's Node commands run without it, but two things need the Git Bash it brings: a few rituals that
+run a shell script, and every hook `/setup-repo` can put in a repo. The hooks are committed, so this holds for
+**each Windows developer of that repo**, not only for the one who set it up. A guard hook that cannot run
+blocks every edit or shell command. [Hooks on Windows](what-lands.md#hooks-on-windows) lists what each hook does
+then, and how to get out of it. If Git Bash is installed where Claude Code does not find it, set
+`CLAUDE_CODE_GIT_BASH_PATH` to its `bash.exe`.
+
+## macOS
+
+Not yet verified by a run. The shell scripts were read for `bash` 3.2 and the BSD tools macOS ships, and the
+test workflows include macOS, but nobody has reported a full pass on a Mac.
+
+## Behind a company proxy
+
+Most of Cortex makes no network call, so there is nothing to set. Three things do: `git`, the optional
+parser download, and the tracker calls a team can turn on (GitHub, ServiceNow, Jira).
+
+- **`git`** follows its own settings and `HTTPS_PROXY`. If `git clone` works in your terminal, it works here.
+- **The parser download and the tracker calls** run in Node, and Node ignores `HTTPS_PROXY` unless you ask it
+  to. On Node 24 or later set `NODE_USE_ENV_PROXY=1` beside it. Without that they try to connect directly,
+  and fail with a message that the host cannot be reached.
+- **A company certificate**, where the proxy opens TLS: point `NODE_EXTRA_CA_CERTS` at the PEM file. A
+  certificate error, such as `SELF_SIGNED_CERT_IN_CHAIN`, means this one is missing.
+
+Set them where Claude Code gets them, for example in the `env` block of `~/.claude/settings.json`, which it
+passes to the processes it starts, the Cortex server included:
+
+```json
+{
+  "env": {
+    "HTTPS_PROXY": "http://proxy.example.com:8080",
+    "NODE_USE_ENV_PROXY": "1",
+    "NODE_EXTRA_CA_CERTS": "/etc/ssl/certs/company-ca.pem"
+  }
+}
+```
+
+A command you run in your own terminal needs them in that terminal's environment.
+
+On an older Node there is no such switch. For the parsers, name a mirror the machine can reach directly:
+`node tools/cortex-parsers.mjs install --registry <https origin>`. The tracker calls have no other route, so
+use Node 24, or keep the team's asks in git, which is the default.
+
+The switch was tried on Node 24 with a plain HTTP proxy on one machine. A real company proxy, and HTTPS
+through one, are not tested.
+
 ## Keep it current
 
 Claude Code does not update Cortex for you unless you turn that on. Its plugin docs

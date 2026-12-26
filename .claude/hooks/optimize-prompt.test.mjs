@@ -124,9 +124,11 @@ test('shouldBypass: a 200KB whitespace-poor paste bypasses quickly via the lengt
 
 test('buildDirective names the skill and reports the score', () => {
   const d = buildDirective(4);
+  // The ritual owns where a raw prompt may be kept; the hook must not send it to a path git would commit.
+  assert.match(d, /\.cortex\/index\/prompts\/, only where git ignores it/);
+  assert.doesNotMatch(d, /docs\/prompts/);
   assert.match(d, /4\/5/);
   assert.match(d, /skills\/clarify-request\/SKILL\.md/);
-  assert.match(d, /docs\/prompts\//);
 });
 
 test('evaluate returns the hook payload only for vague, non-bypassed prompts', () => {

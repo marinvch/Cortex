@@ -27,7 +27,7 @@
 // and an ask rule stops a session nobody is watching.
 //
 // `--hook` is refused on a Windows machine with no Git Bash (exit 4): the script could not run there and
-// every shell call would be blocked.
+// every shell call would be blocked. For the same reason a plain --write there leaves a 3.3.0 hook on Bash alone.
 //
 // The order is what keeps a refusal from writing anything: the merge is computed first, so a settings
 // file it will not write into stops the run before anything else; with --hook the script is stamped
@@ -71,6 +71,9 @@ const HOOK_COSTS =
   "such as a commit message. It also stops a /ship or /steward watch from starting in this repo: Claude Code does not " +
   "start a watch where a project hook could approve shell commands. Everyone who opens this repo on Windows needs Git for " +
   "Windows (Git Bash): without it the hook cannot run, and every shell call is blocked.";
+const NOT_EXTENDED =
+  `${SETTINGS_REL} runs ${GUARD_SCRIPT_REL} before each Bash call but not before a PowerShell call. This Windows machine has no Git Bash that ` +
+  "Cortex can find, so extending it here would block every shell call you make: run --write on a machine that has it.";
 const ASK_DOES =
   `Ask rules (--ask-mcp) for ${MCP_ASK.map((r) => r.replace("mcp__*__", "")).join(", ")} make Claude ask before it does one through an MCP server, ` +
   "in every permission mode. A session nobody is watching waits for an answer there, and a claude -p run is refused the call.";
@@ -86,7 +89,8 @@ const askMcp = args.askMcp === true;
 if ((args.hook || args.force || askMcp) && !args.write) refuse(`--hook, --ask-mcp and --force go with --write\n${USAGE}`, 1);
 if (args.force && !args.hook) refuse(`--force replaces the guard script, which only --hook writes\n${USAGE}`, 1);
 
-if (args.hook && gitBashMissing()) {
+const noGitBash = gitBashMissing();
+if (args.hook && noGitBash) {
   refuse(
     "This Windows machine has no Git Bash that Cortex can find, so the hook could not run here and Claude Code would block every shell call.\n" +
       "Install Git for Windows (https://git-scm.com/downloads/win), or set CLAUDE_CODE_GIT_BASH_PATH to its bash.exe, and run this again. " +
@@ -126,6 +130,7 @@ if (!args.write) {
   else console.log(`${SETTINGS_REL} already denies every entry.`);
   console.log(DENY_DOES);
   if (status.hookBroken) console.log(`${SETTINGS_REL} runs ${GUARD_SCRIPT_REL}, which is not there, so every shell call is blocked: --write --hook stamps it.`);
+  else if (status.hookOutdated && noGitBash) console.log(NOT_EXTENDED);
   else if (status.hookOutdated) console.log(`${SETTINGS_REL} runs ${GUARD_SCRIPT_REL} before each Bash call but not before a PowerShell call: --write extends it.`);
   else if (status.hookWired) console.log(`${SETTINGS_REL} already runs ${GUARD_SCRIPT_REL} before each Bash and PowerShell call.`);
   else console.log(HOOK_COSTS);
@@ -138,7 +143,7 @@ if (!args.write) {
 const before = readSettings();
 let merged;
 try {
-  merged = mergeGuards(before, { deny: status.wanted, hook: args.hook === true, ask: askMcp ? MCP_ASK : [] });
+  merged = mergeGuards(before, { deny: status.wanted, hook: args.hook === true, ask: askMcp ? MCP_ASK : [], extend: !noGitBash });
 } catch (e) {
   if (e.code !== "settings_unreadable") throw e;
   refuse(`${e.message}\nNothing was written.`, 2);
@@ -205,6 +210,7 @@ if (stamped) {
 if (left) console.log(`${GUARD_SCRIPT_REL} was left as it is: ${left}`);
 if (merged.hook === "updated") console.log(`The hook that runs ${GUARD_SCRIPT_REL} now runs before PowerShell calls too.`);
 else if (merged.hook === "added") console.log(`Added a PreToolUse hook on Bash and PowerShell running ${GUARD_SCRIPT_REL}. A /ship or /steward watch will not start in this repo while it is there, and everyone who opens it on Windows needs Git for Windows.`);
+else if (status.hookOutdated && noGitBash) console.log(NOT_EXTENDED);
 else if (merged.hook === "kept") console.log(`${SETTINGS_REL} already runs ${GUARD_SCRIPT_REL}; left as it was.`);
 else console.log(`No hook written. ${HOOK_COSTS}`);
 if (!changed) console.log(`Nothing to add to ${SETTINGS_REL}.`);

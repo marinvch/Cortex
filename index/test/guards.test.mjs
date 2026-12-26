@@ -471,6 +471,23 @@ test("--hook on a Windows machine with no Git Bash is refused with nothing writt
   assert.equal(go("--write").status, 0);
 });
 
+// With Bash alone in the matcher, a machine that has only the PowerShell tool never runs the hook. Adding
+// PowerShell there would block every shell call of the person who ran a plain --write.
+test("a plain --write on a Windows machine with no Git Bash does not extend a 3.3.0 hook to PowerShell", { skip: process.platform !== "win32" && "reads this machine as Windows" }, () => {
+  const old = { matcher: "Bash", hooks: [{ type: "command", command: `bash "\${CLAUDE_PROJECT_DIR}/${GUARD_SCRIPT_REL}" || exit 2` }] };
+  const root = repo({ ".claude/settings.json": JSON.stringify({ hooks: { PreToolUse: [old] } }, null, 2) + "\n", [GUARD_SCRIPT_REL]: "#!/usr/bin/env bash\nexit 0\n" });
+  const bare = { SystemRoot: process.env.SystemRoot, PATH: "C:\\Windows\\System32", TEMP: process.env.TEMP, TMP: process.env.TMP };
+  const go = (...args) => spawnSync(process.execPath, [CLI, root, ...args], { encoding: "utf8", env: bare });
+  assert.match(go().stdout, /no Git Bash/, "the report does not promise that --write extends it");
+  const r = go("--write");
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(settingsOf(root).hooks.PreToolUse, [old]);
+  assert.match(r.stdout, /no Git Bash/, "and says why");
+  assert.ok(settingsOf(root).permissions.deny.includes("mcp__*__delete_file"), "the deny rules still go in");
+  const merged = mergeGuards(readFileSync(join(root, ".claude/settings.json"), "utf8"));
+  assert.equal(merged.hook, "updated", "a machine that has it extends the hook");
+});
+
 test("the loop waits with every hook row on a Windows machine with no Git Bash, and says what it needs", () => {
   const root = repo({ "package-lock.json": "{}", "package.json": JSON.stringify({ scripts: { test: "node --test", lint: "eslint ." } }) });
   const index = { files: [{ path: "src/a.js" }], stats: { files: 1 } };

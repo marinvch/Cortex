@@ -369,11 +369,12 @@ export function guardsStatus(root, index = null) {
  * into a `.claude/settings.json` text (`null` when there is no file). Returns
  * `{ text, steps, added, addedAsk, kept, hook }`, with `added` and `kept` as deny entries and `hook` one of "added", "kept" (already wired), "updated"
  * (wired on Bash alone, and now on PowerShell too, asked or not: that yes was given already) or "not
- * asked". `steps` holds the texts to write in order, the last one `text`; the deny rules and the hook are
+ * asked". `extend: false` leaves such a hook on Bash alone: the CLI passes it on a machine that could not run
+ * the hook. `steps` holds the texts to write in order, the last one `text`; the deny rules and the hook are
  * apart, so no recorded edit spans the lines between them. Throws `SettingsUnreadable` for a file it will
  * not write into. Pure: the caller writes `steps`, which is empty when nothing changes.
  */
-export function mergeGuards(text, { deny = BASE_DENY, hook = false, ask = [] } = {}) {
+export function mergeGuards(text, { deny = BASE_DENY, hook = false, ask = [], extend = true } = {}) {
   const wanted = [...new Set(deny)];
   if (text === null || text === undefined) {
     const doc = { permissions: { deny: wanted, ...(ask.length ? { ask: [...ask] } : {}) } };
@@ -388,7 +389,7 @@ export function mergeGuards(text, { deny = BASE_DENY, hook = false, ask = [] } =
   const kept = wanted.filter((d) => shape.deny.includes(d));
   const addedAsk = ask.filter((d) => !shape.ask.includes(d));
   const wired = guardWired(shape.pre);
-  const outdated = guardOutdated(shape.pre);
+  const outdated = extend && guardOutdated(shape.pre);
   const steps = [];
 
   const bom = text.startsWith("﻿") ? "﻿" : "";

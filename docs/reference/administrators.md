@@ -144,7 +144,7 @@ The secret scan and the approved-destination check are in the scripts too, so th
 
 1. `claude plugin list` shows `cortex` and the version you pinned.
 2. `/mcp` in a session shows the `cortex` server as connected, or not listed if you blocked it.
-3. In a test repository, `/setup-repo` prints its findings and stops to ask before it changes anything.
+3. In a test repository, `/cortex:setup-repo` prints its findings and stops to ask before it changes anything.
 
 ## Remove it
 

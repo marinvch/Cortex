@@ -4,8 +4,8 @@
 
 Point Cortex at a repository — new or legacy, yours alone or one a whole team shares — and it
 builds real knowledge of it: what is there, how it is wired, where it is changing, and what is
-missing. Then it writes the context layer every developer's agent reads. It changes nothing in your
-repo until you pick what to act on.
+missing. Then it writes the context layer your team and its agents work from. It changes nothing in
+your repo until you pick what to act on.
 
 ![Cortex View — the Overview of this repository: vitals, the import graph as a particle cloud, next steps and timeline](docs/images/cortex-view.png)
 
@@ -22,8 +22,7 @@ tested in Claude Code. The files they write are plain markdown, so other agents 
 read them.
 
 Use it alone on your own repos, or on a team: the context layer is committed with the code, so
-every developer's agent reads the same map and `.cortex/memory/` carries what one person learned to
-the rest.
+everyone works from the same map and `.cortex/memory/` carries what one person learned to the rest.
 
 ## Install as a Claude plugin
 
@@ -35,12 +34,15 @@ Start Claude Code in your repository by running `claude`, then type these at its
 
 ```
 /plugin install cortex --marketplace marinvch/Cortex
-/setup-repo
+/cortex:setup-repo
 ```
 
 Run the first once per machine. If it opens the plugin's details, choose **Install for you**. If
-Claude Code asks you to reload, run `/reload-plugins`. Run `/setup-repo` inside each repo you want
-Cortex to serve — a working project or an empty one.
+Claude Code asks you to reload, run `/reload-plugins`. Run the second inside each repo you want Cortex
+to serve — a working project or an empty one.
+
+An installed plugin's commands carry its name: `/cortex:setup-repo`, `/cortex:resume-work`. These docs
+write the short form, `/setup-repo`. Type `/cortex` to see them all, or ask in your own words.
 
 The one-line install needs Claude Code 2.1.275 or later. On an older one, use two commands:
 
@@ -53,8 +55,8 @@ The one-line install needs Claude Code 2.1.275 or later. On an older one, use tw
 Then `/plugin` lists what is installed and shows load errors, and `/mcp` shows whether the `cortex`
 server started. If your organisation restricts plugins or MCP servers, your administrator needs
 [this page](docs/reference/administrators.md). To take the plugin off the machine, run
-`/plugin uninstall cortex@cortex`. That leaves your repos as they are, so
-[take out what it added to a repo](docs/reference/what-lands.md#checking-and-removing-a-delivery) first.
+`/plugin uninstall cortex@cortex`. Your repos stay as they are: to clean one, first
+[take out what Cortex added to it](docs/reference/what-lands.md#checking-and-removing-a-delivery).
 
 Then turn on auto-update once — Claude Code leaves it off for third-party marketplaces like this
 one, so without it no release reaches you: **`/plugin` → Marketplaces → select `cortex` → Enable
@@ -73,10 +75,10 @@ Code, typing `/ship` runs Claude Code's own command, which does a different job
   `node mcp/server.js`, which gives Claude the memory and recall tools. The rituals run this
   repository's Node and shell scripts, `git`, and `gh` when you work with pull requests. The plugin
   installs no hook and no mod, and has no dependencies to download.
-- **Reads.** The files in the repo you run it in that git does not ignore, and the repo's history. Outside it:
-  Claude Code's list of installed plugins, your own settings in `~/.cortex/`, and, only when you ask
-  which skills are used, the names of the skills in Claude Code's session records.
-  A ritual you point at `~/.claude`, such as `/trim-agent-docs`, reads what you point it at.
+- **Reads.** The files in the repo you run it in that git does not ignore, and the repo's history.
+  Outside it: Claude Code's list of installed plugins, your own settings in `~/.cortex/`, and, only
+  when you ask which skills are used, the skill names in Claude Code's session records. A ritual you
+  point at `~/.claude`, such as `/trim-agent-docs`, reads what you point it at.
 - **Writes.** Indexing and reporting write under `.cortex/`, plus three lines in `.gitignore`.
   Everything else in your repo is written after you pick it. The files and lines Cortex's scripts add
   are recorded, so [`cortex remove`](docs/reference/what-lands.md#checking-and-removing-a-delivery)
@@ -85,9 +87,11 @@ Code, typing `/ship` runs Claude Code's own command, which does a different job
   call. If you connect a **team brain**, notes, questions and answers are pushed to that git repository,
   and to GitHub, ServiceNow or Jira if your team chose one, with the credential in your environment
   (`GITHUB_TOKEN` or `GH_TOKEN`, `SERVICENOW_*`, `JIRA_*`). A secret scan runs before each of those
-  writes. It catches known formats, not every secret.
+  writes. It catches known formats, not every secret. The CI workflows `/setup-repo` offers run in
+  your own GitHub Actions, and one of them calls the Anthropic API with a key you add.
 - **Downloads.** Nothing by itself. The optional [parser add-on](docs/reference/repo-map.md) is
-  fetched from npm only when you run its install command.
+  fetched from npm only when you run its install command, and `/connect-mcp` installs a few other
+  Claude Code plugins when you run it.
 
 Claude itself reads your files under your agreement with Anthropic, as it does without Cortex.
 [Privacy](docs/reference/privacy.md) has every script, file and destination.

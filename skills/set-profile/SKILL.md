@@ -29,11 +29,17 @@ A work laptop can run a repo brain on a team; a lab box can hold a personal vaul
 ## 1. Report where things stand
 
 ```bash
-echo "${CORTEX_PROFILE:-home (default)}"
+p="$(printf '%s' "${CORTEX_PROFILE:-}" | tr '[:upper:]' '[:lower:]' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
+case "$p" in
+  "") echo "home (default)" ;;
+  home|work|lab) echo "$p" ;;
+  *) echo "'$CORTEX_PROFILE' is not a profile, and Cortex refuses to start on it" ;;
+esac
 ```
 
-In PowerShell: `if ($env:CORTEX_PROFILE) { $env:CORTEX_PROFILE } else { "home (default)" }`. That variable is the
-whole answer: Cortex reads the profile from it and from nothing else, so this works in any folder.
+In PowerShell, `$env:CORTEX_PROFILE`: empty is `home (default)`, and anything but the three names is an
+error, not a profile. That variable is the whole answer: Cortex reads
+the profile from it and from nothing else, so this works in any folder.
 The server may have been started with a different value than this shell has, so when the two could
 differ, read it off the MCP server's startup line, which prints all three axes:
 

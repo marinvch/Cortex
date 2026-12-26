@@ -11,9 +11,13 @@ cmd="$(tr -d '\r' < "$SKILL" | awk '/^## 1\./ { s = 1 } s && /^```/ { if (on) ex
 if [ -n "$cmd" ]; then _pass "the skill prints a status command"; else _fail "the skill prints a status command"; fi
 
 mkdir -p "$WORK/elsewhere"
-for want in "" home work lab; do
+for want in "" home work lab WORK " lab "; do
   said="$(cd "$WORK/elsewhere" && export CORTEX_PROFILE="$want" && eval "$cmd" 2>&1)"
   real="$(cd "$REPO_ROOT" && CORTEX_PROFILE="$want" node --input-type=module -e \
     'import { resolveProfile } from "./core/profile.js"; const r = resolveProfile({ env: process.env }); console.log(r.profile + (r.source === "default" ? " (default)" : ""));')"
   assert_eq "$real" "$said" "CORTEX_PROFILE='$want' is reported as Cortex resolves it"
 done
+
+# Cortex refuses to start on a typo. Repeating it back would report a firewall that is not there.
+said="$(cd "$WORK/elsewhere" && export CORTEX_PROFILE=works && eval "$cmd" 2>&1)"
+assert_contains "$said" "not a profile" "a value Cortex refuses is not reported as the profile"

@@ -243,6 +243,9 @@ test("the CLI sends, lists and answers the same asks, and `team member` writes t
   const badJob = cli(repoB, "dev-db", "team", "member", "--roles", "dba", "--job", "boss");
   assert.notEqual(badJob.status, 0, "a job that is not one of the five is refused");
   assert.match(badJob.stderr, /job must be one of developer, architect, lead, pm, qa, po, ba/);
+  const leaky = cli(repoB, "dev-db", "team", "member", "--handle", FAKE_AWS_KEY, "--roles", "dba");
+  assert.notEqual(leaky.status, 0);
+  assert.match(leaky.stderr, /AWS access key id\. It is in `handle`\./, "the gate refused it, and says where");
   const seed = tempDir("asks-check-");
   git(seed, "clone", "-q", remote, ".");
   const doc = JSON.parse(readFileSync(join(seed, "team.json"), "utf8"));

@@ -68,7 +68,7 @@ export function assertPublishedFields(fields, { policy, env = process.env, list 
     } catch (e) {
       if (e instanceof RefusedWriteError) {
         e.field = field;
-        if (field !== "content") e.message += ` It is in \`${field}\`.`;
+        if (field !== "content") e.message = `${e.message.replace(/\.$/, "")}. It is in \`${field}\`.`;
       }
       throw e;
     }

@@ -30,7 +30,7 @@
 //   the brain records that it was, and why — never the text.
 
 import { RefusedWriteError, scan } from "../../core/scrub.js";
-import { assertPublished } from "../../core/gate.js";
+import { assertPublished, assertPublishedFields } from "../../core/gate.js";
 
 /** The refusal code the publish gate (`core/gate.js`) gives this text, or null when it may cross. */
 function refusedBy(text, gate) {
@@ -529,8 +529,12 @@ export function integrationsFrom(brain, sub, input = {}, ctx = {}) {
   }
   let next;
   let message;
+  let warnings = [];
   if (sub === "add") {
     next = addIntegration(doc, input.entry, { primary: input.primary ?? null });
+    // team.json is pushed, and a group or a project key is free text: the whole gate, not only the
+    // credential scan `checkIntegration` runs.
+    ({ warnings } = assertPublishedFields(input.entry, { policy: brain.policy, env: brain.env }));
     message = `team: integration ${input.entry.kind} added`;
   } else if (sub === "remove") {
     next = removeIntegration(doc, input.kind);
@@ -543,5 +547,5 @@ export function integrationsFrom(brain, sub, input = {}, ctx = {}) {
   const config = parseIntegrations(next);
   if (text === before) return { clone: dir, action: "unchanged", kinds: config.kinds, primary: config.primary, committed: false, pushed: false };
   vault.write(TEAM_JSON, text);
-  return { clone: dir, action: sub === "add" ? "added" : "removed", kinds: config.kinds, primary: config.primary, ...publishTeamFiles(dir, [TEAM_JSON], message, brain) };
+  return { clone: dir, action: sub === "add" ? "added" : "removed", kinds: config.kinds, primary: config.primary, ...(warnings.length ? { warnings } : {}), ...publishTeamFiles(dir, [TEAM_JSON], message, brain) };
 }

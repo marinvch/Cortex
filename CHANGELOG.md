@@ -39,8 +39,7 @@ this project now versions independently of any package manager (see `VERSION`).
   the ritual. A maintainer runs it by hand. The first run reached `/setup-repo` in 17 of 18 sessions.
 - **The outcome harness can compare what tools write.** `node evals/harness/run.mjs --generated` adds
   two arms to the hand-written layer and the bare repo: the layer `/setup-repo` wrote and the one
-  Claude Code's own `/init` wrote. Both are captured and committed. The full comparison has not been
-  run yet, so there is no result to report.
+  Claude Code's own `/init` wrote. Both are captured and committed. The first full run is described above.
 - **`cortex-shared-plugin.mjs --ref <branch|tag|commit>` pins the version a team gets.** It writes the
   documented `ref` on a new `cortex` marketplace entry. The plugin lives inside its marketplace
   repository, so one pin covers both. A shortened commit, a name git would refuse, and a pin on a local
@@ -98,9 +97,9 @@ this project now versions independently of any package manager (see `VERSION`).
   questions: what is off limits, what a new machine needs, what was tried and given up, what breaks
   easily, and whether it may run the tests and the build once. "Don't know" is an answer. What you say
   goes into the brief in your words, after you have seen the line, and what nobody answered is listed
-  under *Open questions*. An unattended run is told to skip the questions and list them all. In the one
-  unattended session captured for the evals it did not: it listed none, and wrote that the commands ran. `/write-context-docs`, which writes those
-  lines, now states the rule too; that has not been tried in a live session.
+  under *Open questions*. An unattended run is told to skip the questions and list them all.
+  In the last unattended session captured for the evals it marked the commands "not verified", as it
+  should, but still did not list the five questions as open.
 - **The commands in a brief can say whether they work.** `/setup-repo` also takes candidates from CI files
   (GitHub Actions, GitLab, Azure Pipelines, Jenkins and others) and leaves out steps that deploy or
   publish. On a yes it runs test and build once and records the result and the date, or "not verified".

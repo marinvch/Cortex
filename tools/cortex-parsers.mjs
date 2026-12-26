@@ -42,6 +42,7 @@ import { gunzipSync } from "node:zlib";
 import { resolveProfile } from "../core/profile.js";
 import { assertDestination, DestinationRefusedError } from "../core/destinations.js";
 import { resolveInRoot } from "../core/paths.js";
+import { explain, proxyVariable } from "../mcp/lib/network.js";
 import {
   installDir, installedPath, isSafeRelPath, parserName, parsersHome, readLock, verifyInstall,
 } from "../core/parser-lock.js";
@@ -184,6 +185,12 @@ export function fetchBytes(url, { policy, env, maxBytes = MAX_TARBALL_BYTES, red
   const u = checkUrl(url, { policy, env });
   const lib = u.protocol === "https:" ? https : http;
   return new Promise((resolve, reject) => {
+    // What went wrong and what to do about it on a company network. The add-on has one more way in.
+    const unanswered = (e) => {
+      const { code, why } = explain(e, u, { env: env ?? process.env });
+      const mirror = proxyVariable(u, env ?? process.env) ? " Or pass --registry with a mirror inside your network." : "";
+      reject(Object.assign(new Error(`${u.host}${u.pathname}: ${why}${mirror}`, { cause: e }), { code }));
+    };
     const req = lib.get(u, { headers: { "user-agent": "cortex-parsers", accept: "application/octet-stream" } }, (res) => {
       const status = res.statusCode ?? 0;
       if (status >= 300 && status < 400 && res.headers.location) {
@@ -216,10 +223,10 @@ export function fetchBytes(url, { policy, env, maxBytes = MAX_TARBALL_BYTES, red
         chunks.push(c);
       });
       res.on("end", () => resolve(Buffer.concat(chunks)));
-      res.on("error", reject);
+      res.on("error", unanswered);
     });
-    req.setTimeout(60_000, () => req.destroy(new Error(`timed out fetching ${u.host}${u.pathname}`)));
-    req.on("error", reject);
+    req.setTimeout(60_000, () => req.destroy(Object.assign(new Error("timed out"), { name: "TimeoutError" })));
+    req.on("error", unanswered);
   });
 }
 

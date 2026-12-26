@@ -62,8 +62,8 @@ export function baseUrl(kind, value, field) {
 const MAX_REDIRECTS = 5;
 
 /**
- * Where a redirect goes, checked: a URL, with no login in it, never from https to http and never from
- * another machine to this one. The profile's destinations are checked by the caller, on every hop.
+ * Where a redirect goes, checked: a URL, with no login in it, https unless it stays on loopback (as
+ * `baseUrl` has it), and never from another machine to this one. The profile's destinations are checked by the caller, on every hop.
  */
 function redirectTarget(fail, from, location) {
   let next;
@@ -74,7 +74,8 @@ function redirectTarget(fail, from, location) {
   }
   if (next.username || next.password) throw fail("a redirect to a URL that carries a login");
   const was = new URL(from);
-  if (next.protocol !== "https:" && !(next.protocol === "http:" && was.protocol === "http:")) throw fail("a redirect that leaves https");
+  const local = next.protocol === "http:" && was.protocol === "http:" && isLoopback(next.hostname);
+  if (next.protocol !== "https:" && !local) throw fail("a redirect that is not https");
   if (isLoopback(next.hostname) && !isLoopback(was.hostname)) throw fail("a redirect to this machine");
   return next.href;
 }

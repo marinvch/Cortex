@@ -365,3 +365,13 @@ test("commitAndPush commits on a machine with no git identity", () => {
     for (const [k, v] of Object.entries(was)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
   }
 });
+
+test("a redirect may not leave this machine over plain http", async () => {
+  // http is allowed for a mock server on loopback and nowhere else (`baseUrl`), so not for a hop either.
+  const r = redirecting({ "http://127.0.0.1:9/1": [307, "http://tracker.example/2"] });
+  await assert.rejects(
+    () => request("github", { policy: HOME, env: homeEnv(), fetch: r.fetch }, "POST", "http://127.0.0.1:9/1", { body: { a: 1 } }),
+    (e) => e.code === "tracker_error" && /https/.test(e.message),
+  );
+  assert.equal(r.seen.length, 1);
+});

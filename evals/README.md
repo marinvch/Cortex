@@ -330,14 +330,21 @@ help. It cannot show that Cortex writes good documents, or better ones than the 
   readings are four chances to be wrong, so one "supported" among them is weaker evidence than the
   same word from a two-arm run.
 
-Both layers were captured on 2026-12-26: `/init` took 23 turns and $0.18, `/setup-repo` 62 turns and
-$1.05. That `/setup-repo` session did not follow the ritual in one place: with nobody there to answer,
-`ASK.md` says to run no command and to list its questions as open. The brief it wrote says both commands
-ran, and lists none. `/write-context-docs` now says so at the step that writes those lines, and no session has
-been captured since, so this layer is one edit older than the ritual. **The four-arm measurement has not been run**, so nothing is known yet about how the arms
-compare. Going by the last two-arm run ($4.60 and 14 minutes for thirty sessions), expect about $9
-and 15 to 25 minutes. Capture the `cortex` layer again first if `/setup-repo`, `/write-context-docs` or
+Both layers were captured on 2026-12-26: `/init` took 23 turns and $0.18, `/setup-repo` 50 turns and
+$1.13. The brief that `/setup-repo` wrote marks its commands "not verified", as the ritual asks when nobody is
+there to say yes. Capture the `cortex` layer again before a new run if `/setup-repo`, `/write-context-docs` or
 `/write-area-brief` has changed since.
+
+**What the four-arm run showed (2026-12-26, 60 sessions, $10.29): no benefit from a generated layer.** On the rule
+tasks the hand-written layer passed 11 of 12, `cortex` 8, `init` 7 and no layer 8. So:
+
+- `cortex` against `without` and against `init`: **not shown**. Do not claim that what `/setup-repo` writes
+  unattended makes an agent follow a repo's rules more often.
+- The hand-written layer led by 3, which reads **inconclusive**; the earlier run's lead was 4.
+- One small repo, one capture of each generator, three repeats. It does not show that the layer does harm either.
+- A guess, not a finding: the hand-written layer states rules the code does not show, and a generator that
+  only reads code cannot know them. `/setup-repo` asks for such rules, and nobody was there to answer. An arm
+  with those answers given would test it.
 
 ### How a result is decided
 

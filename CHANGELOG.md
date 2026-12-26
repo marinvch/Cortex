@@ -7,6 +7,9 @@ this project now versions independently of any package manager (see `VERSION`).
 
 ### Added
 
+- **The first measurement of what `/setup-repo` writes shows no benefit yet.** Sixty sessions on one small repo:
+  a hand-written context layer passed 11 of 12 rule tasks, the layer `/setup-repo` wrote unattended 8, `/init`'s
+  7, and no layer 8. `evals/harness/RESULTS.md` holds the run and `evals/README.md` says how to read it.
 - **MCP tools say whether they only read.** Each carries `readOnlyHint`, `destructiveHint`,
   `idempotentHint` and `openWorldHint`, so a client can decide what to run without asking. A tool that
   pulls the team-brain is not marked read-only.

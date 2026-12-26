@@ -302,7 +302,7 @@ test("rows sort by document, then line, and two runs agree", () => {
   const paths = ["b/AGENTS.md", "AGENTS.md", "a/AGENTS.md"];
   const one = ledger(paths, [], docs);
   const two = ledger([...paths].reverse(), [], docs);
-  assert.deepEqual(one.rows.map((x) => `${x.doc}:${x.line}`), ["a/AGENTS.md:3", "AGENTS.md:3", "b/AGENTS.md:3", "b/AGENTS.md:4"]);
+  assert.deepEqual(one.rows.map((x) => `${x.doc}:${x.line}`), ["AGENTS.md:3", "a/AGENTS.md:3", "b/AGENTS.md:3", "b/AGENTS.md:4"]);
   assert.equal(JSON.stringify(one), JSON.stringify(two));
 });
 

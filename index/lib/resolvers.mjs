@@ -11,6 +11,15 @@
 // after the relative resolver has already failed. Adding a language means adding a row to
 // `ADAPTERS`; it does not mean editing the builder.
 //
+// A third, optional one is asked only when `resolve` found nothing:
+//
+//   inRepo(spec, from, ctx) -> boolean   whether that import names something in THIS repo all the same
+//
+// "Not a file here" has two readings, and only one is harmless. `import "fmt"` is a dependency;
+// `require $dir . '/db.php'`, or a package under this repo's own module path that is not there, is an
+// edge the graph is missing. The builder counts the second kind per language (`stats.unresolved`),
+// so a report can say how much of a language it could not follow.
+//
 // `resolve` ALWAYS returns an array. Go alone resolves one specifier to many files — a Go import
 // names a package, which is a directory — and a seam that spoke `string | null` for everyone else
 // made that asymmetry the builder's problem. It showed up there as a six-deep nested ternary that
@@ -31,18 +40,23 @@ import {
   resolveRustImport,
   resolveJavaImport,
   resolveJavaSamePackage,
+  resolveJavaWildcard,
   resolvePhpImport,
   resolveRubyImport,
   goModulePath,
+  goDirectives,
   parseJsonc,
   normalizeRel,
+  joinRel,
   tsAliasTable,
   mergeAliasTables,
   resolveTsAlias,
   resolveWorkspaceImport,
   workspaceGlobs,
   workspaceGlobRegex,
+  phpConstantPath,
 } from "./imports.mjs";
+import { phpDefines } from "./import-scan.mjs";
 
 /** A resolver that returned one path or null, as the array the seam speaks. */
 const one = (hit) => (hit ? [hit] : []);
@@ -225,27 +239,128 @@ const goAdapter = {
   // an external package) and a directory index (because a Go import names a package, which is a
   // directory of files). Test files are excluded — importing a package does not give you its tests.
   //
-  // `vendor.mod` is read when there is no `go.mod`: docker/cli and moby keep their module there and
-  // symlink it to go.mod only while building, so reading go.mod alone resolved 0 of 6,133 imports
-  // (#533). It is still declared, in Go's own syntax — and go.mod wins whenever it names a module.
+  // Every go.mod in the repo is read, not only the root's: a repo that keeps its Go in `backend/`, or
+  // holds several modules, had no edge at all (F8 of the 3.3.0 audit). `vendor.mod` is read where a
+  // directory has no `go.mod`: docker/cli and moby keep their module there and symlink it to go.mod
+  // only while building, so reading go.mod alone resolved 0 of 6,133 imports (#533). It is still
+  // declared, in Go's own syntax, and go.mod wins whenever it names a module. The root pair is read
+  // even when it is not in the file list, because an ignored go.mod still names the module.
   prepare({ files, readText }) {
-    const moduleName = goModulePath(readText("go.mod")) ?? goModulePath(readText("vendor.mod"));
     const byDir = new Map();
-    if (moduleName) {
-      for (const f of files) {
-        if (!f.path.endsWith(".go") || f.path.endsWith("_test.go")) continue;
-        const dir = dirOfPath(f.path);
-        if (!byDir.has(dir)) byDir.set(dir, []);
-        byDir.get(dir).push(f.path);
-      }
+    const dirs = new Set([""]);
+    for (const f of files) {
+      if (/(^|\/)(?:go|vendor)\.mod$/.test(f.path)) dirs.add(dirOfPath(f.path));
+      if (!f.path.endsWith(".go") || f.path.endsWith("_test.go")) continue;
+      const dir = dirOfPath(f.path);
+      if (!byDir.has(dir)) byDir.set(dir, []);
+      byDir.get(dir).push(f.path);
     }
-    return { moduleName, byDir };
+    const under = (dir, rel) => (dir ? `${dir}/${rel}` : rel);
+    const modules = [];
+    for (const dir of longestFirst(dirs)) {
+      const text = [under(dir, "go.mod"), under(dir, "vendor.mod")].map(readText).find((t) => goModulePath(t));
+      if (!text) continue;
+      const replaces = goDirectives(text).replaces.map((r) => ({ name: r.name, dir: joinRel(under(dir, "go.mod"), r.path) }));
+      modules.push({ dir, name: goModulePath(text), replaces });
+    }
+    const work = goDirectives(readText("go.work"));
+    return {
+      moduleName: modules.find((m) => m.dir === "")?.name ?? null,
+      modules,
+      byDir: modules.length ? byDir : new Map(),
+      workDirs: new Set(work.uses.map((u) => joinRel("", u))),
+      workReplaces: work.replaces.map((r) => ({ name: r.name, dir: joinRel("", r.path) })),
+    };
   },
   // Already an array: the one language whose specifier names many files.
-  resolve: (spec, from, { moduleName, byDir }) => resolveGoImport(spec, moduleName, byDir),
+  resolve(spec, from, ctx) {
+    const names = (m) => spec === m.name || spec.startsWith(`${m.name}/`);
+    const filesIn = (m) => ctx.byDir.get([m.dir, spec.slice(m.name.length + 1)].filter(Boolean).join("/")) ?? [];
+    const own = ctx.modules.find((m) => m.dir === "" || from.path.startsWith(`${m.dir}/`));
+    // What this module's own go.mod says comes first, then the module itself, then the others.
+    const said = [...(own?.replaces ?? []), ...ctx.workReplaces].filter(names).sort((a, b) => b.name.length - a.name.length);
+    for (const m of [...said, ...(own && names(own) ? [own] : [])]) {
+      const hit = filesIn(m);
+      if (hit.length) return hit;
+    }
+    // Two modules here may carry one name, as examples and test data do. go.work says which is meant;
+    // where it does not, choosing one would be a guess.
+    const others = ctx.modules.filter((m) => m !== own && names(m)).sort((a, b) => b.name.length - a.name.length);
+    for (const name of new Set(others.map((m) => m.name))) {
+      const same = others.filter((m) => m.name === name);
+      const used = same.filter((m) => ctx.workDirs.has(m.dir));
+      const pick = same.length === 1 ? same : used;
+      if (pick.length !== 1) return [];
+      const hit = filesIn(pick[0]);
+      if (hit.length) return hit;
+    }
+    return [];
+  },
+  // With no module named anywhere, a path like `github.com/x/y` may be this repo or anyone's.
+  inRepo: (spec, from, { modules }) =>
+    modules.length ? modules.some((m) => spec === m.name || spec.startsWith(`${m.name}/`)) : /^[^/]+\.[^/]+\//.test(spec),
 };
 
 // --- Rust ----------------------------------------------------------------------------------------
+
+/**
+ * Every library crate in the repo by the name a `use` writes, with the file it names. A workspace
+ * member, a binary and an integration test all reach a crate this way (`use my_crate::Config`). Name
+ * and path are read from Cargo.toml, where `-` in a package name is `_` in code.
+ */
+export function rustCrates(files, fileSet, readText) {
+  const crates = new Map();
+  for (const path of files.map((f) => f.path).filter((p) => /(^|\/)Cargo\.toml$/.test(p)).sort()) {
+    const text = readText(path) ?? "";
+    const key = (section, name) => {
+      const body = text.split(/^[ \t]*\[/m).find((s) => s.startsWith(`${section}]`)) ?? "";
+      return new RegExp(`^[ \\t]*${name}[ \\t]*=[ \\t]*["']([^"']+)["']`, "m").exec(body)?.[1];
+    };
+    const name = (key("lib", "name") ?? key("package", "name"))?.replace(/-/g, "_");
+    const root = normalizeRel(dirOfPath(path), key("lib", "path") ?? "src/lib.rs");
+    if (name && fileSet.has(root) && !crates.has(name)) crates.set(name, root);
+  }
+  return crates;
+}
+
+// What `use core::fmt` means in a crate that does not depend on a crate called `core`.
+const RUST_STD = new Set(["std", "core", "alloc", "proc_macro", "test"]);
+
+/** What each Cargo.toml says of its dependencies, and what a workspace says for its members. Nearest first. */
+function rustManifests(files, readText) {
+  return files.filter((f) => /(^|\/)Cargo\.toml$/.test(f.path)).map((f) => {
+    const deps = new Map(); // name → what is said of it
+    const shared = new Map(); // the same under [workspace.dependencies]
+    for (const part of (readText(f.path) ?? "").split(/^[ \t]*\[/m)) {
+      const head = /^([^\]\n]*)\]/.exec(part)?.[1].trim() ?? "";
+      const at = /^(workspace\.)?(?:target\..+\.)?(?:(?:dev|build)-)?dependencies(?:\.["']?([\w-]+)["']?)?$/.exec(head);
+      if (!at) continue;
+      const body = part.slice(part.indexOf("]") + 1);
+      const rows = at[2] ? [[at[2], body]] : [...body.matchAll(/^[ \t]*["']?([\w-]+)["']?([ \t]*[.=].*)$/gm)].map((m) => [m[1], m[2]]);
+      for (const [name, said] of rows) {
+        const into = at[1] ? shared : deps;
+        into.set(name.replace(/-/g, "_"), `${into.get(name.replace(/-/g, "_")) ?? ""}\n${said}`);
+      }
+    }
+    return { dir: dirOfPath(f.path), deps, shared };
+  }).sort((a, b) => b.dir.length - a.dir.length);
+}
+
+/**
+ * Whether the crate `path` belongs to means something else by `name` than the workspace member called
+ * that. Its Cargo.toml says so: the name is a registry version there, or it is one of std's own crates
+ * and is not declared at all.
+ */
+function rustForeign(path, name, manifests) {
+  const local = (said) => /\bpath\s*=/.test(said);
+  const above = manifests.filter((m) => m.dir === "" || path.startsWith(`${m.dir}/`));
+  const said = above[0]?.deps.get(name);
+  if (said === undefined) return RUST_STD.has(name);
+  if (local(said)) return false;
+  if (!/\bworkspace\s*=\s*true/.test(said)) return true;
+  const root = above.find((m) => m.shared.has(name));
+  return root ? !local(root.shared.get(name)) : false;
+}
 
 const rustAdapter = {
   id: "rust",
@@ -256,14 +371,22 @@ const rustAdapter = {
   // Derived from where lib.rs/main.rs actually sit, not from Cargo.toml plus /src. ripgrep keeps
   // its binary crate in crates/core/main.rs with no src/ directory at all, and the
   // manifest-derived guess missed every import in it — a third of the workspace, silently.
-  prepare: ({ files, fileSet }) => ({
+  prepare: ({ files, fileSet, readText }) => ({
     fileSet,
     crateRoots: longestFirst(
       files.filter((f) => /(^|\/)(lib|main)\.rs$/.test(f.path)).map((f) => dirOfPath(f.path)),
     ),
+    crates: rustCrates(files, fileSet, readText),
+    manifests: rustManifests(files, readText),
   }),
-  resolve: (spec, from, { fileSet, crateRoots }) =>
-    one(resolveRustImport(spec, from.path, fileSet, crateRoots)),
+  resolve(spec, from, { fileSet, crateRoots, crates, manifests }) {
+    const crate = spec.startsWith("::") ? spec.split("::")[1] : null;
+    if (crate && (!crates.has(crate) || rustForeign(from.path, crate, manifests))) return [];
+    return one(resolveRustImport(spec, from.path, fileSet, crateRoots, crates));
+  },
+  // `mod x;` must be a file, and `crate::` and `super::` never leave the crate. `self::x` is usually
+  // an item of the file itself, and `::name` a dependency.
+  inRepo: (spec) => spec !== "crate" && !/^(?:::|self(?:::|$))/.test(spec),
 };
 
 // --- Java ----------------------------------------------------------------------------------------
@@ -280,15 +403,50 @@ const javaAdapter = {
         .filter((f) => f.path.endsWith(".java"))
         .map((f) => f.path.match(/^(.*?src\/(?:main|test)\/java)\//)?.[1] ?? ""),
     ),
+    packages: new Set(
+      files
+        .filter((f) => f.path.endsWith(".java"))
+        .map((f) => dirOfPath(f.path).replace(/^(?:.*?\/)?src\/(?:main|test)\/java(?:\/|$)/, "").replace(/\//g, ".")),
+    ),
   }),
   // `./Name` is a class named with no import — same package, so beside the file (see extractImports).
   resolve: (spec, from, { fileSet, sourceRoots }) =>
     spec.startsWith("./")
       ? one(resolveJavaSamePackage(spec.slice(2), from.path, fileSet, sourceRoots))
-      : one(resolveJavaImport(spec, fileSet, sourceRoots)),
+      : spec.includes(".*:")
+        ? one(resolveJavaWildcard(spec, from.path, fileSet, sourceRoots))
+        : one(resolveJavaImport(spec, fileSet, sourceRoots)),
+  // A class named out of a package this repo holds, and not found: generated, or written in Kotlin.
+  inRepo: (spec, from, { packages }) =>
+    !spec.startsWith("./") && !spec.includes(".*:") && spec.includes(".") && packages.has(spec.slice(0, spec.lastIndexOf("."))),
 };
 
 // --- PHP -----------------------------------------------------------------------------------------
+
+/**
+ * The path constants this repo defines, by name: `root:<dir>/` for one anchored to its file, the
+ * literal otherwise. A name defined with two different values, or with one that cannot be read, is
+ * left out, since which of them a page runs with is not in the source.
+ */
+export function phpConstants(files, readText) {
+  const found = new Map(); // name → Set of values
+  for (const f of files) {
+    if (!f.path.endsWith(".php")) continue;
+    const text = readText(f.path);
+    if (!text || !/\b(?:define|const)\b/.test(text)) continue;
+    for (const [name, spec] of phpDefines(text)) {
+      if (!found.has(name)) found.set(name, new Set());
+      const path = spec?.slice(4) ?? null;
+      const slash = path === "" || path?.endsWith("/") ? "/" : "";
+      found.get(name).add(spec?.startsWith("dir:") ? `root:${joinRel(f.path, path) || "."}${slash}` : path);
+    }
+  }
+  const out = new Map();
+  for (const [name, values] of found) if (values.size === 1 && !values.has(null)) out.set(name, [...values][0]);
+  // One constant may be built from another: a single hop, in the order they were found.
+  for (const [name, value] of out) if (value.includes("{")) out.set(name, phpConstantPath(value, out));
+  return out;
+}
 
 const phpAdapter = {
   id: "php",
@@ -310,18 +468,31 @@ const phpAdapter = {
         continue; // a malformed manifest costs us autoload data, never the whole index
       }
       for (const block of [json?.autoload, json?.["autoload-dev"]]) {
-        for (const [prefix, target] of Object.entries(block?.["psr-4"] || block?.["psr-0"] || {})) {
-          for (const t of [].concat(target)) {
-            const clean = String(t).replace(/[\\/]+$/, "");
-            prefixes.push([prefix, dir ? `${dir}/${clean}` : clean]);
+        for (const kind of ["psr-4", "psr-0"]) {
+          for (const [prefix, target] of Object.entries(block?.[kind] ?? {})) {
+            for (const t of [].concat(target)) {
+              const clean = String(t).replace(/[\\/]+$/, "");
+              // PSR-0 keeps the namespace in the path: `Foo\` under `src/` is `src/Foo/`.
+              const under = kind === "psr-0" ? prefix.split("\\").filter(Boolean) : [];
+              prefixes.push([prefix, normalizeRel(dir, [clean, ...under].join("/"))]);
+            }
           }
         }
       }
     }
     prefixes.sort((a, b) => b[0].length - a[0].length);
-    return { fileSet, prefixes };
+    return { fileSet, prefixes, constants: phpConstants(files, readText) };
   },
-  resolve: (spec, from, { fileSet, prefixes }) => one(resolvePhpImport(spec, fileSet, prefixes)),
+  resolve: (spec, from, { fileSet, prefixes, constants }) =>
+    one(resolvePhpImport(spec, fileSet, prefixes, from.path, constants)),
+  // An include is always a file, whoever wrote its path, except in the vendor/ the index leaves out.
+  // A class is this repo's when composer.json maps its namespace here, or maps nothing, so nobody can
+  // tell. A last segment in lower case is a function or a constant, which is not a file.
+  inRepo(spec, from, { prefixes }) {
+    if (/^(?:dir|inc|dynamic):/.test(spec)) return !/(^|[/:'"])vendor\//.test(spec);
+    if (!/(?:^|\\)\p{Lu}[^\\]*$/u.test(spec)) return false;
+    return prefixes.length ? prefixes.some(([p]) => p && spec.startsWith(p)) : spec.includes("\\");
+  },
 };
 
 // --- Ruby ----------------------------------------------------------------------------------------
@@ -339,20 +510,46 @@ const rubyAdapter = {
   }),
   resolve: (spec, from, { fileSet, loadPaths }) =>
     one(resolveRubyImport(spec, from.path, fileSet, loadPaths)),
+  inRepo: (spec) => spec.startsWith("./"),
+};
+
+// --- Python --------------------------------------------------------------------------------------
+
+const pythonAdapter = {
+  id: "python",
+  langs: ["python"],
+  // Directories holding Python, so `from .api import users` is not called missing when `api/` is a
+  // package with no `__init__.py`: it has no file of its own to point at.
+  prepare({ files, fileSet }) {
+    const dirs = new Set();
+    for (const f of files) {
+      if (!f.path.endsWith(".py")) continue;
+      for (let d = dirOfPath(f.path); d && !dirs.has(d); d = dirOfPath(d)) dirs.add(d);
+    }
+    return { fileSet, dirs };
+  },
+  resolve: (spec, from, { fileSet }) => one(resolveImport(spec, from.path, fileSet, "python")),
+  // Only a relative import is certain to be this repo's. A `:name` is usually a function or a class.
+  inRepo(spec, from, { dirs }) {
+    if (!/^\.+[^.:]/.test(spec) || spec.includes(":")) return false;
+    const up = spec.match(/^\.+/)[0].length - 1;
+    const base = from.path.split("/").slice(0, -1);
+    return !dirs.has([...base.slice(0, Math.max(0, base.length - up)), ...spec.slice(up + 1).split(".")].join("/"));
+  },
 };
 
 // --- The file set is the whole context ------------------------------------------------------------
 
 /**
- * Python and shell need nothing precomputed: `resolveImport` resolves them from the file list
- * alone, branching on the language itself. This is also the slot any language without an adapter
+ * Shell needs nothing precomputed: `resolveImport` resolves it from the file list alone, branching
+ * on the language itself. This is also the slot any language without an adapter
  * falls into, which is exactly what the builder did before — so a language whose imports are
  * extracted but whose resolver was never written keeps resolving only a specifier that is
  * literally a path in this repo, rather than silently resolving nothing.
  */
 const fileSetAdapter = {
   id: "file-set",
-  langs: ["python", "shell"],
+  langs: ["shell"],
   prepare: ({ fileSet }) => ({ fileSet }),
   resolve: (spec, from, { fileSet }) => one(resolveImport(spec, from.path, fileSet, from.lang)),
 };
@@ -365,6 +562,7 @@ export const ADAPTERS = [
   javaAdapter,
   phpAdapter,
   rubyAdapter,
+  pythonAdapter,
   fileSetAdapter,
 ];
 
@@ -395,6 +593,11 @@ export function importResolver(files, root, readText) {
     resolve(spec, from) {
       const { adapter, ctx } = slots.get(from.lang) ?? fallback;
       return adapter.resolve(spec, from, ctx);
+    },
+    /** Whether a specifier `resolve` found nothing for names something in this repo all the same. */
+    inRepo(spec, from) {
+      const { adapter, ctx } = slots.get(from.lang) ?? fallback;
+      return adapter.inRepo?.(spec, from, ctx) ?? false;
     },
   };
 }

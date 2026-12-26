@@ -104,13 +104,13 @@ if (cmd === "plan") {
   const s = batchStats(batches);
   const vendored = index.stats?.vendored;
   process.stdout.write(
-    `Planned ${s.batches} batches covering ${s.files} files (${s.lines.toLocaleString()} lines)\n` +
+    `Planned ${s.batches} batches covering ${s.files} files (${s.lines.toLocaleString("en-US")} lines)\n` +
       (scope.include.length ? `Included: ${scope.include.join(", ")}\n` : "") +
       (scope.exclude.length ? `Excluded: ${scope.exclude.join(", ")}\n` : "") +
       // Naming what was left out is the point. A cost estimate that silently omits half a repo
       // reads exactly like one that covers it.
       (vendored?.files
-        ? `Skipped ${vendored.files} vendored files (${vendored.lines.toLocaleString()} lines) declared in .gitattributes\n`
+        ? `Skipped ${vendored.files} vendored files (${vendored.lines.toLocaleString("en-US")} lines) declared in .gitattributes\n`
         : "") +
       `Wrote ${batchesPath}\n` +
       `Write each result to ${join(batchDir, "batch-<n>.json")}\n` +

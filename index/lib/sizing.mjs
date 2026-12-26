@@ -12,7 +12,7 @@
 // thresholds move (they must, see SIZING_THRESHOLDS) without anyone re-checking the blast radius,
 // and keeps the reader from growing a knob only one caller wants. No signal is recomputed here:
 // dependents and untested dependents are `impactOf`'s, areas are `layerKeyFor`'s, blindness is
-// `UNRESOLVED_LANGUAGES`. A second copy of any of them is the drift index/AGENTS.md keeps recording.
+// `blindLanguageSet`. A second copy of any of them is the drift index/AGENTS.md keeps recording.
 //
 // Deterministic, like everything in `index/`: no model, no network, no clock. Same index and files,
 // same answer.
@@ -30,9 +30,10 @@
 
 import { impactOf } from "./impact.mjs";
 import { layerKeyFor } from "./layers.mjs";
-import { UNRESOLVED_LANGUAGES } from "./imports.mjs";
+import { blindLanguageSet } from "./imports.mjs";
 import { categoryOf, detectLanguage, isTestPath } from "./langs.mjs";
 import { normalizeChangedPath } from "./changed.mjs";
+import { byText } from "./order.mjs";
 
 /**
  * Where a task stops being one agent's job. PROVISIONAL — every value.
@@ -95,7 +96,7 @@ export function scopedBriefs(index) {
     .map((f) => f.path)
     .filter((p) => p.endsWith("/AGENTS.md"))
     .map((path) => ({ dir: path.slice(0, -"/AGENTS.md".length), path }))
-    .sort((a, b) => b.dir.length - a.dir.length || a.dir.localeCompare(b.dir));
+    .sort((a, b) => b.dir.length - a.dir.length || byText(a.dir, b.dir));
 }
 
 /**
@@ -161,7 +162,8 @@ export function sizeTask(index, files, { root = null, thresholds = SIZING_THRESH
   const untested = r.unverified.map((u) => u.path);
 
   // --- blind: files whose dependents Cortex cannot see at all --------------------------------------
-  const blindFiles = paths.filter((p) => UNRESOLVED_LANGUAGES.has(langOf(p)));
+  const blind = blindLanguageSet(index);
+  const blindFiles = paths.filter((p) => blind.has(langOf(p)));
   const blindLangs = [...new Set(blindFiles.map(langOf))].sort();
 
   const signals = {

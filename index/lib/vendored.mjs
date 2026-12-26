@@ -38,9 +38,9 @@ function checkAttr(root, paths, attrs) {
   if (!paths.length) return [];
   let out;
   try {
-    out = execFileSync("git", ["check-attr", "--stdin", ...attrs], {
+    out = execFileSync("git", ["check-attr", "-z", "--stdin", ...attrs], {
       cwd: root,
-      input: paths.join("\n"),
+      input: paths.join("\0"),
       encoding: "utf8",
       stdio: ["pipe", "pipe", "ignore"],
       maxBuffer: 64 * 1024 * 1024,
@@ -49,16 +49,10 @@ function checkAttr(root, paths, attrs) {
     return []; // no git, or no attributes — nothing is declared, which is a real answer
   }
   const rows = [];
-  // `<path>: <attr>: <value>`; a path may contain ": ", so split from the right on the known tail.
-  for (const line of out.split("\n")) {
-    if (!line) continue;
-    const cut = line.lastIndexOf(": ");
-    if (cut === -1) continue;
-    const rest = line.slice(0, cut);
-    const attrCut = rest.lastIndexOf(": ");
-    if (attrCut === -1) continue;
-    rows.push([rest.slice(0, attrCut), rest.slice(attrCut + 2), line.slice(cut + 2).trim()]);
-  }
+  // With `-z` the answer is path, attribute and value, each ended by NUL. Without it git quotes a
+  // name outside ASCII, and such a file was never seen as vendored.
+  const cells = out.split("\0");
+  for (let i = 0; i + 2 < cells.length; i += 3) rows.push([cells[i], cells[i + 1], cells[i + 2]]);
   return rows;
 }
 
@@ -72,7 +66,17 @@ export function vendoredPaths(root, paths) {
  * `lib/walk.mjs` asks this of `vendor/`, the one directory it leaves out by Linguist's default (#529).
  */
 export function declaredOwn(root, paths) {
-  return new Set(checkAttr(root, paths, ["linguist-vendored"]).filter(([, , v]) => v === "unset" || v === "false").map(([p]) => p));
+  return new Set([...declared(root, paths, "linguist-vendored")].filter(([, v]) => !v).map(([p]) => p));
+}
+
+/** What `.gitattributes` says of one attribute, as path → true or false. A path it is silent on is absent. */
+export function declared(root, paths, attr) {
+  const said = new Map();
+  for (const [p, , v] of checkAttr(root, paths, [attr])) {
+    if (v === "set" || v === "true") said.set(p, true);
+    else if (v === "unset" || v === "false") said.set(p, false);
+  }
+  return said;
 }
 
 /**

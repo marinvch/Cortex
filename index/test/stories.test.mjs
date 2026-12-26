@@ -161,7 +161,7 @@ test("the pure half: a file the index does not hold is counted in gone, and a st
 });
 
 test("parseLog reads git's records, and a merge lists no files", () => {
-  const text = "\x1eaaa\x1fp1\x1fsubject\n\nbody\n\x1f\n\nsrc/a.js\nsrc/b.js\n\x1ebbb\x1fp1 p2\x1fMerge branch 'x'\n\x1f\n";
+  const text = "\x1eaaa\x1fp1\x1fsubject\n\nbody\n\x1f\0\nsrc/a.js\0src/b.js\0\x1ebbb\x1fp1 p2\x1fMerge branch 'x'\n\x1f\0";
   assert.deepEqual(parseLog(text), [
     { sha: "aaa", parents: ["p1"], message: "subject\n\nbody\n", files: ["src/a.js", "src/b.js"] },
     { sha: "bbb", parents: ["p1", "p2"], message: "Merge branch 'x'\n", files: [] },

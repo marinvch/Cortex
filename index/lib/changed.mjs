@@ -32,6 +32,33 @@ import { isAbsolute, relative } from "node:path";
 export const GIT_MAX_BUFFER = 64 * 1024 * 1024;
 
 /**
+ * How every list of paths is asked for. `-z`, because without it git prints a name outside ASCII
+ * quoted and in octal, which matches nothing in the index. `--relative`, because git names a changed
+ * file from the top of the checkout, and the root Cortex was given may be one app inside it.
+ */
+export const NAME_ARGS = ["--name-only", "-z", "--relative"];
+
+/** The paths in `-z` output. */
+export const zPaths = (out) => String(out ?? "").split("\0").filter(Boolean);
+
+// The text of a diff cannot be asked for with `-z`, so the person's own git settings are answered
+// instead: no octal in a header, and the `a/` and `b/` its readers strip.
+const PLAIN = ["-c", "core.quotePath=false", "-c", "diff.noprefix=false", "-c", "diff.mnemonicPrefix=false", "-c", "diff.srcPrefix=a/", "-c", "diff.dstPrefix=b/"];
+
+/** A path as git C-quotes it (`"src/\\320\\277.js"`), read back. Any other string is returned as it is. */
+export function unquotePath(p) {
+  if (!/^".*"$/s.test(p)) return p;
+  const named = { a: 7, b: 8, t: 9, n: 10, v: 11, f: 12, r: 13 };
+  const bytes = [];
+  for (const m of p.slice(1, -1).matchAll(/\\([0-7]{3})|\\(.)|([^\\]+)/gs)) {
+    if (m[1]) bytes.push(parseInt(m[1], 8));
+    else if (m[2]) bytes.push(named[m[2]] ?? m[2].charCodeAt(0));
+    else bytes.push(...Buffer.from(m[3], "utf8"));
+  }
+  return Buffer.from(bytes).toString("utf8");
+}
+
+/**
  * A git runner bound to a root: `argv → { out }` or `{ error }`.
  *
  * Never throws, and never returns a bare null — the caller has to look at which field it got, so
@@ -43,7 +70,7 @@ export function gitReader(root) {
   return (argv) => {
     try {
       return {
-        out: execFileSync("git", argv, {
+        out: execFileSync("git", [...PLAIN, ...argv], {
           cwd: root,
           encoding: "utf8",
           stdio: ["ignore", "pipe", "pipe"],
@@ -73,17 +100,17 @@ export function changedFiles(root, { paths = [], staged = false, since = null, g
   const run = git ?? gitReader(root);
   const files = [...paths];
   const failures = [];
-  const push = (out) => files.push(...out.split("\n").filter(Boolean));
+  const push = (out) => files.push(...zPaths(out));
 
   if (staged) {
     // Staged first, falling back to the worktree when nothing is staged: someone mid-edit asking
     // "what does this touch" means their working tree, and an empty answer would read as
     // "nothing depends on this".
-    const cached = run(["diff", "--cached", "--name-only"]);
+    const cached = run(["diff", "--cached", ...NAME_ARGS]);
     if (!cached.error && cached.out.trim()) {
       push(cached.out);
     } else {
-      const worktree = run(["diff", "--name-only"]);
+      const worktree = run(["diff", ...NAME_ARGS]);
       if (worktree.error) failures.push({ source: "--staged", error: cached.error ?? worktree.error });
       else push(worktree.out);
     }
@@ -92,11 +119,11 @@ export function changedFiles(root, { paths = [], staged = false, since = null, g
   if (since) {
     // `a...b` is the merge-base diff and is what a reviewer means by "since"; a bare ref is the
     // fallback for the cases where three dots has no merge base to work from.
-    const merge = run(["diff", "--name-only", `${since}...HEAD`]);
+    const merge = run(["diff", ...NAME_ARGS, `${since}...HEAD`]);
     if (!merge.error) {
       push(merge.out);
     } else {
-      const direct = run(["diff", "--name-only", since]);
+      const direct = run(["diff", ...NAME_ARGS, since]);
       if (direct.error) failures.push({ source: `--since ${since}`, error: direct.error });
       else push(direct.out);
     }
@@ -107,7 +134,7 @@ export function changedFiles(root, { paths = [], staged = false, since = null, g
 
 // `-U0`: only the changed lines, which is all a reader of added and removed lines needs. `-M`: a
 // renamed test file is a rename, and without it git prints a deletion.
-const BASE_DIFF = ["diff", "-U0", "-M", "--no-color", "--no-ext-diff"];
+const BASE_DIFF = ["diff", "-U0", "-M", "--no-color", "--no-ext-diff", "--relative"];
 
 /**
  * The TEXT of the same change set `changedFiles` names, as one unified diff: `{ diff, failures }`.
@@ -134,7 +161,7 @@ export function changedDiff(root, { paths = [], staged = false, since = null, gi
 
   if (staged) {
     const cached = run([...DIFF, "--cached"]);
-    const anyStaged = only ? gitRun(["diff", "--cached", "--name-only"]) : cached;
+    const anyStaged = only ? gitRun(["diff", "--cached", ...NAME_ARGS]) : cached;
     if (!anyStaged.error && anyStaged.out.trim() && !cached.error) {
       parts.push(cached.out);
     } else {
@@ -177,9 +204,9 @@ export function changedDiff(root, { paths = [], staged = false, since = null, gi
  */
 export function branchChanges(root, ref, { git = null } = {}) {
   const run = git ?? gitReader(root);
-  const r = run(["diff", "--name-only", `HEAD...${ref}`]);
+  const r = run(["diff", ...NAME_ARGS, `HEAD...${ref}`]);
   if (r.error) return { files: [], failures: [{ source: `--against-ref ${ref}`, error: r.error }] };
-  return { files: [...new Set(r.out.split("\n").filter(Boolean))], failures: [] };
+  return { files: [...new Set(zPaths(r.out))], failures: [] };
 }
 
 /**
@@ -195,7 +222,7 @@ export function branchChanges(root, ref, { git = null } = {}) {
  * Case is kept: git tracks paths case-sensitively even on a case-insensitive filesystem.
  */
 export function normalizeChangedPath(p, root = null) {
-  let s = String(p);
+  let s = unquotePath(String(p));
   if (root && isAbsolute(s)) {
     const rel = relative(root, s);
     if (rel && !rel.startsWith("..") && !isAbsolute(rel)) s = rel;

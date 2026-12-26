@@ -34,7 +34,7 @@ import { graphReport } from "./lib/graph-report.mjs";
 import { defaultIndexPath, generatedNotice, indexFreshness, openTarget } from "./lib/open.mjs";
 import { textSource } from "./lib/repo-text.mjs";
 import { buildStoryLinks, LOG_FORMAT, parseLog, renderStoryLinksJson } from "./lib/stories.mjs";
-import { GIT_MAX_BUFFER } from "./lib/changed.mjs";
+import { GIT_MAX_BUFFER, NAME_ARGS, zPaths } from "./lib/changed.mjs";
 
 const usage =
   "usage: node index/cortex-stories.mjs [root] [--out FILE] [--project SLUG] [--repo OWNER/NAME] [--keys ABC,DEF]\n" +
@@ -94,7 +94,7 @@ const keyOpts = { repo, prefixes };
 const unread = [];
 
 // The window: the last `maxCommits` commits reachable from HEAD.
-const logArgs = ["log", `-n${maxCommits}`, `--format=${LOG_FORMAT}`, "--name-only", "--no-renames"];
+const logArgs = ["log", `-n${maxCommits}`, `--format=${LOG_FORMAT}`, ...NAME_ARGS, "--no-renames"];
 if (args.since) logArgs.push(`--since=${args.since}T00:00:00`);
 const log = parseLog(git([...logArgs, "HEAD"]) ?? "");
 if (log.length >= maxCommits) unread.push({ what: "history", why: `only the last ${maxCommits} commits were read; --max-commits reads more` });
@@ -147,13 +147,13 @@ else {
 // what it brought in over its first parent.
 for (const c of commits.values()) {
   if (c.parents.length < 2 || !c.keys.length) continue;
-  c.files = (git(["diff", "--name-only", "--no-renames", c.parents[0], c.sha]) ?? "").split("\n").map((s) => s.trim()).filter(Boolean);
+  c.files = zPaths(git(["diff", ...NAME_ARGS, "--no-renames", c.parents[0], c.sha]));
 }
 
 // Commits a branch holds that the window did not read: read them too, so their files are known.
 const missing = [...new Set(branches.flatMap((b) => b.shas))].filter((s) => !commits.has(s));
 if (missing.length) {
-  for (const c of parseLog(git(["log", "--no-walk=unsorted", `--format=${LOG_FORMAT}`, "--name-only", "--no-renames", "--stdin"], `${missing.join("\n")}\n`) ?? "")) add(c);
+  for (const c of parseLog(git(["log", "--no-walk=unsorted", `--format=${LOG_FORMAT}`, ...NAME_ARGS, "--no-renames", "--stdin"], `${missing.join("\n")}\n`) ?? "")) add(c);
 }
 
 const coverage = codeCoverage(index, textSource(root, { index }));

@@ -14,6 +14,7 @@
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { gitReader } from "./changed.mjs";
+import { byText } from "./order.mjs";
 
 /** The files that tell an AI what is true here. */
 const CONTEXT_FILE = /(^|\/)(AGENTS|CLAUDE|GEMINI|CONTEXT|REVIEW)\.md$|^docs\/adr\/.+\.md$|^\.github\/copilot-instructions\.md$/;
@@ -39,7 +40,7 @@ function teamClones(root, reader) {
     const m = count?.trim().match(/^(\d+)\s+(\d+)$/);
     if (m) out.push({ team: e.name, ahead: Number(m[1]), behind: Number(m[2]) });
   }
-  return out.sort((a, b) => a.team.localeCompare(b.team));
+  return out.sort((a, b) => byText(a.team, b.team));
 }
 
 /**
@@ -54,7 +55,7 @@ export function factsDrift(root, { reader = gitReader } = {}) {
   const ref = originDefault(run);
   if (!ref) return { ref: null, behind: 0, files: [], teams };
   const behind = Number(run(["rev-list", "--count", `HEAD..${ref}`]).out?.trim() ?? 0) || 0;
-  const names = behind ? run(["diff", "--name-only", "-z", `HEAD...${ref}`]).out ?? "" : "";
+  const names = behind ? run(["diff", "--name-only", "-z", "--relative", `HEAD...${ref}`]).out ?? "" : "";
   const files = names.split("\0").filter((p) => CONTEXT_FILE.test(p)).sort();
   return { ref, behind, files, teams };
 }

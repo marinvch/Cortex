@@ -19,6 +19,7 @@
 
 import { buildCoverage } from "./coverage.mjs";
 import { normalizeChangedPath } from "./changed.mjs";
+import { byText } from "./order.mjs";
 
 /** to → [from]: who imports this file. The index stores the forward direction only. */
 function reverseGraph(index) {
@@ -84,7 +85,7 @@ export function impactOf(index, changed, { root, maxDepth = Infinity } = {}) {
 
   // Nearest first, then by churn: a depth-1 file that changes weekly is where a break lands
   // soonest. Ties by path so the output is stable, which matters for tests and for diffing runs.
-  affected.sort((a, b) => a.depth - b.depth || b.commits - a.commits || a.path.localeCompare(b.path));
+  affected.sort((a, b) => a.depth - b.depth || b.commits - a.commits || byText(a.path, b.path));
 
   // Production files in the radius that no test exercises. This is the actionable half: a large
   // blast radius that is fully covered is a normal Tuesday; a small one that is not is where the
@@ -149,6 +150,6 @@ export function groupUnknown(paths) {
   for (const [dir, byExt] of byDir) {
     for (const [ext, count] of byExt) assets.push({ dir, ext, count });
   }
-  assets.sort((a, b) => b.count - a.count || a.dir.localeCompare(b.dir) || a.ext.localeCompare(b.ext));
+  assets.sort((a, b) => b.count - a.count || byText(a.dir, b.dir) || byText(a.ext, b.ext));
   return { source: source.sort(), assets };
 }

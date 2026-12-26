@@ -35,6 +35,7 @@
 import { CITATION_IN_CODE, CITATION_IN_LINK, dirOf, looksLikePath, normalizeFrom } from "./review.mjs";
 import { pointsAtRootBrief } from "./context-docs.mjs";
 import { canBeTest } from "./langs.mjs";
+import { byText } from "./order.mjs";
 
 /** The three names a brief goes by. `CONTEXT.md` defines terms and an ADR records history. */
 const BRIEF = /(^|\/)(AGENTS|CLAUDE|GEMINI)\.md$/i;
@@ -177,7 +178,7 @@ export function ruleLedger(index, { readText = () => null } = {}) {
   const docs = index.files
     .map((f) => f.path)
     .filter((p) => BRIEF.test(p) && !p.startsWith("templates/"))
-    .sort((a, b) => a.localeCompare(b));
+    .sort(byText);
 
   const rows = [];
   const unread = [];

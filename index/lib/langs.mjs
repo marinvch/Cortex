@@ -44,7 +44,7 @@ const BY_EXT = {
 const SQL_ROUTINE = /^[ \t]*(?:create|alter)\s+(?:or\s+(?:replace|alter)\s+)?(?:(?:non)?editionable\s+)?(?:proc|procedure|function|package|trigger|type\s+body)\b/im;
 const POSTGRES = /\$\w{0,40}\$|\blanguage\s+'?plpgsql/i;
 const TSQL = /^[ \t]*go[ \t]?;?\r?$|\bset\s+nocount\b|\bdeclare\s+@\w|\bdbo\./im;
-const PLSQL = /\bpackage\b|\bvarchar2\b|\bpls_integer\b|\bsys_refcursor\b|\bdbms_\w|%(?:row)?type\b/i;
+const PLSQL = /^[ \t]*create\s+(?:or\s+replace\s+)?(?:(?:non)?editionable\s+)?package\b|\bvarchar2\b|\bpls_integer\b|\bsys_refcursor\b|\bdbms_\w|%(?:row)?type\b/im;
 const routine = (dialect) => (text) => SQL_ROUTINE.test(text) && !POSTGRES.test(text) && dialect.test(text);
 const says = (re) => (text) => re.test(text);
 const SHARED = {
@@ -83,13 +83,18 @@ const extOf = (path) => {
 
 export function detectLanguage(path) {
   const name = path.split("/").pop().toLowerCase();
-  if (BY_NAME[name]) return BY_NAME[name];
+  // Own keys only: a file named `constructor` found Object's member, and its language was a function.
+  if (Object.hasOwn(BY_NAME, name)) return BY_NAME[name];
   if (name.startsWith("dockerfile")) return "dockerfile";
-  return BY_EXT[extOf(path)] || "other";
+  const ext = extOf(path);
+  return Object.hasOwn(BY_EXT, ext) ? BY_EXT[ext] : "other";
 }
 
 /** Whether `languageOf` needs the text of this file to answer. */
 export const needsTextForLanguage = (path) => Object.hasOwn(SHARED, extOf(path));
+
+/** Whether the name says what the file is, or its text would: what a reader would call source. */
+export const isKnownType = (path) => detectLanguage(path) !== "other" || needsTextForLanguage(path);
 
 /** `detectLanguage`, settled by the file's text where the extension names more than one language. */
 export function languageOf(path, text) {

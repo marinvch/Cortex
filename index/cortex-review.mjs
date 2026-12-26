@@ -24,13 +24,14 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { reviewContext, citationDrift } from "./lib/review.mjs";
-import { changedDiff, changedFiles, failureLines, gitReader, unreadChangeLines, unreadChanges, zPaths } from "./lib/changed.mjs";
+import { binaryInDiff, changedDiff, changedFiles, failureLines, gitReader, unreadChangeLines, unreadChanges, zPaths } from "./lib/changed.mjs";
 import { loweredBar } from "./lib/lowered-bar.mjs";
 import { manifestOf, newDependencies } from "./lib/new-dependency.mjs";
 import { instructionText } from "./lib/instruction-text.mjs";
 import { ruleLedger } from "./lib/rule-ledger.mjs";
 import { openTarget } from "./lib/open.mjs";
 import { byText } from "./lib/order.mjs";
+import { isKnownType } from "./lib/langs.mjs";
 import { readTextFile } from "../core/read-text.js";
 
 // Bare arguments are FILE PATHS, so the root comes from `--root`. The index is required: this
@@ -279,6 +280,9 @@ const r = reviewContext(index, changed, { readText });
 // reported in the same sentence.
 const bar = changedDiff(root, { paths, staged: args.staged, since: args.since, git: run });
 r.loweredBar = { read: bar.failures.length === 0, citations: loweredBar(bar.diff) };
+// Every list read from the diff is silent about these, and silence there reads as "nothing found". A
+// picture is no news; a file of a type that holds text is.
+r.linesNotRead = binaryInDiff(bar.diff).filter(isKnownType);
 
 // A manifest is read whole, so each added line knows which section it sits in (lib/new-dependency.mjs).
 // Only the manifests: the rest of the change has no use for the width. A moved manifest brings the
@@ -326,6 +330,16 @@ const BAR_TITLES = {
   threshold: "a threshold lowered or removed",
 };
 const BAR_SHOWN = 8;
+
+function printLinesNotRead() {
+  const files = r.linesNotRead;
+  if (!files.length) return;
+  const one = files.length === 1;
+  console.log(`\nLines not read in ${files.length} changed file${one ? "" : "s"}, which git shows as binary (often UTF-16, or marked so in .gitattributes):`);
+  for (const f of files.slice(0, 12)) console.log(`  ${f}`);
+  if (files.length > 12) console.log(`  ... and ${files.length - 12} more — --json lists every one`);
+  console.log(`Nothing below covers ${one ? "its" : "their"} lines. Read ${one ? "it" : "them"} whole.`);
+}
 
 function printLoweredBar() {
   const { read, citations } = r.loweredBar;
@@ -412,6 +426,7 @@ if (!r.hasContextLayer) {
   console.log(`\nThis repo has no context layer — no AGENTS.md, CONTEXT.md or ADRs.`);
   console.log(`There is nothing to review the change against. Run /setup-repo to add one.`);
   // The lines below are read from the diff and need no context layer.
+  printLinesNotRead();
   printLoweredBar();
   printAddedLines();
   process.exit(0);
@@ -454,5 +469,6 @@ if (r.stale.length) {
   console.log(`name. A rule described in prose, without naming a path, is invisible here.`);
 }
 
+printLinesNotRead();
 printLoweredBar();
 printAddedLines();

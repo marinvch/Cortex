@@ -65,7 +65,8 @@ holds the rules for that module alone — read it before editing the module.
   exception is a file about to be edited, whose bytes are kept.
 - **What was not read is counted and named.** `stats.unread` holds the files that belong in the index and
   could not be read (`lib/walk.mjs`), `unknownTypes` the types with no name here (`lib/langs.mjs`), and
-  `unreadChanges` what `--staged` left out (`lib/changed.mjs`). A new way to drop a file gets a count.
+  `unreadChanges` what `--staged` left out and `binaryInDiff` the changed files whose lines a diff does
+  not hold (`lib/changed.mjs`). A new way to drop a file gets a count.
 - **A command reads the repo once.** One that holds a plan prints its last line with `loopLineOf`
   or `nextLineOf`; `loopLine` and `nextLine` read the repo, and are for a command that has no plan
   (`cortex-index`, and `cortex-findings` after it wrote its report). `findings.mjs` takes

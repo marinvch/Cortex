@@ -59,6 +59,8 @@ test("a file whose name does not settle its language is settled by what it says"
     ["p.sql", "CREATE OR REPLACE FUNCTION f() RETURNS trigger AS $$ DECLARE r t%ROWTYPE; BEGIN END $$ LANGUAGE plpgsql;\n", "sql"],
     ["p.sql", "CREATE TABLE t (name NVARCHAR(20));\nGO\n", "sql"],
     ["p.sql", "DELIMITER //\nCREATE PROCEDURE p() BEGIN SELECT 1; END //\n", "sql"],
+    ["p.sql", "CREATE PROCEDURE p() BEGIN SELECT id FROM package; END\n", "sql"],
+    ["p.sql", "create or replace editionable package emp as end;\n", "plsql"],
     ["a.m", "function y = f(x)\n% help\ny = x;\n", "matlab"],
     ["a.m", '#import "A.h"\n@implementation A\n@end\n', "objective-c"],
     ["a.js", "CREATE PROCEDURE", "javascript"],
@@ -125,4 +127,8 @@ test("a few unknown files, or data and licences, are no news", () => {
   const index = buildIndex(repo(files));
   assert.equal(unknownTypes(index.files), null);
   assert.equal(unknownTypesLine(index), null);
+});
+
+test("a file named like an object's own members has a language like any other", () => {
+  for (const p of ["constructor", "a.constructor", "b.__proto__", "__proto__"]) assert.equal(detectLanguage(p), "other", p);
 });

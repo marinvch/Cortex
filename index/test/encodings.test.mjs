@@ -92,6 +92,7 @@ test("a file that belongs in the index and could not be read is counted, named a
   const root = repo({
     "a.js": "export const a = 1;\n",
     "legacy.cs": Buffer.from("class C { }\n", "utf16le"), // UTF-16 with no mark
+    "Mod.cls": Buffer.from("VERSION 1.0 CLASS", "utf16le"), // only its text would say which language
     "dump.json": Buffer.alloc(2_000_001, " "),
     "notes.xyz": Buffer.alloc(2_000_001, "x"),
     "logo": Buffer.from([1, 0, 2, 0]), // binary, and nobody would call it source
@@ -99,17 +100,17 @@ test("a file that belongs in the index and could not be read is counted, named a
   });
   const index = buildIndex(root);
   assert.deepEqual(index.stats.unread, [
-    { why: "binary", files: 1, paths: ["legacy.cs"] },
+    { why: "binary", files: 2, paths: ["Mod.cls", "legacy.cs"] },
     { why: "too-large", files: 2, paths: ["dump.json", "notes.xyz"] },
   ]);
   const f = analyse(index, root).find((x) => x.kind === "scan");
-  assert.match(f.title, /^3 files were not read/);
+  assert.match(f.title, /^4 files were not read/);
   assert.match(f.detail, /not scanned for credentials/);
-  assert.deepEqual(f.evidence, ["legacy.cs — looks binary", "dump.json — over 2,000,000 bytes", "notes.xyz — over 2,000,000 bytes"]);
+  assert.deepEqual(f.evidence, ["Mod.cls — looks binary", "legacy.cs — looks binary", "dump.json — over 2,000,000 bytes", "notes.xyz — over 2,000,000 bytes"]);
   assert.equal(f.offer, null);
   const r = cli("cortex-index.mjs", root);
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /Not read, so not in the index: 3 files\. .*legacy\.cs — looks binary/);
+  assert.match(r.stdout, /Not read, so not in the index: 4 files\. .*legacy\.cs — looks binary/);
 });
 
 test("a repo whose every file was unreadable as text is not called greenfield", () => {
@@ -148,4 +149,29 @@ test("a list of changed files written by PowerShell 5.1 is read by --against", (
   writeFileSync(join(root, "list.txt"), FORMS["UTF-16 LE"]("a.js\r\n"));
   const r = cli("cortex-impact.mjs", "a.js", "--root", root, "--against", join(root, "list.txt"), "--json");
   assert.deepEqual(JSON.parse(r.stdout).overlap, ["a.js"]);
+});
+
+// Git shows no line of a UTF-16 file in a diff, so a review said "no line of this change skips a test"
+// about a file whose lines it had never seen.
+test("a review names the changed files whose lines git does not show", () => {
+  const u16 = FORMS["UTF-16 LE"];
+  const root = repo({ "a.test.js": u16("it(1)\n"), "gone.test.js": u16("it(1)\n"), "b.js": "1\n", "logo.png": Buffer.from([1, 0, 1]), "код.js": u16("1\n") });
+  const git = (...a) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t.invalid", ...a], { cwd: root, stdio: "ignore" });
+  git("init", "-q");
+  writeFileSync(join(root, ".gitignore"), ".cortex/\n");
+  git("add", ".");
+  git("commit", "-qm", "one");
+  assert.equal(cli("cortex-index.mjs", root).status, 0);
+  writeFileSync(join(root, "a.test.js"), u16("it.skip(1)\n"));
+  writeFileSync(join(root, "код.js"), u16("2\n"));
+  writeFileSync(join(root, "logo.png"), Buffer.from([1, 0, 2]));
+  writeFileSync(join(root, "b.js"), "2\n");
+  git("rm", "-qf", "gone.test.js");
+  git("add", ".");
+  const review = (...a) => cli("cortex-review.mjs", "--root", root, ...a).stdout;
+  assert.deepEqual(JSON.parse(review("--staged", "--json")).linesNotRead, ["a.test.js", "gone.test.js", "код.js"]);
+  const out = review("--staged");
+  assert.match(out, /Lines not read in 3 changed files[^]*a\.test\.js/);
+  assert.ok(out.indexOf("Lines not read") < out.indexOf("No line of this change"));
+  assert.deepEqual(JSON.parse(review("b.js", "--json")).linesNotRead, []);
 });

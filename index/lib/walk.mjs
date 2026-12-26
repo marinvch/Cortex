@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { BUILD_DIRS, buildDirOf, generatedFiles } from "./build-output.mjs";
 import { byText } from "./order.mjs";
-import { detectLanguage } from "./langs.mjs";
+import { isKnownType } from "./langs.mjs";
 import { declared, declaredOwn } from "./vendored.mjs";
 import { decodeText, isBinary, readTextFile } from "../../core/read-text.js";
 
@@ -147,7 +147,7 @@ function look(root, rel, maxBytes) {
   try {
     const stat = statSync(abs);
     if (!stat.isFile()) return { why: null };
-    const known = detectLanguage(rel) !== "other";
+    const known = isKnownType(rel);
     if (stat.size > maxBytes) return { why: !isBinary(headOf(abs)) ? "too-large" : known ? "binary" : null };
     const buf = readFileSync(abs);
     if (isBinary(buf)) return { why: known ? "binary" : null };

@@ -227,6 +227,21 @@ export function changedDiff(root, { paths = [], staged = false, since = null, gi
 }
 
 /**
+ * The paths in `diff` that git calls binary, so it holds none of their lines: a picture, but also
+ * source saved as UTF-16 and a file `.gitattributes` marks `-diff`. A deleted one is listed by its old path.
+ */
+export function binaryInDiff(diff) {
+  const out = new Set();
+  for (const line of String(diff ?? "").split("\n")) {
+    const m = /^Binary files (.+) and (.+) differ\r?$/.exec(line);
+    if (!m) continue;
+    const side = m[2] === "/dev/null" ? m[1] : m[2];
+    out.add(unquotePath(side).replace(/^[ab]\//, ""));
+  }
+  return [...out].sort(byText);
+}
+
+/**
  * What another branch changed since it diverged from HEAD — the other half of an overlap check
  * (#408), for a second session working in its own worktree on its own branch.
  *

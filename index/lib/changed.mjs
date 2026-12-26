@@ -23,6 +23,7 @@
 
 import { execFileSync } from "node:child_process";
 import { isAbsolute, relative } from "node:path";
+import { byText } from "./order.mjs";
 
 /**
  * 64 MB. `git log -M --name-status` over the whole history of a long-lived repo runs to tens of
@@ -130,6 +131,40 @@ export function changedFiles(root, { paths = [], staged = false, since = null, g
   }
 
   return { files: [...new Set(files)], failures };
+}
+
+/**
+ * What `--staged` left out: `{ edited, untracked, failures }`. `edited` holds the tracked files with
+ * changes that are not staged, when something else is (with nothing staged, `changedFiles` read
+ * them). `untracked` is what git has never seen, which no diff shows; a directory of nothing else is
+ * one row, `new/`. `known` holds names the caller has already, for one that works from names alone.
+ */
+export function unreadChanges(root, { git = null, known = [] } = {}) {
+  const run = git ?? gitReader(root);
+  const failures = [];
+  const ask = (argv) => {
+    const r = run(argv);
+    if (r.error) failures.push({ source: "what is not staged", error: r.error });
+    return zPaths(r.out);
+  };
+  const have = new Set(known);
+  const edited = ask(["diff", "--cached", ...NAME_ARGS]).length ? ask(["diff", ...NAME_ARGS]) : [];
+  const untracked = ask(["ls-files", "--others", "--exclude-standard", "--directory", "--no-empty-directory", "-z"]);
+  const left = (list) => list.filter((p) => !have.has(p)).sort(byText);
+  return { edited: left(edited), untracked: left(untracked), failures: failures.slice(0, 1) };
+}
+
+/** `unreadChanges` for a person, or [] when there is nothing to say. */
+export function unreadChangeLines({ edited, untracked }, cap = 12) {
+  const rows = edited.length ? [...edited, ...untracked.map((p) => `${p} (untracked)`)] : untracked;
+  if (!rows.length) return [];
+  const why = edited.length ? "--staged reads what is staged" : `git does not track ${rows.length === 1 ? "it" : "them"} yet`;
+  return [
+    `Not read (${rows.length}), because ${why}:`,
+    ...rows.slice(0, cap).map((p) => `  ${p}`),
+    ...(rows.length > cap ? [`  ... and ${rows.length - cap} more (--json lists every one)`] : []),
+    `Nothing below covers ${rows.length === 1 ? "it" : "them"}. Stage ${rows.length === 1 ? "it" : "them"} to include ${rows.length === 1 ? "it" : "them"}.`,
+  ];
 }
 
 // `-U0`: only the changed lines, which is all a reader of added and removed lines needs. `-M`: a

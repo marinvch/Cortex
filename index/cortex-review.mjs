@@ -24,7 +24,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { reviewContext, citationDrift } from "./lib/review.mjs";
-import { changedDiff, changedFiles, failureLines, gitReader, zPaths } from "./lib/changed.mjs";
+import { changedDiff, changedFiles, failureLines, gitReader, unreadChangeLines, unreadChanges, zPaths } from "./lib/changed.mjs";
 import { loweredBar } from "./lib/lowered-bar.mjs";
 import { manifestOf, newDependencies } from "./lib/new-dependency.mjs";
 import { instructionText } from "./lib/instruction-text.mjs";
@@ -152,7 +152,10 @@ const { files: changed, failures } = changedFiles(root, {
   git: run,
 });
 
-for (const line of failureLines(failures)) console.error(line);
+// Half a change is staged often enough, and a review of that half read like a review of the whole.
+const left = args.staged && !args.citations ? unreadChanges(root, { git: run }) : null;
+const leftLines = left ? unreadChangeLines(left) : [];
+for (const line of failureLines([...failures, ...(left?.failures ?? [])])) console.error(line);
 
 if (!changed.length && !args.citations) {
   console.error(
@@ -162,6 +165,7 @@ if (!changed.length && !args.citations) {
       ? "The change set could not be read, so nothing was reviewed. This is git failing, not a branch with no changes."
       : "nothing to review. Pass file paths, or --staged, or --since <ref>.",
   );
+  for (const line of leftLines) console.error(line);
   process.exit(2);
 }
 
@@ -397,9 +401,11 @@ function printAddedLines() {
 }
 
 if (args.json) {
+  if (left) r.notRead = { edited: left.edited, untracked: left.untracked };
   console.log(JSON.stringify(r, null, 2));
   process.exit(0);
 }
+if (leftLines.length) console.log(`\n${leftLines.join("\n")}`);
 
 if (!r.hasContextLayer) {
   // The honest answer, and an actionable one: there is nothing to review against yet.

@@ -1,7 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { join, resolve } from "node:path";
-import { branchChanges, changedFiles, failureLines, gitReader, normalizeChangedPath, GIT_MAX_BUFFER } from "../lib/changed.mjs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { branchChanges, changedFiles, failureLines, gitReader, normalizeChangedPath, unreadChanges, unreadChangeLines as unreadLinesFor, GIT_MAX_BUFFER } from "../lib/changed.mjs";
+import { tempDir } from "./tmp.mjs";
+
+const INDEX = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 // cortex-impact.mjs and cortex-review.mjs each carried this, line for line, differing in one thing:
 // review passed maxBuffer and impact did not. So a wide --since on a long-lived repo overflowed the
@@ -193,4 +199,64 @@ test("a wide diff of some paths reads the same side of --staged as the whole cha
   assert.equal(changedDiff("/x", { staged: true, git: none, ...opts }).diff, "WORKTREE\n");
   assert.equal(changedDiff("/x", { since: "main", git: stub({ [`${W} main...HEAD -- package.json`]: "MERGE\n" }), ...opts }).diff, "MERGE\n");
   assert.equal(changedDiff("/x", { paths: ["package.json", "src/a.js"], git: stub({ [`${W} HEAD -- package.json`]: "NAMED\n" }), ...opts }).diff, "NAMED\n");
+});
+
+// --staged reads the index and nothing else once anything is staged. A half-staged change then got a
+// review of its first half, and no line said the rest had not been looked at.
+test("--staged names the changes it did not read", () => {
+  const root = tempDir("half-staged-");
+  const git = (...a) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t.invalid", ...a], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  const put = (rel, text) => { mkdirSync(dirname(join(root, rel)), { recursive: true }); writeFileSync(join(root, rel), text); };
+  git("init", "-q");
+  for (const f of ["a.js", "b.js", "плащане.js", "both.js"]) put(f, "export const x = 1;\n");
+  put("AGENTS.md", "# Brief\n");
+  put(".gitignore", ".cortex/\nignored.js\n");
+  git("add", ".");
+  git("commit", "-qm", "one");
+  const run = (name, ...args) => spawnSync(process.execPath, [join(INDEX, name), "--root", root, ...args], { encoding: "utf8" });
+  assert.equal(spawnSync(process.execPath, [join(INDEX, "cortex-index.mjs"), root]).status, 0);
+
+  put("a.js", "export const x = 2;\n");
+  put("both.js", "export const x = 2;\n");
+  git("add", "a.js", "both.js");
+  put("both.js", "export const x = 3;\n");
+  put("b.js", "// eslint-disable-next-line\nexport const x = 2;\n");
+  put("плащане.js", "export const x = 2;\n");
+  put("ignored.js", "1\n");
+  put("new/one.js", "1\n");
+  put("new/two.js", "1\n");
+
+  const want = { edited: ["b.js", "both.js", "плащане.js"], untracked: ["new/"] };
+  assert.deepEqual(unreadChanges(root), { ...want, failures: [] });
+  const review = run("cortex-review.mjs", "--staged");
+  assert.match(review.stdout, /Not read \(4\), because --staged reads what is staged:\n {2}b\.js\n {2}both\.js\n {2}плащане\.js\n {2}new\/ \(untracked\)\n/);
+  assert.deepEqual(JSON.parse(run("cortex-review.mjs", "--staged", "--json").stdout).notRead, want);
+
+  // Impact works from names, so a file it already has is not one it missed.
+  const impact = run("cortex-impact.mjs", "--staged");
+  assert.match(impact.stdout, /Not read \(3\)/);
+  assert.deepEqual(JSON.parse(run("cortex-impact.mjs", "--staged", "--json").stdout).notRead, { edited: ["b.js", "плащане.js"], untracked: ["new/"] });
+  assert.deepEqual(JSON.parse(run("cortex-impact.mjs", "--staged", "--size", "--json").stdout).notRead.untracked, ["new/"]);
+
+  // Nothing staged: the working tree is read, and only a file git has never seen is missed.
+  git("reset", "-q");
+  assert.deepEqual(unreadChanges(root), { edited: [], untracked: ["new/"], failures: [] });
+  assert.match(run("cortex-review.mjs", "--staged").stdout, /Not read \(1\), because git does not track it yet:\n {2}new\/\n/);
+
+  // Nothing but new files: still nothing to review, and the reason is named.
+  git("checkout", "-q", ".");
+  const none = run("cortex-review.mjs", "--staged");
+  assert.equal(none.status, 2);
+  assert.match(none.stderr, /nothing to review[\s\S]*new\//);
+
+  // No --staged, no list: the question was about something else.
+  assert.equal(JSON.parse(run("cortex-review.mjs", "a.js", "--json").stdout).notRead, undefined);
+});
+
+test("a clean tree has nothing unread, and git failing is not a clean tree", () => {
+  const quiet = unreadChanges("/x", { git: () => ({ out: "" }) });
+  assert.deepEqual(quiet, { edited: [], untracked: [], failures: [] });
+  assert.deepEqual(unreadLinesFor(quiet), []);
+  const failed = unreadChanges("/x", { git: () => ({ error: "boom" }) });
+  assert.equal(failed.failures[0].error, "boom");
 });

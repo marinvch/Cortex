@@ -44,7 +44,7 @@ import { overlapOf, parseChangeList } from "./lib/overlap.mjs";
 import { sizeTask } from "./lib/sizing.mjs";
 import { blindLanguages, unfollowedLine } from "./lib/imports.mjs";
 import { openTarget } from "./lib/open.mjs";
-import { branchChanges, changedFiles, failureLines, normalizeChangedPath } from "./lib/changed.mjs";
+import { branchChanges, changedFiles, failureLines, unreadChangeLines, unreadChanges, normalizeChangedPath } from "./lib/changed.mjs";
 import { buildCoverage } from "./lib/coverage.mjs";
 import { callerFiles, callersOf, findDefinition, hasSymbols, nearSymbols, splitSymbolId } from "../core/symbol-calls.js";
 import { decodeText, readTextFile } from "../core/read-text.js";
@@ -134,7 +134,12 @@ const { files: changed, failures: myFailures } = changedFiles(root, {
   staged: args.staged,
   since: args.since,
 });
-const failures = [...myFailures, ...theirFailures];
+// Impact works from names, so a staged file with later edits is not one it missed.
+const left = args.staged ? unreadChanges(root, { known: changed }) : null;
+const leftLines = left ? unreadChangeLines(left) : [];
+const failures = [...myFailures, ...theirFailures, ...(left?.failures ?? [])];
+/** One JSON answer, with what `--staged` left out beside it. */
+const printJson = (o) => console.log(JSON.stringify(left ? { ...o, notRead: { edited: left.edited, untracked: left.untracked } } : o, null, 2));
 
 // A failure is not an empty diff, and this is the command where confusing the two costs the most:
 // every number here is a floor, and a floor computed from a change set git could not read is not a
@@ -149,8 +154,10 @@ if (!changed.length) {
       ? "The change set could not be read, so nothing was analysed. This is git failing, not a repository with no changes."
       : "nothing to analyse. Pass file paths, or --staged, or --since <ref>.",
   );
+  for (const line of leftLines) console.error(line);
   process.exit(2);
 }
+if (leftLines.length && !args.json) console.log(`\n${leftLines.join("\n")}`);
 
 if (comparing) {
   if (!theirs.length) {
@@ -178,7 +185,7 @@ if (args.size) {
 const r = impactOf(index, changed, { root, maxDepth: depth });
 
 if (args.json) {
-  console.log(JSON.stringify(r, null, 2));
+  printJson(r);
   process.exit(0);
 }
 
@@ -277,7 +284,7 @@ if (failures.length) {
 
 function reportOverlap(o) {
   if (args.json) {
-    console.log(JSON.stringify(o, null, 2));
+    printJson(o);
     return;
   }
   const list = (label, paths, cap) => {
@@ -340,7 +347,7 @@ function reportOverlap(o) {
 
 function reportSize(z) {
   if (args.json) {
-    console.log(JSON.stringify(z, null, 2));
+    printJson(z);
     return;
   }
   console.log(`\nChanged (${changed.length}):`);

@@ -137,7 +137,8 @@ here, which is why the directory is small and stays small.
   writes the file and records the edit in `.cortex/edits.json` as one act; every writer into a shared
   file uses it: the guards and team-plugin merges, the `CLAUDE.md` append and replace, the
   `.gitignore` append, safe-to-run, `tools/cortex-setup.mjs`. A new writer into a shared file that
-  writes around it is a change removal cannot undo, and `test/shared-writers.test.js` fails it.
+  writes around it is a change removal cannot undo, and `test/shared-writers.test.js` fails it. It
+  refuses a file whose bytes are not UTF-8, because writing the decoded text back destroys them.
   `undoEdits` reverts only a file that is exactly what Cortex last left, so a team's edit is never
   guessed around. `stampFile --force` over a file Cortex did not write adds a `stamp-replaced`
   marker (hashes only) so removal keeps that file. Its header holds the format.

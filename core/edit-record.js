@@ -302,6 +302,19 @@ export function recordReplaced(repoRoot, rel, before, after, { version = running
 }
 
 /**
+ * Refuse a file whose bytes are not UTF-8. Every writer here reads as UTF-8, which turns each other byte
+ * into U+FFFD, so writing the text back would destroy what the team wrote in UTF-16 or a code page.
+ */
+function assertUtf8(abs, path) {
+  if (!existsSync(abs)) return;
+  const bytes = readFileSync(abs);
+  if (bytes.equals(Buffer.from(bytes.toString("utf8")))) return;
+  const e = new Error(`${path} is not UTF-8, and writing it back would damage the text already in it. Save it as UTF-8 and run this again`);
+  e.code = "not_utf8";
+  throw e;
+}
+
+/**
  * Write `text` to `<repoRoot>/<rel>` and record the edit, as one act. `before` is the text the caller
  * read and merged into, or null for a file that was not there. The record is read first, so a damaged
  * one stops the write before any byte lands (`EditsInvalid`); the file goes through a temp file renamed
@@ -314,6 +327,7 @@ export function writeTracked(repoRoot, rel, text, { before = null, by, version =
   if (before !== null && before === text) return { path, created: false, changed: false };
   const next = addEdit(record, path, before, text, { by, version });
   const abs = resolveInRoot(repoRoot, path); // a link in the path must not carry the write out of the repo
+  assertUtf8(abs, path);
   mkdirSync(dirname(abs), { recursive: true });
   const tmp = `${abs}.cortex-tmp`;
   try {

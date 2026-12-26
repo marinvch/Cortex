@@ -74,3 +74,44 @@ assert_contains "$out" "MCP entry" "what marks the engine is the .ai-os/ path, w
 proj plain
 init_in "$WORK/plain"
 assert_not_contains "$out" "old engine-based" "a repo with no MCP config reports no engine"
+
+# --- a team's own Copilot agents are not the engine ---
+
+# .github/agents/ is where Copilot keeps custom agents, and the folder alone used to be reported as
+# "engine-generated agents", which sent the repo to a ritual that deletes them.
+proj copilot-team
+mkdir -p "$WORK/copilot-team/.github/agents"
+printf 'Our own release agent.\n' > "$WORK/copilot-team/.github/agents/release.agent.md"
+init_in "$WORK/copilot-team"
+assert_not_contains "$out" "old engine-based" "a team's own .github/agents/ is not the old engine"
+
+proj engine-agents
+mkdir -p "$WORK/engine-agents/.github/agents"
+printf 'Call get_session_context first.\n' > "$WORK/engine-agents/.github/agents/explorer.agent.md"
+init_in "$WORK/engine-agents"
+assert_contains "$out" ".github/agents/" "an agent file that calls the engine's tools is"
+
+# --- decisions have one home, docs/adr/ ---
+
+if [ -e "$WORK/plain/docs/decisions.md" ]; then
+  _fail "the installer starts no docs/decisions.md" "decisions go in docs/adr/"
+else
+  _pass "the installer starts no docs/decisions.md"
+fi
+assert_contains "$(cat "$WORK/plain/AGENTS.md")" "docs/adr/" "and the brief says where decisions go"
+
+# --- a repo that is not JavaScript is not told it is ---
+
+# LANG and the package manager defaulted to JavaScript and npm, so a Python or a Go repo got a brief
+# that told every later session to run `npm install`.
+mkdir -p "$WORK/py" "$WORK/unknown"
+printf '[project]\nname = "svc"\n' > "$WORK/py/pyproject.toml"
+printf 'Проект за складови наличности.\n' > "$WORK/unknown/README.md"
+for repo in py unknown; do
+  init_in "$WORK/$repo"
+  brief="$(cat "$WORK/$repo/AGENTS.md")"
+  assert_not_contains "$brief" "npm" "$repo: the brief names no npm command"
+  assert_not_contains "$brief" "JavaScript" "$repo: and does not call it JavaScript"
+done
+assert_contains "$(cat "$WORK/py/AGENTS.md")" "Python" "py: the language comes from its manifest"
+assert_contains "$(cat "$WORK/unknown/AGENTS.md")" "Проект за складови наличности." "a Cyrillic README line reaches the brief intact"

@@ -171,16 +171,18 @@ export function appendItems(t, open, values, style) {
 }
 
 /**
- * Remove every item of the array at `open` whose parsed value is in `values`, as text: the item goes
+ * Remove every item of the array at `open` whose parsed value is in `values` (a list, or a function
+ * asked of each value, for items that are objects), as text: the item goes
  * with the separator that joined it to its neighbour, so a one-line array stays one line and each
  * remaining item of a multi-line one keeps its own line. An array left with nothing is `[]`. The
  * caller parses the result again, as with every edit here.
  */
 export function removeItems(t, open, values) {
-  const drop = new Set(values);
+  const listed = typeof values === "function" ? null : new Set(values);
+  const drop = listed ? (v) => listed.has(v) : values;
   for (;;) {
     const { items, close } = arrayAt(t, open);
-    const i = items.findIndex((it) => drop.has(JSON.parse(t.slice(it.start, it.end))));
+    const i = items.findIndex((it) => drop(JSON.parse(t.slice(it.start, it.end))));
     if (i === -1) return t;
     if (items.length === 1) t = t.slice(0, open + 1) + t.slice(close);
     else if (i < items.length - 1) t = t.slice(0, items[i].start) + t.slice(items[i + 1].start);

@@ -25,6 +25,8 @@ import { renderSyncWorkflow, WORKFLOW_REL } from "./lib/sync-workflow.js";
 import { graphFrom } from "./lib/graph-stories.js";
 import { publishStoryLinksFrom } from "./lib/story-links.js";
 import { applyRemoval, checkDelivery, planRemoval } from "../core/delivery.js";
+import { resolveProfile } from "../core/profile.js";
+import { FleetRefused, fleetDeliver, fleetStatus, readSetup } from "./lib/fleet.js";
 
 // The tracker flags `team init --integrations` and `integrations add` share (#624).
 const INTEGRATION_FLAGS = [
@@ -835,6 +837,82 @@ function cmdRemove(args) {
   return plan.complete ? 0 : 1;
 }
 
+// --- fleet (#713, #714) ----------------------------------------------------------------------------
+//
+// One setup source, many repositories. lib/fleet.js decides and docs/reference/fleet.md is the user's
+// page. It opens no brain: a fleet is a list in a repository, not a vault or a team. `status` writes
+// nothing; `deliver` opens pull requests and merges none.
+
+const FLEET_USAGE =
+  "usage: cortex fleet status [--tag <tag>] [--source <setup checkout>] [--json]\n" +
+  "       cortex fleet deliver <tag> [--source <setup checkout>] [--dry-run] [--json]";
+
+const ITEM_SAID = {
+  missing: "missing", behind: "out of date", changed: "changed here, and no exception", retired: "no longer shipped",
+  left: "no longer shipped, changed here", excepted: "kept by an exception", blocked: "cannot be delivered",
+};
+const RESULT_SAID = {
+  opened: "opened", "would-open": "would open a pull request", "already-open": "already open", declined: "closed without a merge, so not opened again",
+  "on-version": "already on this version", ahead: "on a newer version", failed: "FAILED",
+};
+
+function printItems(row, { skip = [] } = {}) {
+  for (const i of row.items) if (!skip.includes(i.state)) console.log(`    ${i.path}: ${ITEM_SAID[i.state]}${i.why ? ` (${i.why})` : ""}`);
+  for (const e of row.expired) console.log(`    exception past its review date (${e.review}): ${e.item}, owner ${e.owner}: ${e.reason}`);
+}
+
+function cmdFleet(sub, positional, args) {
+  const allowed = { status: ["tag", "source", "json"], deliver: ["source", "dry-run", "json"] }[sub];
+  // An unknown flag is refused: `--dryrun` read as nothing would open pull requests in every repository.
+  const unknown = Object.keys(args).find((k) => !allowed?.includes(k));
+  const named = sub === "deliver" && positional && !positional.startsWith("--") ? positional : null;
+  const valueless = ["tag", "source"].some((k) => args[k] === true) || ["json", "dry-run"].some((k) => k in args && args[k] !== true);
+  if (!allowed || unknown || valueless || (sub === "deliver" && !named)) {
+    console.error(`${unknown && allowed ? `unknown flag --${unknown}\n` : ""}${FLEET_USAGE}`);
+    return 2;
+  }
+  const { policy } = resolveProfile({ env: process.env });
+  try {
+    const setup = readSetup(resolve(args.source ?? process.cwd()), { tag: named ?? args.tag ?? null });
+    if (sub === "status") {
+      const rows = fleetStatus(setup, { policy });
+      const failed = rows.some((r) => r.error);
+      if (args.json) {
+        console.log(JSON.stringify({ tag: setup.tag, commit: setup.commit, source: setup.name, repositories: rows }, null, 2));
+        return failed ? 1 : 0;
+      }
+      console.log(`Setup ${setup.tag}, ${rows.length} ${rows.length === 1 ? "repository" : "repositories"}:`);
+      for (const r of rows) {
+        const said = { current: "on it", behind: `on ${r.version}`, ahead: `on ${r.version}, which is newer`, none: "nothing delivered yet", unknown: "unknown" }[r.state];
+        console.log(`  ${r.repository}: ${said}${r.cortex ? ` (files stamped by Cortex ${r.cortex})` : ""}`);
+        if (r.error) console.log(`    could not be read: ${r.error}`);
+        printItems(r);
+        for (const p of r.prs ?? []) console.log(`    open delivery: ${p.url} (${p.branch})`);
+        if (r.prsUnknown) console.log(`    open deliveries unknown: ${r.prsUnknown}`);
+      }
+      console.log("Nothing was changed.");
+      return failed ? 1 : 0;
+    }
+    const { warnings, repositories } = fleetDeliver(setup, { policy, dryRun: !!args["dry-run"] });
+    const failed = repositories.some((r) => r.error);
+    if (args.json) {
+      console.log(JSON.stringify({ tag: setup.tag, commit: setup.commit, source: setup.name, warnings, repositories }, null, 2));
+      return failed ? 1 : 0;
+    }
+    for (const w of warnings) console.error(`warning: ${w}`);
+    for (const r of repositories) {
+      console.log(`  ${r.repository}: ${RESULT_SAID[r.result]}${r.pr ? ` ${r.pr}` : ""}${r.error ? `: ${r.error}` : ""}`);
+      printItems(r, { skip: r.result === "opened" || r.result === "would-open" ? [] : ["missing", "behind", "retired"] });
+    }
+    console.log(args["dry-run"] ? "Nothing was pushed or opened." : "Nothing was merged: that is a person's decision.");
+    return failed ? 1 : 0;
+  } catch (e) {
+    if (!(e instanceof FleetRefused)) throw e;
+    console.error(e.message);
+    return 2;
+  }
+}
+
 const CATCH_UP_USAGE ="usage: cortex catch-up --since <YYYY-MM-DD> [--project <slug>] [--team <name>]";
 
 // Which sources are read, which repo and which project is `catchUp`'s (lib/catchup.js). This parses
@@ -921,6 +999,11 @@ What Cortex delivered into a repo (opens no brain):
   remove [--target <checkout>] [--write]     take out what Cortex recorded: delete untouched stamped
                                              files, revert merged lines; prints the plan without --write
 
+One setup in many repositories (docs/reference/fleet.md; opens no brain):
+  fleet status [--tag <tag>]                 per repository: the version it has, what is missing, the open
+                                             delivery, exceptions past their review date. Writes nothing
+  fleet deliver <tag> [--dry-run]            one pull request per repository behind that tag; never merges
+
 Other:
   digest --repo <path> --since <date> --out <file>
   setup-plugins [--tier core] [--scope user|project|local] [--status]
@@ -967,11 +1050,13 @@ try {
       process.exit(cmdCheck(args));
     case "remove":
       process.exit(cmdRemove(args));
+    case "fleet":
+      process.exit(cmdFleet(rest[0], rest[1], args));
     case "graph":
       // Writes nothing, so like catch-up it reads the repo the cwd is in when no root is set.
       process.exit(cmdGraph(rest[0], rest.slice(1), args, open("graph", { rootOptional: true })));
     default:
-      console.error("usage: cortex <setup-plugins|team|project|digest|catch-up|recall|ask|inbox|answer|contract|stories|sync|integrations|graph|check|remove|help> [--flags]");
+      console.error("usage: cortex <setup-plugins|team|project|digest|catch-up|recall|ask|inbox|answer|contract|stories|sync|integrations|graph|check|remove|fleet|help> [--flags]");
       process.exit(sub ? 1 : 2);
   }
 } catch (e) {

@@ -833,6 +833,12 @@ export const RULES = Object.freeze([
       "Claude Code skips an `AGENTS.md` it has already loaded, so one that your `CLAUDE.md` imports or symlinks to isn't read twice",
   },
   {
+    id: "agents-md.session-start-hook.second-copy",
+    value: "SessionStart",
+    source: MEMORY,
+    evidence: "Once Claude reads `AGENTS.md` directly, the hook adds a second copy to the context.",
+  },
+  {
     id: "agents-md.min-version",
     value: "2.1.277",
     source: MEMORY,

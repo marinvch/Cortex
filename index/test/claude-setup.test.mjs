@@ -908,3 +908,47 @@ test("every agent, skill and stamped template Cortex ships has frontmatter that 
   });
   assert.deepEqual(bad, []);
 });
+
+// --- the same instructions through two paths (#716) ----------------------------------------------
+
+const sessionStart = (command) => JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: "command", command }] }] } });
+
+test("a SessionStart hook printing what Claude Code already loads is one finding, for each way of loading and printing", () => {
+  const brief = "# Brief\n\nRun `npm test`.\n";
+  const both = [
+    { "CLAUDE.md": "@AGENTS.md\n", "AGENTS.md": brief, ".claude/settings.json": sessionStart("cat AGENTS.md") },
+    { "AGENTS.md": brief, ".claude/settings.json": sessionStart('cat "$CLAUDE_PROJECT_DIR"/AGENTS.md') },
+    { "CLAUDE.md": brief, ".claude/settings.json": sessionStart("cat ./CLAUDE.md | jq -Rs .") },
+    { "AGENTS.md": brief, ".claude/settings.json": sessionStart("node .claude/hooks/x.js; echo \"$(cat AGENTS.md)\""), ".claude/hooks/x.js": "" },
+    { "AGENTS.md": brief, ".claude/settings.json": sessionStart("bash .claude/hooks/brief.sh"), ".claude/hooks/brief.sh": "#!/bin/bash\ncat AGENTS.md\n" },
+  ];
+  for (const files of both) assertFinding(check(files), "instructions-loaded-twice");
+  const f = assertFinding(check(both[0]), "instructions-loaded-twice");
+  assert.equal(f.evidence[0], ".claude/settings.json → SessionStart: cat AGENTS.md — prints AGENTS.md, and CLAUDE.md imports it");
+});
+
+test("one path is silent: no hook, a hook and a CLAUDE.md that does not import it, or a hook that prints something else", () => {
+  const brief = "# Brief\n";
+  for (const files of [
+    { "CLAUDE.md": "@AGENTS.md\n", "AGENTS.md": brief },
+    { "CLAUDE.md": "# Ours\n", "AGENTS.md": brief, ".claude/settings.json": sessionStart("cat AGENTS.md") },
+    { "AGENTS.md": brief, "docs/AGENTS.md": brief, ".claude/settings.json": sessionStart("cat docs/AGENTS.md") },
+    { "AGENTS.md": brief, ".claude/settings.json": sessionStart("cat AGENTS.md | wc -l") },
+    { "AGENTS.md": brief, ".claude/settings.json": sessionStart("cat AGENTS.md > /tmp/copy") },
+    { "AGENTS.md": brief, ".claude/settings.json": sessionStart("bash .claude/hooks/brief.sh"), ".claude/hooks/brief.sh": "# cat AGENTS.md\ngit status\n" },
+  ]) assert.deepEqual(only(check(files), "instructions-loaded-twice"), []);
+});
+
+test("Gemini CLI told to load two files where one imports the other is one finding, and one file is silent", () => {
+  const gemini = (fileName) => JSON.stringify({ context: { fileName } });
+  const files = { "GEMINI.md": "@AGENTS.md\n", "AGENTS.md": "# Brief\n" };
+  const twice = only(check({ ...files, ".gemini/settings.json": gemini(["AGENTS.md", "GEMINI.md"]) }), "gemini-instructions-loaded-twice");
+  assert.equal(twice.length, 1);
+  assert.equal(twice[0].severity, "low");
+  assert.match(twice[0].detail, /gemini-cli\/blob\/main\/docs\/cli\/gemini-md\.md\): "It loads various context files/);
+  assert.deepEqual(twice[0].evidence, [".gemini/settings.json — context.fileName lists GEMINI.md and AGENTS.md, and GEMINI.md imports AGENTS.md"]);
+  for (const settings of [gemini(["AGENTS.md"]), gemini("GEMINI.md"), "{}", "// comments\n{}"]) {
+    assert.deepEqual(only(check({ ...files, ".gemini/settings.json": settings }), "gemini-instructions-loaded-twice"), [], settings);
+  }
+  assert.deepEqual(only(check({ ...files, "GEMINI.md": "# Our own text\n", ".gemini/settings.json": gemini(["AGENTS.md", "GEMINI.md"]) }), "gemini-instructions-loaded-twice"), []);
+});

@@ -24,6 +24,7 @@
 // (is this path inside the root we may touch). This is the opening of a Cortex command, and it is
 // the only place in `index/` that is allowed to call `process.exit`.
 
+import "../../core/stdout.js";
 import { isAbsolute, resolve } from "node:path";
 import { rootProblem } from "./root.mjs";
 import { defaultIndexPath } from "./format.mjs";

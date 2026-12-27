@@ -38,6 +38,7 @@
 //
 // Maintainer-only. Users never run this; they get the rules with the plugin. ADR 0017.
 
+import "../core/stdout.js";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";

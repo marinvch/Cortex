@@ -30,6 +30,7 @@
 //
 // Maintainer and administrator tool; it needs the git checkout and does not ship in its own output.
 
+import "../core/stdout.js";
 import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, posix, relative, resolve } from "node:path";

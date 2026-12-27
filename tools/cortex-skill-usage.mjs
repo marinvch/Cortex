@@ -25,6 +25,7 @@
 // tool that summarised what someone worked on would be a different tool with a different consent
 // question, and it is not this one. Nothing here is written to disk.
 
+import "../core/stdout.js";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, dirname } from "node:path";

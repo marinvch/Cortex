@@ -32,6 +32,7 @@
 //
 // Exit codes: 0 done · 2 refused (destination, integrity, tarball) · 1 could not run.
 
+import "../core/stdout.js";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";

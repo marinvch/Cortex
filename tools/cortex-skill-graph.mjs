@@ -15,6 +15,7 @@
 // held. It reads the skill bodies rather than a maintained list, because a maintained list of edges
 // is a second copy and second copies drift — that is the whole argument this file exists to enforce.
 
+import "../core/stdout.js";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";

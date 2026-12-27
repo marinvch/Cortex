@@ -33,6 +33,7 @@
 // refuses any other folder in its way. Exit codes: 1 for a check that failed or a refused write,
 // 2 for a bad argument.
 
+import "../core/stdout.js";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { JOBS } from "../core/job.js";

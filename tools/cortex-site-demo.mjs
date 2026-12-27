@@ -25,6 +25,7 @@
 // Exit codes: 0 written / nothing changed · 1 --check found a difference · 2 a CLI failed or `git`
 // is missing. A 2 is never a pass.
 
+import "../core/stdout.js";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

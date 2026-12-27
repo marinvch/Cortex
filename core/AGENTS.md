@@ -53,6 +53,8 @@ here, which is why the directory is small and stays small.
   remote host. A refusal is `DestinationRefusedError` (`unapproved_destination`) built from the
   normalised host and path, so no userinfo can reach the message. A missing policy, or one without
   `destinations`, throws a TypeError. [ADR 0030](../docs/adr/0030-on-a-work-profile-nothing-leaves-except-to-an-approved-destination.md).
+- **A command that calls `process.exit` imports `stdout.js`**, itself or through `index/lib/open.mjs`. Without it
+  macOS cuts piped output at 8 KB and still exits 0. `test/stdout.test.js` holds the list.
 - **`exceptions.js` is the only reader of `.cortex/exceptions.json`** (#714): `mcp/` delivers around it and
   `index/` lists the overdue ones. One invalid entry refuses the whole file, because read as "no exceptions"
   it would let a delivery replace the file it protects. A passed review date reports and changes nothing.

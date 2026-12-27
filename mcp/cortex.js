@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import "../core/stdout.js";
 import { spawnSync } from "node:child_process";
 import { statSync } from "node:fs";
 import { dirname, resolve } from "node:path";

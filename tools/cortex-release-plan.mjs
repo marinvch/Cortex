@@ -32,6 +32,7 @@
 //
 // Maintainer-only. Users never run this.
 
+import "../core/stdout.js";
 import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";

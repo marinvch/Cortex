@@ -26,6 +26,7 @@
 //
 // Read-only. It inspects ~/.claude/plugins and this repo, and changes neither.
 
+import "../core/stdout.js";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";

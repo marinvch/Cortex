@@ -18,6 +18,7 @@
 // It writes nothing, and it never prints what it found. A scrubber that echoed the secret to a cron
 // log would be the leak with an extra step.
 
+import "../core/stdout.js";
 import { readFileSync } from "node:fs";
 import { assertPublished } from "../core/gate.js";
 import { resolveProfile } from "../core/profile.js";

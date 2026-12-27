@@ -30,6 +30,7 @@
 // `capability` and `reached-by` live there. Any other nested key still fails — the map is for the
 // keys this repo's tools read, not a second place to put prose.
 
+import "../core/stdout.js";
 import { readdirSync, readFileSync, statSync, existsSync } from "node:fs";
 import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";

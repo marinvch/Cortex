@@ -12,6 +12,7 @@
 // The frontmatter is the source of truth — `metadata.capability` — and this reads it rather than
 // restating it, so the table cannot drift from the rituals it describes.
 
+import "../core/stdout.js";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";

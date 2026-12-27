@@ -11,7 +11,9 @@ const at = (rel) => new URL(`../../${rel}`, import.meta.url);
 test("a megabyte written to a pipe nobody reads yet survives process.exit", async () => {
   const code = `await import(${JSON.stringify(at("core/stdout.js").href)}); console.log("x".repeat(1 << 20)); process.exit(0);`;
   const child = spawn(process.execPath, ["--input-type=module", "-e", code], { stdio: ["ignore", "pipe", "inherit"] });
-  await new Promise((done) => setTimeout(done, 300)); // the pipe fills while the child still writes
+  // Nothing here reads for a while, so the pipe fills. Blocked, not awaited: Node throws away the output of a
+  // child that exits before anybody listens, and the listener is attached in the same turn as this.
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);
   let size = 0;
   for await (const chunk of child.stdout) size += chunk.length;
   assert.equal(size, (1 << 20) + 1);

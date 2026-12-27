@@ -1,0 +1,10 @@
+# Bumps the commit ids in .github/workflows/, and the release named beside each (ADR 0022).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]

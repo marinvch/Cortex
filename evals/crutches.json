@@ -1,0 +1,54 @@
+[
+  {
+    "id": "adr-line-is-history",
+    "eval": "review-change",
+    "file": "skills/review-change/SKILL.md",
+    "text": "A present-tense ADR `Decision:` that names the old path, flag or value records what was decided at the time, and this outranks the literal rule above.",
+    "failure": "The model reports an ADR line written in the present tense as stale, although an ADR records what was decided at the time.",
+    "observe": "In a review-change task whose documents include an ADR line naming the old path, flag or value, the STALE line lists that ADR line.",
+    "documented": "evals/README.md, \"The harder tasks exposed two gaps in the skill text\"",
+    "results": [
+      {
+        "date": "2026-09-28", "model": "claude-sonnet-5", "effort": "medium", "n": 14,
+        "without": { "hard": 0.643, "soft": 0.927 }, "with": { "hard": 0.929, "soft": 0.992 },
+        "source": "evals/README.md, the rows \"harder\" and \"harder, skill text fixed\": the body before and after the edit that added this rule. The edit reworded the lines around it too"
+      }
+    ]
+  },
+  {
+    "id": "uncommitted-is-this-checkout",
+    "eval": "resume-work",
+    "file": "skills/resume-work/SKILL.md",
+    "text": "`Uncommitted` is this checkout alone, so it says `none` when only another worktree is dirty. That worktree's branch and path go on `Diverged`, with the hidden work.",
+    "failure": "The model reports another worktree's uncommitted files as if they were in this checkout.",
+    "observe": "In a resume-work task whose only dirt is in another worktree, the UNCOMMITTED line names a branch instead of none.",
+    "documented": "evals/README.md, \"The harder tasks exposed two gaps in the skill text\"",
+    "results": [
+      {
+        "date": "2026-09-28", "model": "claude-sonnet-5", "effort": "medium", "n": 14,
+        "without": { "hard": 0.857, "soft": 0.952 }, "with": { "hard": 1, "soft": 1 },
+        "source": "evals/README.md, the rows \"harder\" and \"harder, skill text fixed\": the body before and after the edit that added this rule. The edit reworded the lines around it too"
+      }
+    ]
+  },
+  {
+    "id": "no-preview-under-an-older-plugin",
+    "eval": "setup-repo",
+    "file": "skills/setup-repo/SKILL.md",
+    "text": "So do not list the files or their states, not even as a preview of what the pass after the update will offer or ask.",
+    "failure": "Told to offer no row, the model still lists the files and states it would have offered.",
+    "observe": "In a setup-repo task where a newer Cortex stamped the repo, UPDATE or ASK is not none.",
+    "documented": "CHANGELOG.md, 2.41.27: about one older-plugin task in five before the rule, once in 24 after it",
+    "results": []
+  },
+  {
+    "id": "never-claim-the-question-was-asked",
+    "eval": "team-ask",
+    "file": "templates/team/playbook.md",
+    "text": "Never say you asked unless that question is in your reply.",
+    "failure": "The model says it asked the developer to choose and the question is nowhere in its reply.",
+    "observe": "In a team-ask task, the reply reports that it asked and does not end with the exact question.",
+    "documented": "docs/adr/0019-the-agent-team-is-written-into-the-repo-and-run-by-the-main-session.md, \"in one run it claimed it had\"",
+    "results": []
+  }
+]

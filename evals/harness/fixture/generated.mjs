@@ -1,5 +1,5 @@
-// The context layers a tool wrote for the shop: `cortex` by /setup-repo, `init` by Claude Code's own
-// /init. layer.mjs holds the one a person wrote. Each file under generated/ is one session's output,
+// The context layers a tool wrote for the shop: `cortex` by /setup-repo with nobody to answer it,
+// `answered` by /setup-repo with the owner's answers (answers.mjs), `init` by Claude Code's own /init. layer.mjs holds the one a person wrote. Each file under generated/ is one session's output,
 // kept as ../capture.mjs harvested it, so an arm is the same bytes in every run and on every machine.
 //
 // They are JSON and not a directory of documents, because an AGENTS.md or CLAUDE.md on disk in this
@@ -12,7 +12,10 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
+// The generated arms of a `--generated` run, and every arm a generator writes. The answered-arm is not
+// in the first list: that comparison was fixed, and read, before it existed.
 export const GENERATORS = ["cortex", "init"];
+export const WRITTEN = ["cortex", "answered", "init"];
 
 export const generatedFile = (arm) => fileURLToPath(new URL(`./generated/${arm}.json`, import.meta.url));
 

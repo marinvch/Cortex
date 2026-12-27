@@ -30,12 +30,14 @@ all, and `test/harness-run.test.mjs` checks both directions.
   `node evals/generate.mjs <skill>`; `node evals/generate.mjs --check` fails in CI if a file differs
   from what its seeds write. Importing `generate.mjs` writes nothing. Only running it does, and a
   test checks that.
-- **A model run never happens in CI.** `run.mjs`, `router.mjs`, `harness/run.mjs` and
+- **A model run never happens in CI.** `run.mjs`, `crutch.mjs`, `router.mjs`, `harness/run.mjs` and
   `harness/capture.mjs` refuse one when `CI` is set, and CI runs `--check` only. Tests pass a stub as `deps.call`, or as `deps.session` for the
   harness. Do not add a test that needs the `claude` binary.
 - **A baseline is recorded, never typed.** `node evals/run.mjs <skill> --record` writes it, and
   refuses a drop past the limits unless `--accept-drop` gives a reason. `triggers.mjs --record`
   refuses to lower its number at all. The README's table of baselines is checked against the files.
+- **A result in `crutches.json` is recorded by `crutch.mjs --run --record`**, never typed. The two first ones
+  were copied from the README's table and say so in `source`.
 - **The routing check has no prompts of its own and gates nothing.** `router.mjs` builds its cases from
   `triggers/` into the gitignored `router/`. A run that ended on anything but the turn limit is refused,
   because `claude plugin eval` scores an API error as 0.
@@ -58,7 +60,8 @@ prints rests on the rules below. [`README.md`](README.md#the-outcome-harness) sa
   Capture again when the generator changed, not to get a better one. The build refuses a layer
   written for another base tree, so a fixture change means a new capture of both.
 - **`COMPARISONS` lists every pair a four-arm run is read for**, fixed before its first session. The
-  thresholds are the two-arm ones. Do not add a pair after seeing a result.
+  thresholds are the two-arm ones. Do not add a pair after seeing a result. `ANSWERED_COMPARISONS` is the
+  same list for `--answered`. Never edit `fixture/answers.mjs` to suit a result either.
 - **No base file states a rule.** Each rule in `RULES` keeps a list of `phrases` beside its
   sentence, and a test fails if a base file carries one. The code may hold a rule's *evidence* (a
   helper, a pattern to copy), and it must: a task only a reader of the layer could pass is rigged.

@@ -60,9 +60,9 @@ Each is one run, and one task is 0.071 hard: read 0.929 as "one task missed", no
 
 | Skill | hard / soft | recorded |
 |---|---|---|
-| `/merge-work` | 1.000 / 1.000 | 2026-12-26 |
-| `/resume-work` | 0.929 / 0.976 | 2026-10-25 |
-| `/review-change` | 1.000 / 1.000 | 2026-12-26 |
+| `/merge-work` | 1.000 / 1.000 | 2026-12-27 |
+| `/resume-work` | 1.000 / 1.000 | 2026-12-27 |
+| `/review-change` | 0.929 / 0.992 | 2026-12-27 |
 | `/setup-repo` | 1.000 / 1.000 | 2026-12-26 |
 | `team-ask` | 1.000 / 1.000 | 2026-10-25 |
 

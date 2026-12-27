@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { join, relative } from "node:path";
 import { resolveInRoot, OutsideRootError } from "../paths.js";
 import { tempDir } from "./tmp.js";
 
@@ -93,4 +93,21 @@ test("a dangling relative link is read from the folder that holds it", (t) => {
   }
   assert.throws(() => resolveInRoot(root, "sub/up.md"), OutsideRootError);
   assert.ok(resolveInRoot(root, "sub/ok.md").endsWith("ok.md"));
+});
+
+// macOS keeps its temp folder behind a link, and so does anyone whose projects folder is one. A junction
+// needs no permission on Windows, so this runs everywhere.
+test("a root reached through a link gives paths under the root as it was written", () => {
+  const base = tempDir("jail-");
+  const real = join(base, "real");
+  const root = join(base, "link");
+  mkdirSync(join(real, "notes"), { recursive: true });
+  symlinkSync(real, root, "junction");
+  assert.equal(resolveInRoot(root, "."), root);
+  assert.equal(relative(root, resolveInRoot(root, "notes/new.md")), join("notes", "new.md"));
+  for (const spelling of [root, realpathSync(real)]) {
+    assert.equal(resolveInRoot(root, join(spelling, "notes")), join(root, "notes"), "an absolute path inside it, in either spelling");
+  }
+  assert.throws(() => resolveInRoot(root, "../real-evil.md"), OutsideRootError);
+  assert.throws(() => resolveInRoot(root, join(base, "other.md")), OutsideRootError);
 });

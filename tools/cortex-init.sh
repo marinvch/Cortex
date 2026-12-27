@@ -17,7 +17,6 @@ CWD="$(pwd)"
 TODAY="$(date +%Y-%m-%d)"
 STAMP="$(date +%Y%m%d-%H%M%S)"
 WRITTEN=()
-MADE_BACKUPS=0
 
 # ── tiny helpers ──────────────────────────────────────────────────────────────
 has(){ [ -e "$CWD/$1" ]; }
@@ -31,7 +30,7 @@ say(){ printf '%s\n' "$1"; }
 backup_if_exists(){ # $1 = abs path
   if [ -e "$1" ]; then
     local bak="$1.bak"; [ -e "$bak" ] && bak="$1.bak.$STAMP"
-    cp "$1" "$bak"; MADE_BACKUPS=1; printf '  (old → %s)\n' "$(basename "$bak")"
+    cp "$1" "$bak"; printf '  (old → %s)\n' "$(basename "$bak")"
   fi
 }
 write_file(){ # $1 = repo-relative path, $2 = content

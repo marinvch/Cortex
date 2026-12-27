@@ -169,7 +169,9 @@ test("both adapters answer the same question identically from the same cwd and e
 
 test("the server's startup line is the record's own description", async () => {
   const f = fixture();
-  const expected = openBrain({ cwd: f.cwd, env: envFor(f) }).describe();
+  // How a started process sees its working directory: on macOS the temp folder's real path, not the link.
+  const cwd = execFileSync(process.execPath, ["-p", "process.cwd()"], { cwd: f.cwd, encoding: "utf8" }).trim();
+  const expected = openBrain({ cwd, env: envFor(f) }).describe();
   const { stderr } = await server(f, "catch_me_up", { project: "shop", since: "2000-01-01" });
   assert.ok(
     stderr.split("\n").some((l) => l.trim() === expected),

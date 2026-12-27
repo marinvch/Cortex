@@ -107,7 +107,7 @@ assert_contains "$gap" ".claude-plugin/plugin.json names mcp/server.js" "and so 
 # for Windows checks text out as CRLF by default, and a CRLF script or template is broken wherever it is
 # stamped, so the line-ending rules have to travel with the files.
 cp -r slim hosted
-( cd hosted && git init -q . && git add -A && git commit -qm build ) >/dev/null 2>&1 || exit 1
+( cd hosted && git init -q . && git add -A && git -c user.name=t -c user.email=t@example.com commit -qm build ) >/dev/null 2>&1 || exit 1
 git -c core.autocrlf=true clone -q hosted onwindows 2>/dev/null
 broken="$(cd onwindows && git ls-files --eol -- '*.sh' templates | grep 'w/crlf' | head -3)"
 assert_eq "yes" "$([ -f onwindows/templates/loop/run-tests.sh ] && echo yes)" "a clone of a hosted build holds the scripts"
@@ -120,7 +120,7 @@ out="$(GIT_CEILING_DIRECTORIES="$WORK" node checkout/tools/cortex-plugin-build.m
 assert_eq "1" "$rc" "a folder that is not a git checkout is refused"
 assert_contains "$out" "needs a git checkout" "with a sentence that says what it needs"
 assert_not_contains "$out" "node:internal" "and not a stack trace"
-( cd checkout && git init -q . && git add -A && git commit -qm x ) >/dev/null 2>&1 || exit 1
+( cd checkout && git init -q . && git add -A && git -c user.name=t -c user.email=t@example.com commit -qm x ) >/dev/null 2>&1 || exit 1
 out="$(node checkout/tools/cortex-plugin-build.mjs --check 2>&1)"; rc=$?
 assert_eq "0" "$rc" "a clean checkout builds"
 assert_not_contains "$out" "uncommitted" "with no warning"

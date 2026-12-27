@@ -230,6 +230,8 @@ this project now versions independently of any package manager (see `VERSION`).
 
 ### Fixed
 
+- **Notes and recall work when the folder is reached through a link**, as macOS's `/var` is. Paths came back under
+  the real folder, so a team capture was refused by git and recall listed `../../private/...`.
 - **An unattended `/setup-repo` cannot close with its five questions missing.** They were to be listed under *Open
   questions* and were not. The closing step now runs a check that fails and prints the lines to add.
 - **The secret scan catches the credentials it used to miss.** It now reads fine-grained GitHub

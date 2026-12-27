@@ -1,4 +1,4 @@
-import { dirname, resolve, sep } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import { lstatSync, readlinkSync, realpathSync } from "node:fs";
 
 // The root has two names. `CORTEX_ROOT` is the one to set; `AI_OS_ROOT` is what every install made
@@ -94,6 +94,13 @@ function realpathOfNearestExisting(absPath) {
   }
 }
 
+/**
+ * `relPath` as an absolute path under `root`, or `OutsideRootError`.
+ *
+ * The real paths are what is judged. What comes back is under the root as the caller wrote it: a caller
+ * takes `relative(root, result)`, and with a root reached through a link (macOS's /var is one) a result under
+ * the real folder made that `../../private/var/...`, which git refuses to add.
+ */
 export function resolveInRoot(root, relPath) {
   const realRoot = realpathSync(root);
   const candidate = resolve(realRoot, relPath);
@@ -102,5 +109,6 @@ export function resolveInRoot(root, relPath) {
   if (guard !== realRoot && !guard.startsWith(withSep)) {
     throw new OutsideRootError(relPath);
   }
-  return candidate;
+  if (candidate === realRoot) return resolve(root);
+  return candidate.startsWith(withSep) ? join(resolve(root), candidate.slice(withSep.length)) : candidate;
 }

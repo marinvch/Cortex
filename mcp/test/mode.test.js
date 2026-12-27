@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdirSync, readFileSync, existsSync, writeFileSync, realpathSync } from "node:fs";
+import { mkdirSync, readFileSync, existsSync, writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readdirSync } from "node:fs";
@@ -232,7 +232,7 @@ test("remember writes <day>/<author>.md, says so, and recall_memory reads it bac
   assert.equal(wrote.author, "dev-a");
   assert.equal(wrote.layout, "author");
   assert.match(wrote.day, /^\d{4}-\d{2}-\d{2}$/);
-  assert.equal(wrote.path, join(realpathSync(cortex), "memory", wrote.day, "dev-a.md"));
+  assert.equal(wrote.path, join(cortex, "memory", wrote.day, "dev-a.md"));
   assert.equal("notice" in wrote, false, "nothing to warn about when the author is named");
   assert.deepEqual(tree(cortex), ["memory/", `memory/${wrote.day}/`, `memory/${wrote.day}/dev-a.md`]);
   assert.match(
@@ -263,7 +263,7 @@ test("remember with no usable author writes the day file and returns layout: day
     const wrote = JSON.parse(res.content[0].text);
     assert.equal(wrote.layout, "day", `said on the ${content} write`);
     assert.equal(wrote.author, null);
-    assert.equal(wrote.path, join(realpathSync(cortex), "memory", `${wrote.day}.md`));
+    assert.equal(wrote.path, join(cortex, "memory", `${wrote.day}.md`));
     assert.match(wrote.notice, /Set CORTEX_AUTHOR to /, "the model is told what the person can set");
     assert.deepEqual(tree(cortex), ["memory/", `memory/${wrote.day}.md`], "no day directory");
   }

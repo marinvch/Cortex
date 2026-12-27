@@ -1,6 +1,7 @@
 #!/usr/bin/env node
+import "../core/stdout.js";
 import { spawnSync } from "node:child_process";
-import { readFileSync, statSync } from "node:fs";
+import { statSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadManifest, buildPlan, formatCommands, formatStatus, tierStatus } from "./lib/setup-plugins.js";
@@ -9,12 +10,14 @@ import { initTeamBrain } from "./lib/team.js";
 import { checkProjects, joinProject, listTeamProjects, removeProject } from "./lib/project-files.js";
 import { listProjects } from "./lib/projects.js";
 import { stamp } from "../core/date.js";
+import { readTextFile } from "../core/read-text.js";
 import { digest } from "./lib/digest.js";
 import { CatchUpRefused, catchUp } from "./lib/catchup.js";
 import { openBrain, NoRootError } from "./lib/brain.js";
 import { askFrom, inboxFrom, answerFrom, memberFrom } from "./lib/asks.js";
 import { JOBS, jobOf } from "./lib/roster.js";
-import { assertPublishable } from "./lib/tools.js";
+import { assertPublishable, UNTRUSTED_NOTE } from "./lib/tools.js";
+import { RecallRefused, recallFrom } from "./lib/recall-from.js";
 import { contractFrom, publishFrom } from "./lib/contract.js";
 import { genNoteId } from "./lib/noteid.js";
 import { syncFrom, integrationsFrom } from "./lib/sync.js";
@@ -23,6 +26,7 @@ import { renderSyncWorkflow, WORKFLOW_REL } from "./lib/sync-workflow.js";
 import { graphFrom } from "./lib/graph-stories.js";
 import { publishStoryLinksFrom } from "./lib/story-links.js";
 import { applyRemoval, checkDelivery, planRemoval } from "../core/delivery.js";
+import { FleetRefused, fleetDeliver, fleetStatus, readSetup } from "./lib/fleet.js";
 
 // The tracker flags `team init --integrations` and `integrations add` share (#624).
 const INTEGRATION_FLAGS = [
@@ -111,10 +115,11 @@ function cmdTeam(teamSub, args, brain) {
     const kinds = integrations ? integrations.integrations.map((i) => i.kind) : [];
     // Printed first, written only when asked for (docs/adr/0009).
     const workflow = kinds.length ? renderSyncWorkflow({ kinds, source, profile: brain.profile }) : null;
-    const { dir, pushed, error } = initTeamBrain(root, {
+    const { dir, pushed, error, warnings = [] } = initTeamBrain(root, {
       name: args.name, repo: args.repo, projects, policy: brain.policy, env: brain.env, source,
       integrations, workflow: args["write-sync-workflow"] ? workflow : null,
     });
+    for (const w of warnings) console.error(`cortex: ${w}`);
     if (source) console.log(`Cortex source for this team: ${source.trim()} (team.json). Every \`team add\` copies it into the repo's connector.`);
     if (integrations) {
       for (const line of checkboxes(kinds)) console.log(line);
@@ -172,6 +177,7 @@ function cmdTeam(teamSub, args, brain) {
     if (typeof args.github === "string") input.github = args.github;
     if (typeof args.job === "string") input.job = args.job;
     const res = memberFrom(brain, input, { env: process.env, cwd: process.cwd() }, { team: typeof args.team === "string" ? args.team : null });
+    for (const w of res.warnings ?? []) console.error(`cortex: ${w}`);
     const m = res.member;
     const what = `${m.handle}: roles ${m.roles.join(", ") || "(none)"}; projects ${m.projects.join(", ") || "(none)"}; job ${jobOf(m)}`;
     if (res.action === "unchanged") { console.log(`Member already in team.json as given — ${what}. Nothing to commit.`); return 0; }
@@ -206,7 +212,7 @@ async function cmdAsk(args, brain) {
     title: typeof args.title === "string" ? args.title : undefined,
     links: typeof args.links === "string" ? args.links.split(",").map((s) => s.trim()).filter(Boolean) : [],
   };
-  for (const w of assertPublishable("ask", a, { policy: brain.policy, env: process.env }).warnings) console.error(w);
+  for (const w of assertPublishable("ask", { ...a, fromProject: brain.project }, { policy: brain.policy, env: process.env }).warnings) console.error(w);
   const res = await askFrom(brain, a, { env: process.env, cwd: process.cwd(), id: genNoteId(), today: stamp() });
   console.log(`Ask ${res.id} sent to ${res.toKind} '${res.to}' — ${describePublish(res, brain)}.`);
   console.log(res.path);
@@ -339,6 +345,7 @@ function cmdIntegrations(sub, args, brain) {
     if (!kind || kind.startsWith("--")) throw new Error(INTEGRATIONS_USAGE);
     const { integrations: [entry] } = integrationsFromFlags({ ...args, integrations: kind, primary: undefined, route: undefined });
     const res = integrationsFrom(brain, "add", { ...where, entry, primary: args.primary ? kind : null });
+    for (const w of res.warnings ?? []) console.error(`cortex: ${w}`);
     console.log(res.action === "unchanged"
       ? `${kind} is already selected as given. Nothing to commit.`
       : `${kind} added; selected: ${res.kinds.join(", ")}, primary ${res.primary} — ${describePublish(res, brain)}.`);
@@ -370,7 +377,7 @@ function cmdContract(sub, args, brain) {
   for (const k of ["file", "project", "team", "path"]) if (args[k] === true) throw new Error(`--${k} needs a value\n${CONTRACT_USAGE}`);
   if (sub === "publish") {
     if (typeof args.file !== "string") throw new Error(CONTRACT_USAGE);
-    const input = readFileSync(args.file, "utf8");
+    const input = readTextFile(args.file);
     const res = publishFrom(brain, { input, project: args.project ?? null, team: args.team ?? null });
     for (const w of res.warnings) console.error(`cortex: ${w}`);
     const what = `${res.source}: ${res.serves} served, ${res.calls} called, ${res.events} events`;
@@ -429,7 +436,7 @@ const STORIES_USAGE =
 function cmdStories(sub, args, brain) {
   for (const k of ["file", "project", "team"]) if (args[k] === true) throw new Error(`--${k} needs a value\n${STORIES_USAGE}`);
   if (sub !== "publish" || typeof args.file !== "string") throw new Error(STORIES_USAGE);
-  const input = readFileSync(args.file, "utf8");
+  const input = readTextFile(args.file);
   const res = publishStoryLinksFrom(brain, { input, project: args.project ?? null, team: args.team ?? null });
   for (const w of res.warnings ?? []) console.error(`cortex: ${w}`);
   const what = `${res.stories} stor${res.stories === 1 ? "y" : "ies"}`;
@@ -693,6 +700,32 @@ function graphText(res) {
   return lines;
 }
 
+const RECALL_USAGE = "usage: cortex recall <words> [--project <name>] [--limit <n>] [--json]";
+
+// The `recall` tool's CLI half: the same search where a policy starts no local MCP server. What it
+// searches with no root set is `recallFrom`'s (lib/recall-from.js).
+function cmdRecall(argv, args, brain) {
+  for (const k of ["query", "project", "limit"]) if (args[k] === true) throw new Error(`--${k} needs a value\n${RECALL_USAGE}`);
+  let res;
+  try {
+    res = recallFrom(
+      brain,
+      { query: args.query ?? positionals(argv).join(" "), project: args.project, ...(args.limit === undefined ? {} : { limit: Number(args.limit) }) },
+      { cwd: process.cwd() },
+    );
+  } catch (e) {
+    if (e instanceof RecallRefused && e.code !== "nothing_to_read") throw new Error(`${e.message}\n${RECALL_USAGE}`);
+    throw e;
+  }
+  if (args.json) { console.log(JSON.stringify(res.hits, null, 2)); return 0; }
+  if (!res.hits.length) { console.log(`Nothing found in ${res.root}.`); return 0; }
+  // A snippet and a file name are somebody's text on a terminal: an escape sequence in one is shown as nothing.
+  const shown = (s) => s.replace(/\p{Cc}/gu, "");
+  for (const h of res.hits) console.log(`${shown(h.path)}\n  ${shown(h.snippet)}\n`);
+  console.log(UNTRUSTED_NOTE);
+  return 0;
+}
+
 // --- check and remove (#717) ----------------------------------------------------------------------
 //
 // What Cortex delivered into a repo, compared and taken out. Both read the stamp record and the edit
@@ -804,6 +837,81 @@ function cmdRemove(args) {
   return plan.complete ? 0 : 1;
 }
 
+// --- fleet (#713, #714) ----------------------------------------------------------------------------
+//
+// One setup source, many repositories. lib/fleet.js decides and docs/reference/fleet.md is the user's
+// page. It opens no brain: a fleet is a list in a repository, not a vault or a team. `status` writes
+// nothing; `deliver` opens pull requests and merges none.
+
+const FLEET_USAGE =
+  "usage: cortex fleet status [--tag <tag>] [--source <setup checkout>] [--json]\n" +
+  "       cortex fleet deliver <tag> [--source <setup checkout>] [--dry-run] [--json]";
+
+const ITEM_SAID = {
+  missing: "missing", behind: "out of date", changed: "changed here, and no exception", retired: "no longer shipped",
+  left: "no longer shipped, changed here", excepted: "kept by an exception", blocked: "cannot be delivered",
+};
+const RESULT_SAID = {
+  opened: "opened", "would-open": "would open a pull request", "already-open": "already open", declined: "closed without a merge, so not opened again",
+  "on-version": "already on this version", ahead: "on a newer version", failed: "FAILED",
+};
+
+function printItems(row, { skip = [] } = {}) {
+  for (const i of row.items) if (!skip.includes(i.state)) console.log(`    ${i.path}: ${ITEM_SAID[i.state]}${i.why ? ` (${i.why})` : ""}`);
+  for (const e of row.expired) console.log(`    exception past its review date (${e.review}): ${e.item}, owner ${e.owner}: ${e.reason}`);
+}
+
+function cmdFleet(sub, positional, args) {
+  const allowed = { status: ["tag", "source", "json"], deliver: ["source", "dry-run", "json"] }[sub];
+  // An unknown flag is refused: `--dryrun` read as nothing would open pull requests in every repository.
+  const unknown = Object.keys(args).find((k) => !allowed?.includes(k));
+  const named = sub === "deliver" && positional && !positional.startsWith("--") ? positional : null;
+  const valueless = ["tag", "source"].some((k) => args[k] === true) || ["json", "dry-run"].some((k) => k in args && args[k] !== true);
+  if (!allowed || unknown || valueless || (sub === "deliver" && !named)) {
+    console.error(`${unknown && allowed ? `unknown flag --${unknown}\n` : ""}${FLEET_USAGE}`);
+    return 2;
+  }
+  try {
+    const setup = readSetup(resolve(args.source ?? process.cwd()), { tag: named ?? args.tag ?? null });
+    if (sub === "status") {
+      const rows = fleetStatus(setup);
+      const failed = rows.some((r) => r.error);
+      if (args.json) {
+        console.log(JSON.stringify({ tag: setup.tag, commit: setup.commit, source: setup.name, repositories: rows }, null, 2));
+        return failed ? 1 : 0;
+      }
+      console.log(`Setup ${setup.tag}, ${rows.length} ${rows.length === 1 ? "repository" : "repositories"}:`);
+      for (const r of rows) {
+        const said = { current: "on it", behind: `on ${r.version}`, ahead: `on ${r.version}, which is newer`, none: "nothing delivered yet", unknown: "unknown" }[r.state];
+        console.log(`  ${r.repository}: ${said}${r.cortex ? ` (files stamped by Cortex ${r.cortex})` : ""}`);
+        if (r.error) console.log(`    could not be read: ${r.error}`);
+        printItems(r);
+        for (const p of r.prs ?? []) console.log(`    open delivery: ${p.url} (${p.branch})`);
+        if (r.prsUnknown) console.log(`    open deliveries unknown: ${r.prsUnknown}`);
+      }
+      console.log("Nothing was changed.");
+      return failed ? 1 : 0;
+    }
+    const { warnings, repositories } = fleetDeliver(setup, { dryRun: !!args["dry-run"] });
+    const failed = repositories.some((r) => r.error);
+    if (args.json) {
+      console.log(JSON.stringify({ tag: setup.tag, commit: setup.commit, source: setup.name, warnings, repositories }, null, 2));
+      return failed ? 1 : 0;
+    }
+    for (const w of warnings) console.error(`warning: ${w}`);
+    for (const r of repositories) {
+      console.log(`  ${r.repository}: ${RESULT_SAID[r.result]}${r.pr ? ` ${r.pr}` : ""}${r.error ? `: ${r.error}` : ""}`);
+      printItems(r, { skip: r.result === "opened" || r.result === "would-open" ? [] : ["missing", "behind", "retired"] });
+    }
+    console.log(args["dry-run"] ? "Nothing was pushed or opened." : "Nothing was merged: that is a person's decision.");
+    return failed ? 1 : 0;
+  } catch (e) {
+    if (!(e instanceof FleetRefused)) throw e;
+    console.error(e.message);
+    return 2;
+  }
+}
+
 const CATCH_UP_USAGE ="usage: cortex catch-up --since <YYYY-MM-DD> [--project <slug>] [--team <name>]";
 
 // Which sources are read, which repo and which project is `catchUp`'s (lib/catchup.js). This parses
@@ -842,7 +950,7 @@ function open(what, { rootOptional = false } = {}) {
     return brain;
   } catch (e) {
     // Only a command that writes nothing and reads no vault it was not given may go on without a
-    // root — today that is `catch-up` and `graph`. The profile was settled before this error was thrown
+    // root — today that is `catch-up`, `graph` and `recall`. The profile was settled before this error was thrown
     // (lib/brain.js), so a misspelt CORTEX_PROFILE still fails here rather than riding along.
     if (e instanceof NoRootError && rootOptional) return null;
     if (e instanceof NoRootError) throw new Error(`${e.message} (required for ${what})`);
@@ -873,6 +981,10 @@ The team-brain (needs a repo joined with \`team add\`, or a vault with a team cl
   catch-up --since <YYYY-MM-DD>              what the team captured, and which contracts changed
   project list|check|remove                  the projects the team-brain knows
 
+Memory (writes nothing):
+  recall <words> [--project <name>]          search the notes, or a repo's committed memory: what the
+                                             recall tool answers, for when the server cannot run
+
 The code graph (writes nothing):
   graph stats|node|neighbors|cluster|hubs|bridges|path
                                              this repo's import graph, from its Cortex index
@@ -885,6 +997,11 @@ What Cortex delivered into a repo (opens no brain):
                                              release delivers; prints "matches" or the differences
   remove [--target <checkout>] [--write]     take out what Cortex recorded: delete untouched stamped
                                              files, revert merged lines; prints the plan without --write
+
+One setup in many repositories (docs/reference/fleet.md; opens no brain):
+  fleet status [--tag <tag>]                 per repository: the version it has, what is missing, the open
+                                             delivery, exceptions past their review date. Writes nothing
+  fleet deliver <tag> [--dry-run]            one pull request per repository behind that tag; never merges
 
 Other:
   digest --repo <path> --since <date> --out <file>
@@ -912,6 +1029,8 @@ try {
       process.exit(cmdDigest(args));
     case "catch-up":
       process.exit(cmdCatchUp(args, open("catch-up", { rootOptional: true })));
+    case "recall":
+      process.exit(cmdRecall(rest, args, open("recall", { rootOptional: true })));
     case "ask":
       process.exit(await cmdAsk(args, open("ask")));
     case "inbox":
@@ -930,11 +1049,13 @@ try {
       process.exit(cmdCheck(args));
     case "remove":
       process.exit(cmdRemove(args));
+    case "fleet":
+      process.exit(cmdFleet(rest[0], rest[1], args));
     case "graph":
       // Writes nothing, so like catch-up it reads the repo the cwd is in when no root is set.
       process.exit(cmdGraph(rest[0], rest.slice(1), args, open("graph", { rootOptional: true })));
     default:
-      console.error("usage: cortex <setup-plugins|team|project|digest|catch-up|ask|inbox|answer|contract|stories|sync|integrations|graph|check|remove|help> [--flags]");
+      console.error("usage: cortex <setup-plugins|team|project|digest|catch-up|recall|ask|inbox|answer|contract|stories|sync|integrations|graph|check|remove|fleet|help> [--flags]");
       process.exit(sub ? 1 : 2);
   }
 } catch (e) {

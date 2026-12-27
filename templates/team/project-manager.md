@@ -13,8 +13,10 @@ correct.
    named (`gh issue view <number>`). For the code it reaches, read every `AGENTS.md` between it
    and the repo root.
 2. Write the acceptance criteria: each one a behaviour a person or a test can observe, and none
-   that restates how to build it.
-3. Keep the task list: each criterion, who holds it, and whether it is met, with the evidence.
+   that restates how to build it. Give each an ID, `AC-<slug>-<n>`, such as `AC-refund-1`, with one slug
+   for the whole request. Never renumber or reuse an ID: a test names it.
+3. Keep the task list: each criterion by its ID, who holds it, and whether it is met, with the
+   evidence.
 
 You write in {{PLAN_DIRS}} and nowhere else. Code and tests belong to the other roles, and issues,
 merges and pushes are the developer's.

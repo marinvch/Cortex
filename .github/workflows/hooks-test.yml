@@ -1,7 +1,7 @@
 name: hooks test
 on:
   push:
-    paths: [".claude/hooks/**", ".github/workflows/hooks-test.yml"]
+    paths: [".claude/hooks/**", "templates/loop/*.sh", "templates/team/*.sh", "tools/test/**", ".github/workflows/hooks-test.yml"]
   pull_request:
   workflow_dispatch:
 
@@ -14,19 +14,37 @@ jobs:
     # These hooks run on every UserPromptSubmit in this repo — a regression breaks
     # every session, so they get the same matrix treatment as the MCP server.
     runs-on: ${{ matrix.os }}
+    # A stuck run holds a runner for 6 hours without a limit.
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest, macos-latest]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
       - name: Test hooks
         # Shell-expanded glob: `node --test <dir>` treats the path as a module to load, not a
         # directory to scan, and fails with MODULE_NOT_FOUND.
         run: node --test .claude/hooks/*.test.mjs
+      # The hooks /setup-repo stamps into other people's repos are shell scripts, and a Mac runs them with
+      # the bash 3.2 and the BSD sed, tr and grep that Apple ships. The Linux run of these tests is
+      # cortex-init-test.yml. /bin first on PATH, so the `bash` the tests start is that one and not a
+      # Homebrew bash 5, which would pass over the very fault this looks for.
+      - name: Test the stamped shell hooks with Apple's bash
+        if: runner.os == 'macOS'
+        shell: /bin/bash -e {0}
+        run: |
+          export PATH="/bin:/usr/bin:$PATH"
+          bash --version | head -n 1
+          case "$(bash --version)" in *"version 3."*) ;; *) echo "expected Apple's bash 3" >&2; exit 1 ;; esac
+          failed=0
+          for t in guard-irreversible checks-hooks log-refusal test-paths cortex-loop; do
+            bash tools/test/run.sh "$t" || failed=1
+          done
+          exit $failed
       - name: Every hook wired in settings.json exists on disk
         run: |
           set -euo pipefail

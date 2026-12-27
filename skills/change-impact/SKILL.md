@@ -36,6 +36,12 @@ node "${CLAUDE_PLUGIN_ROOT}/index/cortex-impact.mjs" --staged --json      # mach
 ```
 
 `--size` answers "one agent or a team?" for the files a task will touch: `single`, `team` or no recommendation, with one numbered reason per signal. The lines are provisional and the developer chooses, so relay it as a recommendation, never a decision.
+It also says whether that is **confident** ("Clear of the lines") or a close call, and why (`--json`: `confident`, `why`). Relay that too. A repo whose `CLAUDE.md` has the
+section "Choosing single or team without asking" lets a confident answer stand; everywhere else it is still a question.
+
+Where the root `AGENTS.md` has a `## Risk tiers` table, the output names the highest tier these files touch, the row that says
+so, and who reviews such a change. Tell the user all three. The tier changes what a person is asked to look at, never an exit
+code. With no table nothing is printed about risk, and you do not infer a tier yourself.
 
 `--symbol path#name` asks about one function instead of a file: the calls that reach it, which
 calling files no test covers, and the tests worth running. It needs the parser add-on; without it,
@@ -46,8 +52,16 @@ calls; relay the `inferred` and `ambiguous` ones as possible callers, never as c
 `--staged` falls back to unstaged files when nothing is staged, because someone mid-edit asking
 "what does this touch" means their working tree.
 
-Needs `.cortex/index/index.json`. If it is missing, exit 2 says so and names the command that
-builds it — **do not** guess a radius without an index.
+Needs `.cortex/index/index.json`, which git ignores, so **a new worktree or clone has none**. On exit 2
+saying so, build it from the repo root and run the command again:
+
+```bash
+if git check-ignore -v .cortex/index/index.json | cut -f1 | grep -q '^\.gitignore:[^!]*\.cortex'; then node "${CLAUDE_PLUGIN_ROOT}/index/cortex-index.mjs" .; else echo "Cortex is not set up here: ask first" >&2; false; fi
+```
+
+A `.cortex` line in the repo's own `.gitignore` means Cortex was set up here, and the build writes only
+generated files. A broader rule such as `.*` proves nothing. When the command refuses
+and `.cortex/` does not exist, ask before writing it. **Do not** guess a radius without an index.
 
 To see how two files are connected before you change one, the `graph` MCP tool's `path` op (or
 `node "${CLAUDE_PLUGIN_ROOT}/mcp/cortex.js" graph path <from> <to>`) gives the shortest import route.
@@ -72,6 +86,14 @@ Three sections carry the answer, in descending order of how much they should cha
 2. **Exercised by no test** — the actionable half. A large radius that is covered is an ordinary
    change; a small one that is not is where the regression comes from. Say this plainly.
 3. **Tests worth running** — the ones covering anything in the radius, plus the changed file's own.
+
+**Before you change behaviour in a file no test covers, pin what it does now.** Write a
+characterization test: run the code as it is, and assert the output it gives today, oddities
+included. See it pass on the untouched code, commit it, then make the change. A test that turns red
+afterwards is a behaviour you changed, and you decide whether you meant to. Without it, "still
+works" has nothing to compare against. An oddity it records is a finding to report, not a bug to
+fix in passing. Where the code cannot run in a test, record real input and output pairs instead,
+and say so.
 
 Coverage is three signals (name, import, string-mention) and is itself a floor — a file marked
 `??` may still be exercised in a way the index cannot see. Never write "this is untested"; write

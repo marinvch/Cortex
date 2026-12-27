@@ -68,6 +68,10 @@ node index/cortex-stamps.mjs .     # which files /setup-repo stamped are out of 
 node index/cortex-section.mjs .    # whether CLAUDE.md's team section is an older release's text; writes nothing
 node index/cortex-loop.mjs . --team architect,tester  # the team files, values and roster for those picks; writes nothing
 node index/cortex-impact.mjs src/a.ts --size  # one agent or the team for a task on these files, and why
+node index/cortex-tiers.mjs . --since origin/main  # the risk tier of a change, and the AGENTS.md row that says so
+node index/cortex-trace.mjs .      # acceptance criteria that no test names
+node index/cortex-stale.mjs .      # specs and plans built on an intent that changed since
+node index/cortex-impossible.mjs . # what an agent could not do, still open
 node index/cortex-shared-plugin.mjs .  # on a team repo: what --write would add to .claude/settings.json
 node index/cortex-guards.mjs .         # which deny rules --write would add to .claude/settings.json
 node index/cortex-safe-to-run.mjs .    # the commands this repo defines, which --write would allow and list in CLAUDE.md

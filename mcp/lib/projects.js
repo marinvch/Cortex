@@ -3,7 +3,9 @@
 // join `projects` onto the root itself, one of the doors the guard did not cover.
 
 import { listTeamProjects } from "./project-files.js";
+import { slugify, wasUnnamed, UNNAMED_NOTICE, UNNAMED_PROJECT } from "./slug.js";
 import { openVault } from "./vault.js";
+import { byText } from "./text.js";
 
 /**
  * Every project the brain knows, each marked with where it came from.
@@ -26,13 +28,15 @@ export function listProjects(root, { team = null, policy } = {}) {
   // notions of noise and only one of them was configurable.
   for (const e of vault.entries("projects")) {
     if (e.isFile && e.name.endsWith(".md")) {
-      out.push({ slug: e.name.replace(/\.md$/, ""), path: vault.abs(e.rel), source: "vault" });
+      const row = { slug: e.name.replace(/\.md$/, ""), path: vault.abs(e.rel), source: "vault" };
+      if (e.rel === UNNAMED_PROJECT) row.notice = UNNAMED_NOTICE;
+      out.push(row);
     } else if (e.isDirectory && !e.name.startsWith(".")) {
       out.push({ slug: e.name, path: vault.abs(e.rel), source: "vault" });
     }
   }
   if (team) out.push(...listTeamProjects(root, { team, policy }).projects);
-  return out.sort((a, b) => a.slug.localeCompare(b.slug) || a.source.localeCompare(b.source));
+  return out.sort((a, b) => byText(a.slug, b.slug) || byText(a.source, b.source));
 }
 
 export function getProjectContext(root, slug) {
@@ -40,21 +44,26 @@ export function getProjectContext(root, slug) {
   // `slug` is caller-supplied, so both candidate paths go through the root guard — which is now
   // unavoidable rather than remembered, since the Vault is the only way to touch either one.
   // Without the guard, a slug like `../../secret` reads any file on disk (see projects.test.js).
-  const fileRel = `projects/${slug}.md`;
-  const dirRel = `projects/${slug}`;
+  //
+  // As given first, then as the file `capture` makes from a name: "Лични финанси" is лични-финанси.md.
+  for (const name of new Set([String(slug), slugify(slug) || String(slug)])) {
+    const fileRel = `projects/${name}.md`;
+    const dirRel = `projects/${name}`;
 
-  if (vault.isFile(fileRel)) {
-    return { slug, path: vault.abs(fileRel), content: vault.read(fileRel) };
+    if (vault.isFile(fileRel)) {
+      return { slug: name, path: vault.abs(fileRel), content: vault.read(fileRel) };
+    }
+    if (name && vault.isDirectory(dirRel)) {
+      const notes = vault
+        .entries(dirRel, { ignore: false })
+        .filter((e) => e.isFile && e.name.endsWith(".md"))
+        .sort((a, b) => byText(a.name, b.name));
+      const content = notes.map((e) => vault.read(e.rel)).join("\n\n---\n\n");
+      return { slug: name, path: vault.abs(dirRel), content };
+    }
   }
-  if (vault.isDirectory(dirRel)) {
-    const notes = vault
-      .entries(dirRel, { ignore: false })
-      .filter((e) => e.isFile && e.name.endsWith(".md"))
-      .sort((a, b) => a.name.localeCompare(b.name));
-    const content = notes.map((e) => vault.read(e.rel)).join("\n\n---\n\n");
-    return { slug, path: vault.abs(dirRel), content };
-  }
-  const err = new Error(`project not found: ${slug}`);
+  const hint = wasUnnamed(slug) && vault.isFile(UNNAMED_PROJECT) ? `. ${UNNAMED_NOTICE}` : "";
+  const err = new Error(`project not found: ${slug}${hint}`);
   err.code = "not_found";
   throw err;
 }

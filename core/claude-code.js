@@ -25,7 +25,7 @@
 // opinion, and the point of this file is that none of it is.
 
 /** The date every rule below was last confirmed against its page. */
-export const CHECKED = "2026-12-24";
+export const CHECKED = "2026-12-26";
 
 const SKILLS = "https://code.claude.com/docs/en/skills";
 const SUBAGENTS = "https://code.claude.com/docs/en/sub-agents";
@@ -55,8 +55,16 @@ const MODS_REF = "https://code.claude.com/docs/en/plugins/mods/reference";
 const MODS_ADMIN = "https://code.claude.com/docs/en/plugins/mods/admin";
 const APPROVALS = "https://code.claude.com/docs/en/approvals";
 const SHIP_TROUBLESHOOTING = "https://code.claude.com/docs/en/ship-command-troubleshooting";
+// The model rules cite the newest page that states them. `opus` resolves to Opus 5.6 (model-config, as
+// read on 2026-12-26), whose own guide says to keep the prompts written for 5.5 and lists only what
+// changed. So a rule 5.6 restates cites a 5.6 page or the page for every model, and one stated only
+// for 5.5 stays there.
 const OPUS_5_5 =
   "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-5";
+const OPUS_5_6 =
+  "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-6";
+const OPUS_5_6_MIGRATION = "https://platform.claude.com/docs/en/models/opus-5-6/migration-guide";
+const THINKING = "https://platform.claude.com/docs/en/build-with-claude/thinking";
 
 /**
  * `table: "frontmatter"` marks a rule whose value is a key list read from the page's frontmatter
@@ -345,6 +353,16 @@ export const RULES = Object.freeze([
     evidence:
       "**`Stop`, `SubagentStop`, `TaskCompleted`, and `TeammateIdle` hooks**: exit code 2 on these events sends Claude back to keep working, and Claude can't repair a hook that won't run",
   },
+  // On Windows without Git Bash a shell-form hook runs in PowerShell, so a Bash one fails, and on these
+  // events a failure blocks unless `onFailure` says otherwise. claude-setup's bash-hook-no-git-bash row
+  // reads the list. A hook that sets `shell`, `args` or `onFailure` made its choice and is not reported.
+  {
+    id: "hook.windows.no-git-bash-can-block",
+    value: ["PreToolUse", "PermissionRequest", "PreSkillShellCommand"],
+    source: HOOKS,
+    evidence:
+      "On Windows without Git Bash, a shell-form `PreToolUse`, `PermissionRequest`, or `PreSkillShellCommand` command hook that fails with `onFailure` unset can instead [block the action](#failed-hooks-on-windows-without-git-bash).",
+  },
   // The safe-to-run row's refusal log (#715) is a PermissionDenied hook. The page says the event is
   // for logging denials, and where it does not fire, which is what the row's offer and the script say.
   {
@@ -513,7 +531,7 @@ export const RULES = Object.freeze([
   // commands; the page's example is a PreToolUse or PermissionRequest hook on shell commands. The
   // page does not say an `Edit|Write` hook is clear — that is Cortex's reading — so the safe side is
   // kept by code: core/test/claude-code.test.js fails if a stamped matcher reaches Bash or PowerShell.
-  // The one exception is the guards row's Bash hook (#729), which is its own yes/no, off by default,
+  // The one exception is the guards row's hook on Bash and PowerShell (#729), which is its own yes/no, off by default,
   // and whose offer says a watch will not start while it is there; the same test pins all three.
   {
     id: "ship.watch.no-project-hook-on-shell",
@@ -815,6 +833,12 @@ export const RULES = Object.freeze([
       "Claude Code skips an `AGENTS.md` it has already loaded, so one that your `CLAUDE.md` imports or symlinks to isn't read twice",
   },
   {
+    id: "agents-md.session-start-hook.second-copy",
+    value: "SessionStart",
+    source: MEMORY,
+    evidence: "Once Claude reads `AGENTS.md` directly, the hook adds a second copy to the context.",
+  },
+  {
     id: "agents-md.min-version",
     value: "2.1.277",
     source: MEMORY,
@@ -1080,44 +1104,40 @@ export const RULES = Object.freeze([
   {
     id: "model.effort.default-medium",
     value: "medium",
-    source: OPUS_5_5,
+    source: OPUS_5_6,
     evidence:
-      "Start at `medium`, the default on Claude Opus 5.5 (Claude Opus 5 defaults to `high`), set it explicitly, and test several levels against your own evals rather than carrying over the setting you used on Claude Opus 5.",
+      "Start with `output_config.effort` (java, php: `outputConfig.effort`; csharp, go: `OutputConfig.Effort`) set to `medium`, the default. A level doesn't produce the same amount of thinking as it does on Claude Opus 5.5, so test several on your own tasks, including `low`.",
   },
   {
     id: "model.thinking.counts-toward-max-tokens",
     value: true,
-    source: OPUS_5_5,
-    evidence:
-      "Thinking counts toward `max_tokens` even when thinking content isn't returned to you, so a limit sized for Claude Opus 5 with thinking off can cut replies off.",
+    source: THINKING,
+    evidence: "Thinking counts toward `max_tokens`, so leave room for both.",
   },
   {
     id: "model.response.read-by-block-type",
     value: "text",
-    source: OPUS_5_5,
-    evidence:
-      "Check each block's type instead of assuming the first content block is text: a response might or might not start with a `thinking` block, whose `thinking` field is empty under the default `display: \"omitted\"`.",
+    source: THINKING,
+    evidence: "read the response by block type, because the first block isn't always the answer.",
   },
   {
     id: "model.response.refusal-stop-reason",
     value: "refusal",
-    source: OPUS_5_5,
+    source: OPUS_5_6,
     evidence:
-      "A classifier decline arrives as a normal response with `stop_reason: \"refusal\"` and a `stop_details` object naming the category.",
+      "When a safety classifier stops Claude Opus 5.6, you get a normal response with `stop_reason: \"refusal\"`.",
   },
   {
     id: "model.thinking.cannot-disable",
     value: "thinking: {\"type\": \"disabled\"}",
-    source: OPUS_5_5,
-    evidence:
-      "Claude Opus 5 accepts `thinking: {\"type\": \"disabled\"}` at `high` effort or below. Claude Opus 5.5 returns a 400 error for it",
+    source: OPUS_5_6_MIGRATION,
+    evidence: "A request with `thinking: {\"type\": \"disabled\"}` returns a 400 error",
   },
   {
     id: "model.prompt.no-reasoning-in-response",
     value: "reasoning_extraction",
-    source: OPUS_5_5,
-    evidence:
-      "Requests that push the model to reproduce its internal reasoning in the response text might be declined with the `reasoning_extraction` category.",
+    source: OPUS_5_6,
+    evidence: "A prompt that asks the model to write its reasoning in the response can be refused.",
   },
   {
     id: "model.agentic.end-turn-is-a-report",

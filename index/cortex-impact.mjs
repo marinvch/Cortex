@@ -27,7 +27,8 @@
 // `--size` answers a third question (spec T2): for a task touching these files, does the evidence
 // say one agent or a team? It RECOMMENDS; the developer chooses. The thresholds are provisional and
 // live in one constant in lib/sizing.mjs. It refuses --depth and --against: sizing reads the whole
-// radius of one change set.
+// radius of one change set. `--json` also carries `confident` and `why` (#735): whether the answer is
+// clear of its lines, over evidence seen in full, so a playbook may act on it without asking.
 //
 // Exit codes, unchanged by --against and --size, and shared with every CLI that opens through lib/open.mjs:
 //   0  an answer was printed — including one that found overlap. Findings are data, never a
@@ -42,16 +43,18 @@ import { resolve } from "node:path";
 import { impactOf, groupUnknown } from "./lib/impact.mjs";
 import { overlapOf, parseChangeList } from "./lib/overlap.mjs";
 import { sizeTask } from "./lib/sizing.mjs";
-import { UNRESOLVED_LANGUAGES } from "./lib/imports.mjs";
-import { openTarget } from "./lib/open.mjs";
-import { branchChanges, changedFiles, failureLines, normalizeChangedPath } from "./lib/changed.mjs";
+import { blindLanguages, unfollowedLine } from "./lib/imports.mjs";
+import { indexFreshness, openTarget } from "./lib/open.mjs";
+import { branchChanges, changedFiles, failureLines, unreadChangeLines, unreadChanges, normalizeChangedPath } from "./lib/changed.mjs";
 import { buildCoverage } from "./lib/coverage.mjs";
 import { callerFiles, callersOf, findDefinition, hasSymbols, nearSymbols, splitSymbolId } from "../core/symbol-calls.js";
+import { decodeText, readTextFile } from "../core/read-text.js";
+import { unknownExtensions } from "./lib/langs.mjs";
 
 // Bare arguments here are FILE PATHS, so the root comes from `--root` — a command that took both
 // positionally could not tell one from the other, and the one it guessed wrong is the one that
 // decides where it looks.
-const { root, args, paths, index } = openTarget(process.argv.slice(2), {
+const { root, args, paths, index, indexPath } = openTarget(process.argv.slice(2), {
   usage:
     "usage: node index/cortex-impact.mjs [paths...] [--staged] [--since REF] " +
     "[--depth N] [--against FILE|-] [--against-ref REF] [--size] [--symbol PATH#NAME] [--root DIR] [--index FILE] [--json]",
@@ -107,7 +110,7 @@ const theirFailures = [];
 if (args.against !== null) {
   let text;
   if (args.against === "-") {
-    text = readFileSync(0, "utf8");
+    text = decodeText(readFileSync(0));
   } else {
     const listPath = resolve(args.against);
     if (!existsSync(listPath) || !statSync(listPath).isFile()) {
@@ -117,7 +120,7 @@ if (args.against !== null) {
       );
       process.exit(1);
     }
-    text = readFileSync(listPath, "utf8");
+    text = readTextFile(listPath);
   }
   theirs.push(...parseChangeList(text));
 }
@@ -132,7 +135,12 @@ const { files: changed, failures: myFailures } = changedFiles(root, {
   staged: args.staged,
   since: args.since,
 });
-const failures = [...myFailures, ...theirFailures];
+// Impact works from names, so a staged file with later edits is not one it missed.
+const left = args.staged ? unreadChanges(root, { known: changed }) : null;
+const leftLines = left ? unreadChangeLines(left) : [];
+const failures = [...myFailures, ...theirFailures, ...(left?.failures ?? [])];
+/** One JSON answer, with what `--staged` left out beside it. */
+const printJson = (o) => console.log(JSON.stringify(left ? { ...o, notRead: { edited: left.edited, untracked: left.untracked } } : o, null, 2));
 
 // A failure is not an empty diff, and this is the command where confusing the two costs the most:
 // every number here is a floor, and a floor computed from a change set git could not read is not a
@@ -147,8 +155,10 @@ if (!changed.length) {
       ? "The change set could not be read, so nothing was analysed. This is git failing, not a repository with no changes."
       : "nothing to analyse. Pass file paths, or --staged, or --since <ref>.",
   );
+  for (const line of leftLines) console.error(line);
   process.exit(2);
 }
+if (leftLines.length && !args.json) console.log(`\n${leftLines.join("\n")}`);
 
 if (comparing) {
   if (!theirs.length) {
@@ -169,14 +179,14 @@ if (comparing) {
 }
 
 if (args.size) {
-  reportSize(sizeTask(index, changed, { root }));
+  reportSize(withEvidenceGaps(sizeTask(index, changed, { root })));
   process.exit(0);
 }
 
 const r = impactOf(index, changed, { root, maxDepth: depth });
 
 if (args.json) {
-  console.log(JSON.stringify(r, null, 2));
+  printJson(r);
   process.exit(0);
 }
 
@@ -215,20 +225,30 @@ if (!r.affected.length) {
   // of them is about the repo. Pointed at a Go repo before its resolver existed, this printed the
   // first for a file the whole framework depends on.
   const byPath = new Map(index.files.map((f) => [f.path, f]));
-  const blind = [...new Set(r.changed.map((c) => byPath.get(c)?.lang).filter((l) => UNRESOLVED_LANGUAGES.has(l)))];
+  const blind = blindLanguages(index, r.changed.map((c) => byPath.get(c)));
   if (blind.length) {
     console.log(`\nCortex cannot resolve ${blind.join(", ")} imports, so it has no graph for these files.`);
     console.log(`This is not "nothing depends on them" — it is "Cortex did not look". Find the`);
     console.log(`dependents another way before treating this as a safe change.`);
     process.exit(0);
   }
+  const unknown = unknownExtensions(r.changed.map((c) => byPath.get(c)));
+  if (unknown.length) {
+    console.log(`\nCortex does not know what ${unknown.join(", ")} files are, so it read no imports in them or to them.`);
+    console.log(`This is not "nothing depends on them" — it is "Cortex did not look".`);
+    process.exit(0);
+  }
   console.log(`\nNothing in the index imports these.`);
   console.log(`That is a floor, not a proof: imports are resolved by convention, so a dynamically`);
   console.log(`loaded or framework-discovered dependent would not appear here.`);
+  if (unfollowedLine(index)) console.log(`${unfollowedLine(index)}.`);
   process.exit(0);
 }
 
-console.log(`\nAt least ${r.atLeast} file${r.atLeast === 1 ? "" : "s"} affected, nearest first:\n`);
+console.log(`\nAt least ${r.atLeast} file${r.atLeast === 1 ? "" : "s"} affected, nearest first:`);
+// Said here too: these imports may hold a dependent the list cannot.
+if (unfollowedLine(index)) console.log(`(${unfollowedLine(index)})`);
+console.log("");
 for (const a of r.affected) {
   const mark = a.isTest ? "test" : a.covered ? "  ok" : "  ??";
   console.log(`  ${mark}  d${a.depth}  ${a.path}${a.commits ? `   (${a.commits} commits)` : ""}`);
@@ -265,7 +285,7 @@ if (failures.length) {
 
 function reportOverlap(o) {
   if (args.json) {
-    console.log(JSON.stringify(o, null, 2));
+    printJson(o);
     return;
   }
   const list = (label, paths, cap) => {
@@ -306,7 +326,7 @@ function reportOverlap(o) {
 
   if (!o.overlap.length && !o.collisions.length) {
     const byPath = new Map(index.files.map((f) => [f.path, f]));
-    const blind = [...new Set([...o.mine, ...o.theirs].map((p) => byPath.get(p)?.lang).filter((l) => UNRESOLVED_LANGUAGES.has(l)))];
+    const blind = blindLanguages(index, [...o.mine, ...o.theirs].map((p) => byPath.get(p)));
     console.log(`\nNo file is in both change sets, and no import edge joins them.`);
     if (blind.length) {
       console.log(`Cortex cannot resolve ${blind.join(", ")} imports, so for those files this is "Cortex did not look",`);
@@ -326,9 +346,22 @@ function reportOverlap(o) {
 
 // --- --size: single or team (spec T2) -----------------------------------------------------------------
 
+/**
+ * What this command knows and `sizeTask` cannot: a change set git could not read in full, and an index
+ * older than the code. Either takes `confident` away (#735), because the numbers describe something
+ * other than the task. The recommendation itself stands.
+ */
+function withEvidenceGaps(z) {
+  if (!z.confident) return z;
+  if (failures.length || leftLines.length) return { ...z, confident: false, why: "The change set was not read in full, so the counts may miss part of it." };
+  const f = indexFreshness(root, indexPath);
+  if (f.stale) return { ...z, confident: false, why: `The index is older than the code (${f.changedSince.slice(0, 3).join(", ")}), so these counts describe files that have moved on. Rebuild it and size again.` };
+  return z;
+}
+
 function reportSize(z) {
   if (args.json) {
-    console.log(JSON.stringify(z, null, 2));
+    printJson(z);
     return;
   }
   console.log(`\nChanged (${changed.length}):`);
@@ -338,6 +371,7 @@ function reportSize(z) {
   const head = z.recommendation === null ? "none — Cortex has no grounds to size this" : z.recommendation;
   console.log(`\nRecommendation: ${head} (provisional)\n`);
   for (const reason of z.reasons) console.log(`  - ${reason}`);
+  if (z.recommendation !== null) console.log(`\n${z.confident ? "Clear of the lines" : "Close call, or not all of it was seen"}: ${z.why}`);
 
   // The two sentences a reader must leave with: the lines are a starting point rather than a
   // measurement, and the decision is theirs. A recommendation that reads as a verdict is what

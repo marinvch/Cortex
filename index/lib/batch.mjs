@@ -5,6 +5,8 @@
 // same batches come out, which is what makes an interrupted enrichment resumable: re-batch, see
 // which batch files already exist on disk, and do only the rest.
 
+import { byText } from "./order.mjs";
+
 export const DEFAULT_MAX_LINES = 1500;
 export const DEFAULT_MAX_FILES = 12;
 
@@ -72,7 +74,7 @@ export function computeBatches(
   }
 
   const batches = [];
-  for (const [layerName, files] of [...groups.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+  for (const [layerName, files] of [...groups.entries()].sort((a, b) => byText(a[0], b[0]))) {
     // Within a layer, keep a file next to the things it imports so a batch reads as one story.
     const ordered = orderByCohesion(files);
     let current = [];
@@ -135,7 +137,7 @@ function orderByCohesion(files) {
   };
   // Start from the most-depended-upon files so roots of the local graph come first, then anything
   // unvisited in path order. Sorting first keeps the whole walk deterministic.
-  for (const f of [...files].sort((a, b) => b.inbound - a.inbound || a.path.localeCompare(b.path))) {
+  for (const f of [...files].sort((a, b) => b.inbound - a.inbound || byText(a.path, b.path))) {
     visit(f);
   }
   return out;

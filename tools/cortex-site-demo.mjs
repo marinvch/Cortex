@@ -14,7 +14,7 @@
 //   legacy   a small Express service with tests and CI, and no agent files
 //   team     the same service with a team-brain connector, so the shared-plugin row is offered
 //
-// The apply step is not run: a model does that, following skills/setup-repo/SKILL.md. Each loop row
+// The apply step is not run: a model does that, following skills/setup-repo/APPLY.md. Each loop row
 // names the paths it would write, and the site shows those.
 //
 // It spawns the CLIs in index/ and imports nothing from there, because tools/ does not reach into a
@@ -25,6 +25,7 @@
 // Exit codes: 0 written / nothing changed · 1 --check found a difference · 2 a CLI failed or `git`
 // is missing. A 2 is never a pass.
 
+import "../core/stdout.js";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

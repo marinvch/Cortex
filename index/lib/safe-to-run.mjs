@@ -20,7 +20,10 @@
 //     permission.allow.exact-match). A trailing ` *` would also approve `make test deploy` or
 //     `./gradlew test publish`, where the extra words name more targets, so none is written, and
 //     `assertNarrow` refuses `Bash`, `Bash(*)`, any `*`, and a command whose first word is a shell, an
-//     interpreter or a runner such as `npx`, which Claude Code does not strip before matching.
+//     interpreter or a runner such as `npx`, which Claude Code does not strip before matching. Each has
+//     a `PowerShell(<command>)` entry beside it, the same text: that tool has its own rules, which take
+//     the same shape, and Claude Code on Windows runs commands there. A command a deny or ask rule reaches
+//     only in PowerShell keeps its Bash entry alone.
 //
 // Deny wins. Claude Code evaluates "deny, then ask, then allow" (permission.order.deny-ask-allow), so
 // an allow entry under a matching deny or ask rule would never apply. The list drops such a command
@@ -59,7 +62,7 @@ import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { appendItems, insertMember, memberAt, removeItems, skipWs, textStyle } from "../../core/json-text.js";
 import { SETTINGS_REL, SettingsUnreadable } from "./shared-plugin.mjs";
-import { wantedDeny } from "./guards.mjs";
+import { powershellTwin, wantedDeny } from "./guards.mjs";
 import { findSections } from "./section.mjs";
 
 export { SETTINGS_REL, SettingsUnreadable };
@@ -112,13 +115,13 @@ const RUNNERS = new Set([
 const BARE = new Set(["npm", "pnpm", "yarn", "bun", "make", "go", "cargo", "mvn", "./mvnw", "gradle", "./gradlew", "git", "rm"]);
 
 /**
- * Throws unless `rule` is a Bash rule for one exact command that is narrow by construction: no `*`
+ * Throws unless `rule` is a Bash or PowerShell rule for one exact command that is narrow by construction: no `*`
  * anywhere, a command of printable characters with no shell operator, and neither a shell, an
  * interpreter or runner in front nor a bare tool on its own.
  */
 export function assertNarrow(rule) {
-  const m = /^Bash\((.+)\)$/.exec(String(rule));
-  if (!m) throw new Error(`${rule} is not a Bash rule for one command`);
+  const m = /^(?:Bash|PowerShell)\((.+)\)$/.exec(String(rule));
+  if (!m) throw new Error(`${rule} is not a Bash or PowerShell rule for one command`);
   const command = m[1];
   if (command.includes("*")) throw new Error(`${rule} holds a wildcard; a safe-to-run rule names one exact command`);
   if (/[;&|<>`$()\n\r\\]/.test(command)) throw new Error(`${rule} holds a shell operator or substitution`);
@@ -134,13 +137,15 @@ export const ruleFor = (command) => assertNarrow(`Bash(${String(command).trim()}
 /**
  * Whether a `Bash(...)` rule matches `command`, as the permissions page describes the shape: the text
  * before the first `*` as written, `*` for any text, and a trailing ` *` (or `:*`) that is the rule's
- * only wildcard also matching the bare command. A bare `Bash` matches everything.
+ * only wildcard also matching the bare command. A bare `Bash` matches everything. With `tool`
+ * "PowerShell", the same for a `PowerShell(...)` rule, which matches whatever the letter case.
  */
-export function bashRuleMatches(rule, command) {
-  if (rule === "Bash") return true;
-  const m = /^Bash\((.*)\)$/s.exec(String(rule));
-  if (!m) return false;
-  let spec = m[1];
+export function bashRuleMatches(rule, command, tool = "Bash") {
+  if (rule === tool) return true;
+  const m = /^(Bash|PowerShell)\((.*)\)$/s.exec(String(rule));
+  if (!m || m[1] !== tool) return false;
+  let spec = m[2];
+  if (tool === "PowerShell") { spec = spec.toLowerCase(); command = command.toLowerCase(); }
   if (spec.endsWith(":*") && spec.indexOf("*") === spec.length - 1) spec = `${spec.slice(0, -2)} *`;
   const esc = (s) => s.replace(/[.+?^${}()|[\]\\]/g, "\\$&");
   if (new RegExp(`^${spec.split("*").map(esc).join(".*")}$`, "s").test(command)) return true;
@@ -151,13 +156,24 @@ export function bashRuleMatches(rule, command) {
 /**
  * What Claude Code decides for `command` under these rule lists, in its order: "deny", then "ask",
  * then "allow"; null when no rule matches and the call would prompt. The order, not specificity,
- * decides (core/claude-code.js, permission.order.deny-ask-allow).
+ * decides (core/claude-code.js, permission.order.deny-ask-allow). `tool` is the shell tool it is run with.
  */
-export function decide({ deny = [], ask = [], allow = [] } = {}, command) {
+export function decide({ deny = [], ask = [], allow = [] } = {}, command, tool = "Bash") {
   for (const [verdict, rules] of [["deny", deny], ["ask", ask], ["allow", allow]]) {
-    if (rules.some((r) => typeof r === "string" && bashRuleMatches(r, command))) return verdict;
+    if (rules.some((r) => typeof r === "string" && bashRuleMatches(r, command, tool))) return verdict;
   }
   return null;
+}
+
+/**
+ * `rules` with the PowerShell rule for the same command after each Bash one, unless one of `deny` or
+ * `ask` reaches it in PowerShell, where the entry would never apply.
+ */
+export function withPowerShell(rules, { deny = [], ask = [] } = {}) {
+  return [...new Set(rules.flatMap((r) => {
+    const m = /^Bash\((.+)\)$/.exec(r);
+    return m && decide({ deny, ask }, m[1], "PowerShell") === null ? [r, powershellTwin(r)] : [r];
+  }))];
 }
 
 // --- what a command's body runs ---------------------------------------------------------------------
@@ -200,7 +216,7 @@ export function commandHazards(c, deny = []) {
 
 const SECTION_LEAD =
   "Claude runs these without asking: `.claude/settings.json` allows each one exactly as written, as " +
-  "`Bash(<command>)`, and checks its deny rules first. Anything else asks. Each command runs what the " +
+  "`Bash(<command>)` and `PowerShell(<command>)`, and checks its deny rules first. Anything else asks. Each command runs what the " +
   "repo's own script or target says, so a change to one of those is a change to this list. To take a " +
   "command off, delete its bullet, or strike it with `--write --drop`: the next `cortex-safe-to-run.mjs " +
   "--write` removes its allow entry. A struck line (`~~`) keeps the command refused until you delete " +
@@ -391,8 +407,9 @@ export function sortCandidates(candidates, { deny = [], ask = [], kept = [] } = 
 }
 
 /**
- * The allow entries to revoke: the exact rule for each command the repo defines (`detected`) that is
- * in `allow` and not in `keep` — the list being written. Nothing else in `allow` is ever named.
+ * The allow entries to revoke: the exact rules for each command the repo defines (`detected`), Bash and
+ * PowerShell, that are in `allow` and not in `keep` — the list being written. Nothing else in `allow` is
+ * ever named.
  */
 export function staleRules(detected, allow, keep) {
   const out = [];
@@ -403,7 +420,7 @@ export function staleRules(detected, allow, keep) {
     } catch {
       continue;
     }
-    if (allow.includes(rule) && !keep.includes(rule) && !out.includes(rule)) out.push(rule);
+    for (const r of [rule, powershellTwin(rule)]) if (allow.includes(r) && !keep.includes(r) && !out.includes(r)) out.push(r);
   }
   return out;
 }
@@ -413,7 +430,7 @@ export function staleRules(detected, allow, keep) {
  *
  * `{ settings: "absent" | "ok" | "unreadable", problem, section: "absent" | "present" | "duplicate",
  *    verification, from: "detected" | "section", detected, foreign, struck, relisted, commands, flagged,
- *    denied, asked, refused, rules, missing, stale, logWired, logBroken, script, served }`
+ *    denied, asked, refused, rules, missing, stale, bashOnly, allowed, logWired, logBroken, script, served }`
  *
  * `commands` is the list a write would use: the section's bullets that the repo defines once the
  * section exists, else what was detected, either way less what a deny or ask rule overrules — the
@@ -421,7 +438,8 @@ export function staleRules(detected, allow, keep) {
  * kept. `foreign` names the bullets the repo does not define; `struck` the commands of struck lines
  * the repo defines, and `relisted` those of them that also have a bullet. `stale` is the allow entries
  * of commands the repo defines that are not on the list (`staleRules`), counted only once the section
- * exists; `allowed` the allow entries already there for commands the repo defines, which the CLI
+ * exists; `bashOnly` the listed commands a deny or ask rule reaches in PowerShell only, which get no
+ * entry there; `allowed` the allow entries already there for commands the repo defines, which the CLI
  * reads to work out what a write with --drop or --keep leaves stale. `served` is the section there, every one of its commands allowed, nothing stale, and no log
  * hook naming a script that is not on disk.
  */
@@ -455,8 +473,9 @@ export function safeToRunStatus(root, detected = [], { index = null } = {}) {
       problem = e.message;
     }
   }
-  const sorted = sortCandidates(candidates, { deny: [...new Set([...shape.deny, ...guardsDeny])], ask: shape.ask, kept: sec.kept });
-  const rules = sorted.commands.map((c) => ruleFor(c.command));
+  const deny = [...new Set([...shape.deny, ...guardsDeny])];
+  const sorted = sortCandidates(candidates, { deny, ask: shape.ask, kept: sec.kept });
+  const rules = withPowerShell(sorted.commands.map((c) => ruleFor(c.command)), { deny, ask: shape.ask });
   const missing = settings === "unreadable" ? [] : rules.filter((r) => !shape.allow.includes(r));
   const stale = settings === "ok" && fromSection ? staleRules(detected, shape.allow, rules) : [];
   const wired = logWired(shape.denied);
@@ -469,6 +488,7 @@ export function safeToRunStatus(root, detected = [], { index = null } = {}) {
     rules,
     missing,
     stale,
+    bashOnly: sorted.commands.map((c) => c.command).filter((c) => !rules.includes(powershellTwin(ruleFor(c)))),
     allowed: settings === "ok" ? staleRules(detected, shape.allow, []) : [],
     logWired: wired,
     logBroken,
@@ -480,13 +500,14 @@ export function safeToRunStatus(root, detected = [], { index = null } = {}) {
 
 /**
  * Merge `allow` rules, and the log hook when `{ log: true }`, into a `.claude/settings.json` text
- * (`null` when there is no file), and take the `remove` rules (`staleRules`) out of `allow`. Returns
+ * (`null` when there is no file), and take the `remove` rules (`staleRules`) out of `allow`. A Bash rule
+ * in `allow` brings its PowerShell one with it (`withPowerShell`, against the file's own rules). Returns
  * `{ text, added, kept, removed, log }`, `log` one of "added", "kept" or "not asked". Every rule must
  * pass `assertNarrow`, and a rule may not be in both lists. Throws `SettingsUnreadable` for a file it
  * will not write into. `deny`, `ask` and every other key read back exactly as they were.
  */
 export function mergeSafeToRun(text, { allow = [], remove = [], log = false } = {}) {
-  const wanted = [...new Set(allow)];
+  let wanted = withPowerShell(allow);
   wanted.forEach(assertNarrow);
   const unwanted = [...new Set(remove)];
   unwanted.forEach(assertNarrow);
@@ -500,6 +521,7 @@ export function mergeSafeToRun(text, { allow = [], remove = [], log = false } = 
 
   const doc = parseSettings(text);
   const shape = shapeOf(doc);
+  wanted = withPowerShell(allow, shape);
   const added = wanted.filter((r) => !shape.allow.includes(r));
   const kept = wanted.filter((r) => shape.allow.includes(r));
   const removed = unwanted.filter((r) => shape.allow.includes(r));

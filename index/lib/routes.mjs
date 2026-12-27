@@ -23,6 +23,7 @@
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { normalizeRoutePath } from "../../core/route-path.js";
+import { byText } from "./order.mjs";
 
 // --- the normal form ------------------------------------------------------------------------------
 
@@ -1440,7 +1441,7 @@ function applyMounts(raw, routes, rowOf, resolve, pyTexts) {
     if (row.prefix !== null) row.prefix = row.prefix === "" || row.prefix === "/" ? "" : normalizeRoutePath(row.prefix);
     mounts.push(row);
   }
-  mounts.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.target.localeCompare(b.target));
+  mounts.sort((a, b) => byText(a.file, b.file) || a.line - b.line || byText(a.target, b.target));
   routes.unread.mounts = mounts.filter((m) => m.prefix === null).length;
 
   const into = new Map();
@@ -1474,8 +1475,8 @@ function applyMounts(raw, routes, rowOf, resolve, pyTexts) {
 const JS = /\.(?:[cm]?[jt]sx?)$/;
 
 const byRow = (a, b) =>
-  a.file.localeCompare(b.file) || a.line - b.line || (a.path ?? a.prefix ?? "").localeCompare(b.path ?? b.prefix ?? "") ||
-  String(a.method ?? "").localeCompare(String(b.method ?? ""));
+  byText(a.file, b.file) || a.line - b.line || byText(a.path ?? a.prefix ?? "", b.path ?? b.prefix ?? "") ||
+  byText(String(a.method ?? ""), String(b.method ?? ""));
 
 /**
  * Every route fact in one repo, from the index's file list and a reader.
@@ -1491,7 +1492,7 @@ export function extractRoutes(files, read, resolve = null) {
   const routes = { calls: [], bases: [], gateways: [], handlers: [], services: [], mounts: [], unread: { calls: 0, handlers: 0, mounts: 0 } };
   const list = [...(files ?? [])]
     .map((f) => ({ ...f, path: String(f.path).replace(/\\/g, "/") }))
-    .sort((a, b) => a.path.localeCompare(b.path));
+    .sort((a, b) => byText(a.path, b.path));
   const origPath = new Map((files ?? []).map((f) => [String(f.path).replace(/\\/g, "/"), f.path]));
   const textOf = (p) => {
     const t = read(origPath.get(p) ?? p);
@@ -1575,7 +1576,7 @@ export function extractRoutes(files, read, resolve = null) {
   routes.bases.sort(byRow);
   routes.gateways.sort(byRow);
   routes.handlers.sort(byRow);
-  routes.services.sort((a, b) => a.file.localeCompare(b.file));
+  routes.services.sort((a, b) => byText(a.file, b.file));
   return routes;
 }
 
@@ -1693,7 +1694,7 @@ function finding(kind, title, detail, evidence) {
  * and three kinds of low finding. Pure and deterministic; an absent `routes` reads as empty.
  */
 export function resolveRoutes(repos) {
-  const list = [...(repos ?? [])].sort((a, b) => String(a.name).localeCompare(String(b.name)));
+  const list = [...(repos ?? [])].sort((a, b) => byText(String(a.name), String(b.name)));
   const calls = [];
   const handlers = [];
   const gateways = [];
@@ -1843,7 +1844,7 @@ export function resolveRoutes(repos) {
     }
   }
   const order = { "route-unmatched-call": 0, "route-dead-gateway": 1, "route-unused-endpoint": 2 };
-  findings.sort((a, b) => order[a.kind] - order[b.kind] || a.evidence[0].localeCompare(b.evidence[0]) || a.title.localeCompare(b.title));
+  findings.sort((a, b) => order[a.kind] - order[b.kind] || byText(a.evidence[0], b.evidence[0]) || byText(a.title, b.title));
 
   return {
     repos: list.map((r) => ({

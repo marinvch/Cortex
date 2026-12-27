@@ -80,3 +80,12 @@ only "ADR rationale" history. `evals/README.md` has the per-run numbers.
 Later the same day, both skill bodies were fixed where the harder tasks pointed, and both were
 re-measured. `/cortex-review` scored 0.929 / 0.992 against 0.286 / 0.840 with no skill, so its
 alarm now fires on soft as well. `/resume` scored 1.000 / 1.000 against 0.143 / 0.670.
+
+## Note — 2026-12-26: a routing measurement exists beside this
+
+The evals here measure what a ritual's body makes a model do. They cannot see whether Claude Code reaches
+the ritual at all. `node evals/router.mjs <ritual> --model <id> --record` now measures that, through
+`claude plugin eval`, and stores it in `evals/baselines/router.json`. It keeps the terms of this decision:
+a maintainer runs it by hand on their own login, never CI. Nothing gates on its number, because three
+sessions a prompt are a small sample. The design is
+[the plugin-eval spec](../specs/2026-10-09-plugin-eval-design.md).

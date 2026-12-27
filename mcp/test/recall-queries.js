@@ -1,0 +1,77 @@
+// The fixed notes and questions recall's ranking is held to, in English and Bulgarian. Invented, and
+// nobody's data. A question is written as a person would ask it, filler words and all, and names the one
+// note that answers it. Used by recall-ranking.test.js; it holds no test of its own.
+//
+// Add a question when recall gets one wrong. Never reword one to make it pass.
+
+const long = (s, n) => Array.from({ length: n }, (_, i) => s.replaceAll("#", String(i + 1))).join("\n");
+
+export const NOTES = {
+  "decisions/payment-retry.md": "# Payment retry policy\nWe retry a failed card payment three times, one day apart, then email the customer.\n",
+  "decisions/database-choice.md": "# Database choice\nPostgres over MySQL: we need partial indexes and JSON columns.\n",
+  "decisions/release-train.md": "# Release train\nWe ship every second Tuesday. A hotfix may leave at any time with two approvals.\n",
+  "decisions/api-versioning.md": "# API versioning\nThe version is in the path. A breaking change needs a new path and six months of overlap.\n",
+  "runbooks/restore-backup.md": "# Restore a backup\n1. Stop the workers.\n2. Download last night's dump.\n3. Run pg_restore, then check the row counts.\n",
+  "runbooks/rotate-keys.md": "# Rotate the signing keys\nCreate the new key, publish both, wait a day, then remove the old one.\n",
+  "runbooks/on-call.md": "# On-call handover\nThe handover is on Monday at ten. Read the open incidents, then take the pager.\n",
+  "runbooks/clear-cache.md": "# Clear the cache\nPurge the CDN first and the Redis cache second, or the old page comes back.\n",
+  "projects/shop.md": "# Shop\nThe storefront. Checkout runs on Stripe. The basket is kept in local storage until sign-in.\n",
+  "projects/billing.md": "# Billing\nInvoices are generated on the first of the month and sent as PDF.\n",
+  "projects/mobile-app.md": "# Mobile app\nReact Native. Push notifications go through Firebase.\n",
+  "people/interviews.md": "# Interview notes\nThree customers asked for an export to Excel. One wants dark mode.\n",
+  "daily/2026-01-05.md": "Looked at the payment page with design. The button is too low on small screens.\n",
+  "daily/2026-01-06.md": "The build was slow. Turned on the dependency cache in CI and it fell from nine minutes to four.\n",
+  "daily/2026-01-07.md": "Login failed for users with a plus sign in the email. The form encoded it twice.\n",
+  "daily/2026-01-08.md": "Moved the staging server to the new region. Latency is half of what it was.\n",
+  "notes/offsite.md": `# Offsite\n${long("What is the plan for day #? The morning is for the team, the afternoon is what the team makes of it, and the evening is the dinner.", 60)}\n`,
+  "notes/meeting-log.md": `# Meeting log\n${long("Week #: we talked about the payment page, the cache, the release, the backup and the customers. Nothing was decided.", 40)}\n`,
+  "notes/style.md": "# Writing style\nShort sentences. No jargon. Say what the thing does before how it does it.\n",
+  "notes/accessibility.md": "# Accessibility checks\nTab through the page, zoom to 200 percent, and read it with a screen reader.\n",
+  "решения/плащания.md": "# Повторен опит при плащане\nПри неуспешно плащане опитваме три пъти, през един ден, и после пишем на клиента.\n",
+  "решения/база-данни.md": "# Избор на база данни\nИзбрахме Postgres, защото ни трябват частични индекси.\n",
+  "решения/отпуски.md": "# Отпуски\nОтпуската се заявява две седмици по-рано. През август остава поне един дежурен.\n",
+  "наръчник/резервно-копие.md": "# Възстановяване от резервно копие\nСпри услугите, изтегли последното копие и пусни възстановяването.\n",
+  "наръчник/сертификати.md": "# Подновяване на сертификата\nСертификатът изтича на три месеца. Подновяването е автоматично, но рестартът на сървъра е ръчен.\n",
+  "наръчник/нов-колега.md": "# Първи ден на нов колега\nДостъп до хранилището, лаптоп, обяд с екипа.\n",
+  "проекти/магазин.md": "# Магазин\nКоличката се пази в браузъра до влизане. Доставката се смята по тегло.\n",
+  "проекти/фактури.md": "# Фактури\nФактурите се издават на първо число и се пращат като PDF.\n",
+  "дневник/2026-02-02.md": "Клиентите искат да свалят отчетите в Excel. Обещахме го за март.\n",
+  "дневник/2026-02-03.md": "Входът не работеше за имейли с плюс. Формата го кодираше два пъти.\n",
+  "дневник/2026-02-04.md": "Говорихме за цветовете на бутона. Остава зелен.\n",
+  "бележки/срещи.md": `# Срещи\n${long("Седмица #: говорихме за плащането, за сървъра, за клиентите и за фактурите. Нищо не е решено и ще се върнем на темата.", 40)}\n`,
+  "бележки/стил.md": "# Как пишем\nКъси изречения. Първо какво прави нещото, после как.\n",
+};
+
+/** [the question, the note that answers it] */
+export const QUERIES = [
+  ["what is the payment retry policy", "decisions/payment-retry.md"],
+  ["how many times do we retry a failed card", "decisions/payment-retry.md"],
+  ["why did we choose postgres over mysql", "decisions/database-choice.md"],
+  ["when do we release", "decisions/release-train.md"],
+  ["how do I ship a hotfix", "decisions/release-train.md"],
+  ["what counts as a breaking change in the api", "decisions/api-versioning.md"],
+  ["how to restore the database from a backup", "runbooks/restore-backup.md"],
+  ["rotate signing key", "runbooks/rotate-keys.md"],
+  ["who takes the pager on monday", "runbooks/on-call.md"],
+  ["the cache shows an old page", "runbooks/clear-cache.md"],
+  ["where is the basket stored in the shop", "projects/shop.md"],
+  ["when are invoices sent", "projects/billing.md"],
+  ["push notifications in the mobile app", "projects/mobile-app.md"],
+  ["which customers asked for an excel export", "people/interviews.md"],
+  ["why was the build slow in ci", "daily/2026-01-06.md"],
+  ["login fails with a plus in the email", "daily/2026-01-07.md"],
+  ["2026-01-08", "daily/2026-01-08.md"],
+  ["is there a screen reader check for accessibility", "notes/accessibility.md"],
+  ["колко пъти опитваме при неуспешно плащане", "решения/плащания.md"],
+  ["какво правим с плащането когато не мине", "решения/плащания.md"],
+  ["защо избрахме postgres", "решения/база-данни.md"],
+  ["кога се заявява отпуска", "решения/отпуски.md"],
+  ["как да възстановим от резервно копие", "наръчник/резервно-копие.md"],
+  ["кога изтича сертификатът на сървъра", "наръчник/сертификати.md"],
+  ["какво получава нов колега първия ден", "наръчник/нов-колега.md"],
+  ["как се смята доставката в магазина", "проекти/магазин.md"],
+  ["на кое число се издават фактурите", "проекти/фактури.md"],
+  ["кой иска отчети в excel", "дневник/2026-02-02.md"],
+  ["имейл с плюс не може да влезе", "дневник/2026-02-03.md"],
+  ["какъв е цветът на бутона", "дневник/2026-02-04.md"],
+];

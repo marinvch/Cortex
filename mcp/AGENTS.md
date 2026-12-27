@@ -27,6 +27,7 @@ the repo by commit count, and — like every other part — **dependency-free**.
 | `cortex project remove` | delete one project file with `git rm`, commit, push | a vault, a team |
 | `cortex digest` | append a git digest to a file. Deprecated, removed in 4.0.0 | nothing |
 | `cortex catch-up` | notes and history since a date | a repo or a vault |
+| `cortex recall <words>` | the `recall` tool's search, for a machine whose policy starts no local MCP server; `--project`, `--limit`, `--json`. Read-only | a repo or a vault |
 | `cortex graph <op>` | the `graph` tool's answer: `stats`, `node`, `neighbors`, `cluster`, `hubs`, `bridges`, `path`, and `callers`, `callees`, `defines` from `index.symbols` (`core/symbol-calls.js`); `--json`. Exit 2 on a missing or stale index, or no symbols for those three. Read-only | a repo, its index |
 | `cortex graph story\|stories-for\|risk` | the story ops, from the team-brain; exit 2 when no links are published or this repo's are behind HEAD | a root, a team |
 | `cortex check` | compare what Cortex stamped and merged into `--target` (default the cwd) with what this release delivers; prints `matches` (exit 0) or the differences (exit 1), and exit 1 too for stamps with no `.cortex/edits.json`, whose merged lines are not recorded; exit 2 with no record. Read-only | a checkout |
@@ -57,6 +58,12 @@ the repo by commit count, and — like every other part — **dependency-free**.
   `.cortex/memory/` here. `recall` in repo mode needs no rule of its own: it searches every `.md`
   under `.cortex/` through the Vault, and the path of a hit names the author. More authors mean
   more text for the same `days`; the transport cap below is what stops it, and it says so.
+- **`recall`'s order is held by questions, not by its weights.** `lib/recall.js` scores with BM25 plus
+  the title and the path, and `test/recall-queries.js` holds notes and questions in English and
+  Bulgarian: the note that answers must be in the first three. Change a weight and run it. When recall
+  gets a question wrong, add the question. A match is still any run of letters, so a change to the
+  score must not lose a hit. It reads through `vault.texts`, which asks the guard once per folder:
+  `vault.read` for each of 3,000 notes was most of the time a search took.
 - **`remember` passes no author; `core/memory.js` finds it** (`CORTEX_AUTHOR`, then git
   `user.name` in the repo). The result is `{ path, day, author, layout }`. `layout` is `"author"`
   for `<date>/<author>.md` and `"day"` when no name was usable and the entry went to `<date>.md`;
@@ -107,14 +114,16 @@ the repo by commit count, and — like every other part — **dependency-free**.
   and hand back a path, and a warning on every tool is a warning on none.
 - **A tool that publishes is gated by its declaration, not by its caller.** `writes: LOCAL |
   PUBLISHED` is the third field on a row in `lib/tools.js`, and `assertPublishable()` in
-  `server.js`'s dispatch applies `core/scrub.js` to the `content` of every `PUBLISHED` one — the
-  same shape as `mode`/`assertAvailable()` beside it. `remember` was gated inside `core/memory.js`
+  `server.js`'s dispatch applies the publish gate to every argument of every `PUBLISHED` one, declared
+  in the schema or not — the same shape as `mode`/`assertAvailable()` beside it. `remember` was gated inside `core/memory.js`
   because `.cortex/memory/` is committed; `capture` on a team commits and **pushes** a note to a
   remote other people pull and was not, because `assertWritable` had exactly one caller and being
   the second was a thing you had to remember. That is the shape [ADR 0007](../docs/adr/0007-the-vault-is-the-only-door.md)
   rejected for path safety. `assertWellFormed()` refuses a row that omits `writes`, **and** a
-  `PUBLISHED` row that does not take its payload in `content` — otherwise the gate reads a field
-  that is not the one being written. A **personal, non-team** capture is gated too: where a capture
+  `PUBLISHED` row that does not take its payload in `content`. The gate read `content` and a per-row
+  list until 3.3.0, and `capture` published its project and tags unscanned; do not bring a list back.
+  A value the server fills in (the connector's project) goes through `published()` in `server.js`
+  before the gate. A **personal, non-team** capture is gated too: where a capture
   lands is decided at runtime by a connector found by walking up from the cwd, so the call site
   cannot know whether it publishes, and a gate conditional on that is off exactly when nobody can
   see that it is off. `tools.test.js` drives the property off the table and `mode.test.js` proves
@@ -126,6 +135,19 @@ the repo by commit count, and — like every other part — **dependency-free**.
   drops it hides a personal-data warning from the model that should tell the person.
   `contract.js` and `project-files.js` write published files outside the table and call the same
   gate themselves, passing its warnings back on their results.
+- **Annotations are derived, not written.** `remote: NEVER | TEAM` is the fourth field on a row: can a
+  call reach the team-brain's remote or a tracker. `annotationsFor` makes MCP's four hints from it and
+  `writes`. `inbox` publishes nothing the caller typed and is still not read-only, because it pulls and
+  can sync a tracker; a client may run a read-only tool without asking.
+- **Text is ordered by `byText` and a person's JSON is read by `parseJson`** (`lib/text.js`). Never
+  `localeCompare`: it asks the machine's collation, and a contract is sorted here and in `index/` and
+  must come out in the same bytes. Never a bare `JSON.parse` on a file a person can save: Windows
+  editors put a byte-order mark first, and a connector with one read as a repo with no team.
+- **`slugify` names files, so an ASCII name's slug never changes.** A name in another script keeps its
+  letters; one that loses a symbol gets a hash, so two of them never share a file. Two ASCII names
+  still can (`C++`, `C#`). An empty slug means no
+  name was given and the caller refuses it. `projects/.md`, where older versions put every such name,
+  is read and listed and never written, moved or deleted.
 - **A root that does not exist is a hard exit too** (`MissingRootError`, `lib/brain.js`, #550). The
   server used to start on it and fail in the first tool an agent called, with a raw `ENOENT`. In repo
   mode the directory that must exist is the repo, not `.cortex/`: the first write creates that. This
@@ -135,7 +157,7 @@ the repo by commit count, and — like every other part — **dependency-free**.
   holds a non-blank value. Guessing a vault path would write someone's
   notes into the wrong place. `lib/resolve.js` upholds this — it throws `NoRootError` rather than
   falling back, and the three-mode spec's fallback chain was rejected on exactly these grounds
-  ([ADR 0008](../docs/adr/0008-three-audiences-one-seam.md)). **Two CLI commands degrade instead,
+  ([ADR 0008](../docs/adr/0008-three-audiences-one-seam.md)). **Three CLI commands degrade instead,
   `cortex catch-up` first.** It writes nothing, and with no root it reads only the git repository the cwd
   sits in — that repo's committed `.cortex/memory/` and its log — never a vault, and says in
   `skipped` which half it did not read. That is what a plugin install has: no vault, only the repo
@@ -145,7 +167,8 @@ the repo by commit count, and — like every other part — **dependency-free**.
   the root for this reason — a misspelt `CORTEX_PROFILE` still fails at entry. A second command
   wanting the same exemption must also write nothing; anything that writes stays a hard exit.
   `cortex graph` is the second: it reads one index and writes nothing, and with no root it reads
-  the git work tree the cwd sits in (`graphRepo`, `lib/graph.js`).
+  the git work tree the cwd sits in (`graphRepo`, `lib/graph.js`). `cortex recall` is the third: it
+  searches that repo's `.cortex/` and nothing else in it (`lib/recall-from.js`).
 - **`capture`'s `team` argument is an override, not the switch.** The team comes from
   `lib/resolve.js` — a repo with a `.cortex/connector.json` writes to the team brain without the
   caller knowing it is on a team. Requiring the agent to pass `team` was the seam leaking. Do not
@@ -167,16 +190,16 @@ the repo by commit count, and — like every other part — **dependency-free**.
   - **`to` is a role some member holds or a project in `projects/`, else refused** with both lists.
     A name that is both is the role. Never accept an addressee nobody is placed to see.
   - **The caller's handle is the memory author** (`core/author.js`, asked in the product repo in
-    repo mode). A caller not in `members` still reads the asks for the connector's project, and
+    repo mode). A name outside ASCII had another slug up to 3.3.0, so `onRoster` takes a person back to the
+    old one when only that is on the roster. A caller not in `members` still reads the asks for the connector's project, and
     `inbox` returns a `notice` naming `CORTEX_AUTHOR`. Do not refuse them.
   - **`ask`, `inbox` and `answer` are `mode: ANY` and need a team**: on a solo brain they throw
     `no_team`, naming `/join-team`. The clone is the brain's `teamClone`, cloned on first use from
     the connector's `teamBrainRepo` (`ensureTeamClone`, `lib/team.js`). In repo mode that is inside
     the product repo, so `.cortex/team/` is added to its `.gitignore` first, on every call, through
     `core/gitignore.js` — `index/lib/generated.mjs` uses the same writer.
-  - **The gate covers every field written into the pushed file.** A row's `alsoPublishes` names
-    arguments besides `content` that `assertPublishable` scans — an ask's `title` and `links`.
-    `assertWellFormed` refuses a name the schema does not take. The CLI calls `assertPublishable`
+  - **The gate covers every field written into the pushed file**, because `assertPublishable` scans
+    every argument. The CLI calls `assertPublishable`
     with the tool's name before it calls `lib/`, so both adapters pass the same gate.
   - **A member's `job` is one of `core/job.js`'s seven words and never refuses anything.** It
     decides what the rituals offer first. A reader keeps a member whose job is wrong, reports it in
@@ -197,6 +220,11 @@ the repo by commit count, and — like every other part — **dependency-free**.
     `policy.outwardSync` is false — calling a tracker is publishing. `trackers.test.js` runs the
     asks path with `fetch` replaced by a function that throws (R19). `fetch` is looked up at call
     time, so that test exercises the real path.
+  - **A request that got no answer says why on a company network** (`lib/network.js`, used by
+    `tools/cortex-parsers.mjs` too). Node ignores `HTTPS_PROXY` unless `NODE_USE_ENV_PROXY=1`, and does
+    not know a company's certificate. It names the variable and never its value, which can hold a login,
+    and it never suggests turning certificate checks off. What this Node can do is read off its own
+    flags, not off a version number.
   - **Idempotent by construction.** The link (`{ kind, state: "pending" }`) is written to the ask
     file before `create` is called, and `find` searches the tracker for the ask's marker
     (`[ask:<id>]` in a GitHub title, `correlation_id` in ServiceNow, a label in Jira) before
@@ -335,7 +363,8 @@ the repo by commit count, and — like every other part — **dependency-free**.
   in the shape a git failure already had, and `commitAndPush` keeps its commit. `cloneTeamBrain`
   takes the same option and throws before anything is created; `initTeamBrain` checks its push.
   `request` in `lib/trackers/http.js` checks the URL as `https` and never calls `fetch` on a
-  refusal; `io.policy` comes from `syncAsks`. The env is `brain.env`, the environment `openBrain`
+  refusal. It follows a redirect itself, with the same check on every hop, and sends the caller's
+  headers to the first origin only; `io.policy` comes from `syncAsks`. The env is `brain.env`, the environment `openBrain`
   was handed, so a lib function given the brain has both halves. A new outward call is the same
   bug as a new publish path that skips `outwardSync`: route it through the check, and add it to
   `test/destinations.test.js`, which runs git with `GIT_ALLOW_PROTOCOL=file` so a call that slips
@@ -440,6 +469,9 @@ the repo by commit count, and — like every other part — **dependency-free**.
 - **`test/manifest-parity.test.js` guards a deliberate duplication**: `tools/cortex-init.sh`
   hardcodes `CORE_PLUGINS` to stay jq-free, and this test is the only thing preventing drift from
   `plugins/cortex-core-plugins.json`.
+- **`cortex fleet` proposes and never merges** (`lib/fleet.js`, #713). Its header holds the rules, and
+  [ADR 0035](../docs/adr/0035-a-shared-setup-arrives-by-pull-request.md) the reasons. A repository it cannot
+  decide about fails alone and nothing is pushed there. It opens no brain.
 - `lib/gitsync.js` uses `execFileSync` with an argument array, never a shell string, so slugged
   project and team names cannot inject. Keep it that way.
 - `lib/version.js` reads the repo-root `VERSION` file. It exists because `server.js`,

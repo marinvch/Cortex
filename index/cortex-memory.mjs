@@ -17,6 +17,7 @@
 // usable name the entry goes to `memory/<day>.md`, the exit is still 0, and one line on stderr says
 // so. A CORTEX_AUTHOR that is set and unusable writes nothing and exits 1.
 
+import "../core/stdout.js";
 import { resolve } from "node:path";
 import { append, recent } from "../core/memory.js";
 

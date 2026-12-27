@@ -1,7 +1,7 @@
 """Train or evaluate a Cortex skill with SkillOpt, without patching SkillOpt.
 
-    python evals/skillopt/run.py train --cortex-skill ship  [--cfg-options key=value ...]
-    python evals/skillopt/run.py eval  --cortex-skill ship --skill path/to/best_skill.md --split valid_unseen
+    python evals/skillopt/run.py train --cortex-skill merge-work  [--cfg-options key=value ...]
+    python evals/skillopt/run.py eval  --cortex-skill merge-work --skill path/to/best_skill.md --split valid_unseen
 
 Needs a SkillOpt checkout (SKILLOPT_SRC) for its scripts/, and SkillOpt installed in the interpreter.
 Registers the ``cortex_skill`` env into SkillOpt's lazy registry, then hands over to its own main().

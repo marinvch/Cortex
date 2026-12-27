@@ -25,6 +25,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { byText } from "./order.mjs";
 import { labelsFor } from "./stack.mjs";
 import { categoryOf, detectLanguage } from "./langs.mjs";
 import { protectedClaudePath } from "../../core/claude-code.js";
@@ -32,7 +33,9 @@ import { list as listMemory } from "../../core/memory.js";
 import { readOtherAgents, setupPaths } from "./other-agents.mjs";
 import { sharedPluginStatus, teamServed } from "./shared-plugin.mjs";
 import { TEAM_STAMPS, teamState } from "./team.mjs";
-import { GUARD_SCRIPT, GUARD_SCRIPT_REL, guardsStatus } from "./guards.mjs";
+import { GUARD_SCRIPT, GUARD_SCRIPT_REL, gitBashMissing, guardsStatus } from "./guards.mjs";
+import { hasTiers, proposeTiers } from "./risk-tiers.mjs";
+import { PR_TEMPLATE_REL, prTemplate } from "./pr-template.mjs";
 import { LOG_REL, LOG_SCRIPT, LOG_SCRIPT_REL, safeToRunStatus } from "./safe-to-run.mjs";
 
 // Where the safe-to-run row writes its list: a subsection of the verification block (#715).
@@ -71,9 +74,11 @@ function githubRemote(root) {
   }
 }
 
+// Without a byte-order mark: Windows PowerShell 5.1 and some editors write one, JSON.parse refuses it,
+// and a manifest that does not parse reads here as one that declares nothing.
 const read = (root, rel) => {
   try {
-    return readFileSync(join(root, rel), "utf8");
+    return readFileSync(join(root, rel), "utf8").replace(/^\uFEFF/, "");
   } catch {
     return null;
   }
@@ -133,6 +138,10 @@ const onGitHubActions = (s) => s.ci === ".github/workflows" || (!s.ci && Boolean
 // not their work. Tests run from the `task-tests` row and the fast check from `stop-check` (ADR 0034).
 const hooksHaveWork = (s) => s.protectedPaths.length > 0 || s.formatters.length > 0;
 
+// A Windows machine with no Git Bash cannot run a stamped hook (`gitBashMissing`, guards.mjs), so the
+// rows that stamp one wait there rather than stamp what its first session would trip over.
+const NEEDS_GIT_BASH = "Git for Windows on this machine — the hook is a Bash script, and without Git Bash Claude Code runs it in PowerShell, where it fails";
+
 // The team row's evidence: what is offered, what already plays a role and by which agent, and what
 // waits. Agents are named by their `name`, the identity Claude Code uses, never by file.
 function teamWhy(t) {
@@ -179,7 +188,7 @@ function unmet(row, s) {
 // manifest over the project's own. Evidence the reader can check is the part they will check.
 function byNearness(paths) {
   const depth = (p) => p.split("/").length;
-  return [...paths].sort((a, b) => depth(a) - depth(b) || a.localeCompare(b));
+  return [...paths].sort((a, b) => depth(a) - depth(b) || byText(a, b));
 }
 
 // ---------------------------------------------------------------------------
@@ -488,7 +497,7 @@ function detectFastCheck(root, commands) {
 
 // The safe-to-run row turns this list into `permissions.allow` entries and a `### Safe to run`
 // subsection of the verification block, both from the one array this returns (lib/safe-to-run.mjs).
-// It starts from the commands above, so the verification table and the list never disagree on what
+// It starts from the commands above, so the commands the brief lists and this list never disagree on what
 // `test` is, and adds the checks a repo defines that the table has no row for: a typecheck, a
 // format script, and the Python, Rust and Go toolchains whose config is the declaration.
 //
@@ -616,7 +625,7 @@ export function safeToRunCommands(root) {
     return { body: null, via: null };
   }
 
-  // The verification table's commands first, then the fast check when it is a typecheck.
+  // The build, test and lint commands first, then the fast check when it is a typecheck.
   const { commands } = commandsWithNotes(root);
   const fast = detectFastCheck(root, commands);
   const seed = [["test", commands.test], ["lint", commands.lint], ["build", commands.build]];
@@ -931,7 +940,8 @@ export function readLoopState(root, index = null, overrides = {}) {
     // unbuilt index is an unanswered question, so the honest default is "not greenfield": the cost
     // of treating a real greenfield repo as populated is one skipped offer, and the cost the other
     // way is telling a user their codebase does not exist.
-    greenfield: indexed && (stats.files ?? 0) === 0,
+    // Files that were seen but not read are code Cortex could not judge, so not "no code yet" either.
+    greenfield: indexed && (stats.files ?? 0) === 0 && !(stats.unread ?? []).length,
     commands: detected.commands,
     // Why a command is not the obvious one, by kind — `{ test: "the `test` script … starts a
     // watcher …" }`. Empty when every command was taken as declared.
@@ -957,6 +967,11 @@ export function readLoopState(root, index = null, overrides = {}) {
     // exist for years without it. Checked by heading, which is what the template writes.
     verification: claudeMd !== null && /^##+\s+Verifying your work\s*$/m.test(claudeMd),
     review: has(root, "REVIEW.md"),
+    // The risk table (#732), and the tier 3 rows a path alone suggests. The full draft, with payment
+    // imports and coverage, is `cortex-tiers.mjs --propose`'s: it reads the code, and this does not.
+    riskTiers: { table: hasTiers(root), high: proposeTiers(index).filter((r) => r.tier === 3) },
+    // The pull request template GitHub would use, and whether it says how a change was made (#739).
+    prTemplate: prTemplate(root),
     // Any workflow that runs cortex-review counts, whatever it is called: a team that wired the
     // review into its own ci.yml is served, and stamping a second workflow would run it twice.
     reviewCi: workflowsRunning(root, "cortex-review"),
@@ -965,6 +980,8 @@ export function readLoopState(root, index = null, overrides = {}) {
     subagents: nonEmptyDir(root, ".claude/agents"),
     // Settings may exist without a hooks block; the gate is the block, not the file. A block holding
     // only the guards row's hook or the refusal log is that row's, and does not serve this one.
+    // This machine, not the repo: the one fact here that two teammates can answer differently.
+    gitBashMissing: gitBashMissing(),
     hooks: /"hooks"\s*:/.test(settings) && !onlyGuardHook(settings),
     taskTests: runsHook(root, settings, "TaskCompleted", "run-tests.sh"),
     stopCheck: runsHook(root, settings, "Stop", "check-on-stop.sh"),
@@ -1080,8 +1097,8 @@ export const LOOP_ARTIFACTS = [
       return what ? `${what} — read from ${where}` : `manifests found (${where}) but no framework signal in them`;
     },
     brief:
-      "Under ~120 lines. Commands, conventions, architecture, and the mistakes this repo actually " +
-      "sees — detail belongs in scoped leaves. CLAUDE.md and GEMINI.md are one-line shims.",
+      "Under ~120 lines. Commands, conventions, and the mistakes this repo actually sees; nothing a " +
+      "manifest or a directory listing already shows. Detail belongs in scoped leaves. CLAUDE.md and GEMINI.md are one-line shims.",
   },
   {
     id: "verification",
@@ -1091,10 +1108,10 @@ export const LOOP_ARTIFACTS = [
     rank: 20,
     template: "verification.md",
     present: (s) => s.verification,
-    // The block names commands. Offering it on a repo where none are declared writes an instruction
+    // The block sends Claude to the commands. Offering it on a repo where none are declared writes an instruction
     // that fails the first time it runs, which is how a context file loses its reader.
     when: (s) => Boolean(s.commands.test || s.commands.build || s.commands.lint) || s.greenfield,
-    needs: ["a declared build, test or lint command — the block must name real ones"],
+    needs: ["a declared build, test or lint command — the block sends Claude to them"],
     // Three cases, not two. The first version had a detected branch and an else that said
     // "greenfield, so the commands come from the interview" — and printed it on this repository,
     // which has several hundred files and simply keeps its manifests in core/, index/ and mcp/
@@ -1108,15 +1125,16 @@ export const LOOP_ARTIFACTS = [
       // the block names something else, or nothing.
       const note = s.commandNotes?.test ? `; ${s.commandNotes.test}` : "";
       if (found.length) {
-        return `${found.map((k) => `${k}: ${s.commands[k]}`).join(" · ")} — detected, so the block can name real commands${note}`;
+        return `${found.map((k) => `${k}: ${s.commands[k]}`).join(" · ")} — detected, so there are real commands for the block to send Claude to${note}`;
       }
       if (s.greenfield) return "greenfield, so the commands come from the interview rather than a manifest";
       return `no build, test or lint command at the root — ask for them, or name the per-package ones${note}`;
     },
     brief:
-      "Name only the commands that were detected, verbatim, with what a healthy run prints. Then " +
-      "the rule that makes it a loop: run all of them before reporting done, and fix the code, " +
-      "never the test.",
+      "Write the detected commands once, verbatim, in AGENTS.md § Running it, and append the block, which " +
+      "points there and names none. It holds the rule that makes it a loop: run all of them before " +
+      "reporting done, and fix the code, never the test. If the repo keeps its commands under another " +
+      "heading, name that heading in the block.",
   },
   {
     id: "verifier",
@@ -1134,7 +1152,8 @@ export const LOOP_ARTIFACTS = [
       `${evidence(s.commands.test ?? s.commands.build, "no runnable command declared yet")} — a verdict from a fresh context is not coloured by the assumptions that produced the code`,
     brief:
       "Report-only. It runs the change and the two nearest neighbouring flows, says what it ran " +
-      "and what it saw, and fixes nothing — a verifier that repairs what it finds has no verdict.",
+      "and what it saw, and fixes nothing — a verifier that repairs what it finds has no verdict. Its first word is the " +
+      "verdict: PASS, FAIL or BLOCKED.",
   },
   {
     id: "team",
@@ -1191,6 +1210,33 @@ export const LOOP_ARTIFACTS = [
       "above under out-of-scope; a reviewer that flags generated code trains people to skim.",
   },
   {
+    id: "risk-tiers",
+    stage: "deploy",
+    title: "Risk tiers — which paths need a second reviewer, and which need none",
+    // A block in a file the team owns, like the verification block, so not a stamp.
+    paths: ["AGENTS.md#Risk tiers"],
+    rank: 42,
+    template: null,
+    // Only where a path says a mistake would be hard to undo. A library with none of these has nothing
+    // to scale review by, and the row would be noise.
+    applies: (s) => s.riskTiers.table || s.riskTiers.high.length > 0,
+    present: (s) => s.riskTiers.table,
+    when: (s) => s.rootBrief,
+    needs: ["AGENTS.md — the table is a section of it"],
+    why: (s) => {
+      if (s.riskTiers.table) return "AGENTS.md has a Risk tiers section";
+      if (!s.riskTiers.high.length) return "no path here names auth, migrations or infrastructure";
+      return s.riskTiers.high.slice(0, 3).map((r) => `${r.glob}: ${r.reason} (${r.evidence})`).join("; ") +
+        (s.riskTiers.high.length > 3 ? `; and ${s.riskTiers.high.length - 3} more` : "");
+    },
+    brief:
+      "Draft the rows with `node \"${CLAUDE_PLUGIN_ROOT}/index/cortex-tiers.mjs\" . --propose`, which cites what each one " +
+      "rests on and writes nothing. Show every row with its evidence; the user keeps, changes or drops each. Never add " +
+      "a row of your own. Save the confirmed section outside the repo and add it with " +
+      "`node \"${CLAUDE_PLUGIN_ROOT}/index/cortex-section.mjs\" . --append AGENTS.md --from <that file>`. Say that a path in " +
+      "no row is tier 1, and that the tier is shown and enforces nothing.",
+  },
+  {
     id: "review-ci",
     stage: "deploy",
     title: "cortex-review.yml — every PR read against the repo's own documents, in CI",
@@ -1228,7 +1274,33 @@ export const LOOP_ARTIFACTS = [
     brief:
       "Pin CORTEX_REF to the Cortex release doing the stamping. Advisory by default: it reports in " +
       "the log, the run summary and as annotations, and fails nothing unless the repo sets the " +
-      "CORTEX_REVIEW_BLOCKING variable — then only a provable broken citation fails the PR.",
+      "CORTEX_REVIEW_BLOCKING variable — then only a provable broken citation fails the PR. Say that the " +
+      "CORTEX_REVIEW_MONTHLY variable, off until the repo sets it to true, adds a monthly check of every " +
+      "citation in the repo's documents.",
+  },
+  {
+    id: "pr-template",
+    stage: "deploy",
+    title: "The pull request section — how AI was used, and what a person verified",
+    paths: (s) => [`${s.prTemplate.path ?? PR_TEMPLATE_REL}#How this change was made`],
+    rank: 47,
+    template: "pull_request_template.md",
+    // GitHub's file name and GitHub's lookup. On another host nothing reads it.
+    applies: (s) => s.prTemplate.section || onGitHubActions(s),
+    present: (s) => s.prTemplate.section,
+    when: (s) => !s.greenfield,
+    needs: ["code in the repo — there is nothing to open a pull request about yet"],
+    why: (s) => {
+      if (s.prTemplate.section) return `${s.prTemplate.path} has the section`;
+      return s.prTemplate.path
+        ? `${s.prTemplate.path} does not say whether an agent wrote the change or what a person ran; the section is added after what is there`
+        : "no pull request template, so nothing asks whether an agent wrote the change or what a person ran";
+    },
+    command: (s) => `node "\${CLAUDE_PLUGIN_ROOT}/index/cortex-section.mjs" . --append ${s.prTemplate.path ?? PR_TEMPLATE_REL} --from "\${CLAUDE_PLUGIN_ROOT}/templates/loop/pull_request_template.md"`,
+    brief:
+      "Run the row's `command` as it is. It adds one section to the end of the template the repo has, or creates the file, and " +
+      "refuses when the section is already there. Say that cortex-review then names a pull request whose body lacks the section, " +
+      "and that the line on what a person verified is for a person: an agent leaves it empty.",
   },
   {
     id: "hooks",
@@ -1250,8 +1322,16 @@ export const LOOP_ARTIFACTS = [
     // hooks block already on disk does not make it served: counting it would report the same no-op
     // stamp as closed that this condition exists to stop writing.
     present: (s) => s.hooks && hooksHaveWork(s),
-    when: (s) => hooksHaveWork(s),
-    needs: ["a generated path or lockfile to protect, or a declared formatter — without either, both hooks would do nothing"],
+    when: (s) => hooksHaveWork(s) && !s.gitBashMissing,
+    needs: (s) => [
+      !hooksHaveWork(s) && "a generated path or lockfile to protect, or a declared formatter — without either, both hooks would do nothing",
+      s.gitBashMissing && NEEDS_GIT_BASH,
+    ],
+    // A committed hook reaches machines this one cannot see (docs/reference/what-lands.md, Hooks on Windows).
+    effect: (s) =>
+      !hooksHaveWork(s) ? null :
+      "Everyone who opens this repo in Claude Code on Windows needs Git for Windows (Git Bash). Without it Claude Code runs " +
+      "protected-paths.sh in PowerShell, where it fails, and every edit is blocked until it is installed.",
     why: (s) => {
       const fmt = s.formatters.length
         ? `after-edit formatting with ${s.formatters.map((f) => f.command.split(" ").find((w) => !/^(npx|--)/.test(w))).join(", ")}`
@@ -1284,8 +1364,11 @@ export const LOOP_ARTIFACTS = [
     // Only a command that exits: the detection already passes a watcher over for a one-shot sibling,
     // and gives none when there is no such sibling. A hook calling a command the repo lacks fails on
     // its first run.
-    when: (s) => Boolean(s.commands.test),
-    needs: ["a test command that runs once and exits — a watch script would hold the task until the hook timed out"],
+    when: (s) => Boolean(s.commands.test) && !s.gitBashMissing,
+    needs: (s) => [
+      !s.commands.test && "a test command that runs once and exits — a watch script would hold the task until the hook timed out",
+      s.gitBashMissing && NEEDS_GIT_BASH,
+    ],
     // TaskCompleted fires on TaskUpdate and for an agent-team teammate, never for a subagent finishing
     // (core/claude-code.js, hook.task-completed.fires-on). Cortex's team roles are subagents, so the
     // row says so rather than promising to hold their work.
@@ -1310,8 +1393,11 @@ export const LOOP_ARTIFACTS = [
     template: "settings.stop-check.json",
     stamps: [{ path: ".claude/hooks/check-on-stop.sh", template: "loop/check-on-stop.sh" }],
     present: (s) => s.stopCheck,
-    when: (s) => Boolean(s.fastCheck),
-    needs: ["a typecheck or lint command — Stop fires after every response, so it runs only a check that is fast and exits"],
+    when: (s) => Boolean(s.fastCheck) && !s.gitBashMissing,
+    needs: (s) => [
+      !s.fastCheck && "a typecheck or lint command — Stop fires after every response, so it runs only a check that is fast and exits",
+      s.gitBashMissing && NEEDS_GIT_BASH,
+    ],
     why: (s) =>
       s.fastCheck
         ? `\`${s.fastCheck.command}\` (the ${s.fastCheck.kind}) runs before a turn ends, and only when the ` +
@@ -1348,26 +1434,34 @@ export const LOOP_ARTIFACTS = [
       const stacks = g.stacks.length
         ? `; ${g.stacks.map((x) => `${x.label} detected (${x.evidence}), so its reset is denied too`).join("; ")}`
         : "";
-      const hook = g.hookWired ? `, and runs ${GUARD_SCRIPT_REL} before each Bash call` : "";
+      const hook = g.hookWired ? `, and runs ${GUARD_SCRIPT_REL} before each Bash and PowerShell call` : "";
       if (g.served) return `.claude/settings.json denies all ${g.wanted.length} entries${hook}${stacks}`;
-      if (g.hookBroken) return `.claude/settings.json runs ${GUARD_SCRIPT_REL}, which is not there, so every Bash call is blocked${stacks}`;
+      if (g.hookBroken) return `.claude/settings.json runs ${GUARD_SCRIPT_REL}, which is not there, so every shell call is blocked${stacks}`;
+      if (g.hookOutdated && !g.missing.length) return `.claude/settings.json runs ${GUARD_SCRIPT_REL} before Bash calls only, so a PowerShell call goes past it${stacks}`;
       return `a force push, git reset --hard, git clean -f and rm -rf cannot be undone, and .claude/settings.json denies ${g.wanted.length - g.missing.length} of the ${g.wanted.length} entries that stop them${stacks}`;
     },
     command: () => `node "\${CLAUDE_PLUGIN_ROOT}/index/cortex-guards.mjs" . --write`,
     effect:
-      "Claude Code refuses these commands, and its file tools refuse to read .env files (not .env.example), in every later session in this repo. " +
-      "The rules refuse rm -rf only of /, ~, ., .. and .git written plainly, so rm -rf node_modules still runs, and so does an rm -rf " +
+      "Claude Code refuses these commands in Bash and PowerShell, and its file tools refuse to read .env files (not .env.example), in every " +
+      "later session that reads this repo's .claude/settings.json. A Claude Tag session, a cloud project thread and an organisation's " +
+      "managed-only policy do not; Cortex's docs/reference/what-lands.md, Where the guards hold, lists them. " +
+      "The rules refuse rm -rf and Remove-Item only of /, ~, ., .. and .git written plainly, so rm -rf node_modules still runs, and so does a delete " +
       "of any other path, spelled any way, unless you take the hook. The hook is a " +
       "separate yes/no: it refuses the same actions however they are spelled, and a command that only mentions one, and " +
-      "while it is in .claude/settings.json a /ship or /steward watch does not start in this repo. Removing the entries " +
+      "while it is in .claude/settings.json a /ship or /steward watch does not start in this repo, and everyone who opens it on Windows needs Git for Windows, or every shell call there is blocked. " +
+      "Deleting a repository or a file through any MCP server is denied too. Removing the entries " +
       "from .claude/settings.json undoes it.",
     brief:
       "Run the row's `command` as it is, never write these files by hand: it merges the deny entries, plus the detected " +
       "stack's, into .claude/settings.json, keeps every other key, and writes nothing if it refuses the file. The hook is " +
       "its own yes/no in the confirmation, unticked by default: `[ ] hook — refuses these actions however they are spelled; " +
-      "a /ship or /steward watch will not start in this repo`. Only a yes adds --hook, which stamps " +
+      "a /ship or /steward watch will not start in this repo; Windows needs Git for Windows`. Only a yes adds --hook, which stamps " +
       ".claude/hooks/guard-irreversible.sh first. Exit 3 means that script is already there and Cortex did not write it: " +
-      "show the diff and ask, and on a yes add --force. Say the row's `effect` in the offer.",
+      "show the diff and ask, and on a yes add --force. Exit 4 means this Windows machine has no Git Bash: say so and leave the hook out. " +
+      "One more yes/no, unticked by default: `[ ] ask first — merging, pushing or starting a workflow through a GitHub MCP server " +
+      "asks you, and an unattended session waits there`. Only a yes adds --ask-mcp. " +
+      "Say the row's `effect` in the offer, and that a rule nobody may " +
+      "break belongs on the git host too: branch protection and required checks hold where these files are not read.",
   },
   {
     id: "safe-to-run",
@@ -1574,7 +1668,7 @@ export const LOOP_ARTIFACTS = [
  * "where does /setup-repo put verifier.md" has one answer.
  */
 export const LOOP_STAMPS = [...LOOP_ARTIFACTS]
-  .sort((a, b) => a.rank - b.rank || a.id.localeCompare(b.id))
+  .sort((a, b) => a.rank - b.rank || byText(a.id, b.id))
   .flatMap((row) => (row.stamps ?? []).map((s) => ({ ...s, row: row.id })));
 
 // ---------------------------------------------------------------------------
@@ -1591,7 +1685,7 @@ export const LOOP_STAMPS = [...LOOP_ARTIFACTS]
  */
 export function loopPlan(root, index = null, overrides = {}) {
   const s = readLoopState(root, index, overrides);
-  const rows = [...LOOP_ARTIFACTS].sort((a, b) => a.rank - b.rank || a.id.localeCompare(b.id));
+  const rows = [...LOOP_ARTIFACTS].sort((a, b) => a.rank - b.rank || byText(a.id, b.id));
 
   const missing = [];
   const present = [];

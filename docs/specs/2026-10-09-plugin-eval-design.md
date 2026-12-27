@@ -370,6 +370,10 @@ hook and no mod ([ADR 0021](../adr/0021-cortex-ships-no-mod-and-keeps-the-claude
 | H2.3 | Record the result. Read the JSON document and write, per ritual and prompt, fired and total runs with `model`, `claudeVersion` and the date | `evals/test/router.test.mjs`, `evals/router.mjs`, `evals/baselines/router.json` | fixture documents shaped like this hand run's: a turn-cap error still counts the run; `partial: true`, or any other run error, refuses to record and names the run; a field the script does not know is ignored |
 | H2.4 | Say what the number means, and take the first measurement | `evals/README.md`, `evals/AGENTS.md`, `docs/changing-cortex.md`, a dated note on ADR 0018 | the README section quotes the sentences behind facts 2, 11, 15, 21, 31 and 38; the pull request carries a recorded sweep of the five rituals that have a body eval, with the model and version; the link check passes |
 
+**Note, 2026-12-26.** H2.1 to H2.3 are built, and H2.4 in part: the README section and a first
+measurement of one ritual, `/setup-repo` (17 of 18 sessions). The sweep of the other four has not been
+run. [`evals/README.md`](../../evals/README.md#routing-does-claude-code-reach-the-ritual) holds the numbers.
+
 `evals/router.mjs` reads the frontmatter parser in `tools/`, as `triggers.mjs` does, and imports
 nothing from `core/`, `index/` or `mcp/`.
 

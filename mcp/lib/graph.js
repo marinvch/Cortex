@@ -176,7 +176,7 @@ function question(repo, args) {
   }
 
   const q = { op, directed: args.directed === true || args.directed === "true" };
-  // resolveInRoot realpaths the root, so the path is made relative to the same real root.
+  // Both come from resolveInRoot, so an absolute path in the root's real spelling is made relative too.
   const base = resolveInRoot(repo, ".");
   for (const k of ["file", "from", "to"]) {
     if (given(k)) q[k] = relative(base, resolveInRoot(repo, args[k].trim())).split(sep).join("/");

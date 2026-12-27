@@ -19,6 +19,7 @@
 //
 // It writes nothing, and never prints the address as given: only its normalised host and path.
 
+import "../core/stdout.js";
 import { resolveProfile } from "../core/profile.js";
 import {
   assertDestination, DestinationRefusedError, destinationStatus, destinationNotes, DESTINATION_KINDS,

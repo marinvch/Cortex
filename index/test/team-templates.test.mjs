@@ -66,6 +66,7 @@ const TEMPLATES = {
   "test-paths": "test-paths.sh",
   playbook: "playbook.md",
   "team-skill": "team-skill.md",
+  "team-choice": "team-choice.md",
 };
 const FRONTMATTER_CLI = join(REPO, "tools", "cortex-frontmatter.mjs");
 const FENCE_CMD = 'bash "${CLAUDE_PROJECT_DIR}/.claude/hooks/test-paths.sh" || exit 2';
@@ -134,7 +135,7 @@ const allRendered = (values = VALUES) => Object.fromEntries(ROLES.map((r) => [r,
 
 // --- the roster ---------------------------------------------------------------------------------
 
-test("templates/team holds exactly the five roles, the fence, the playbook, the team skill and a README", () => {
+test("templates/team holds exactly the five roles, the fence, the playbook, its optional default, the team skill and a README", () => {
   const files = readdirSync(TEAM).sort();
   assert.deepEqual(files, [...Object.values(TEMPLATES), "README.md"].sort());
 });
@@ -506,4 +507,62 @@ test("the roles' debate pointer names the path the team skill is stamped to", ()
   const readme = readFileSync(join(TEAM, "README.md"), "utf8");
   assert.match(readme, /`team-skill\.md` \| `\.claude\/skills\/team\/SKILL\.md`/);
   for (const role of ["architect", "tester", "reviewer"]) assert.ok(source(role).includes("`.claude/skills/team/SKILL.md`"), role);
+});
+
+// --- what the open issues ask of the team's texts (third wave) -------------------------------------
+
+const flat = (name) => source(name).replace(/\s*\n\s*/g, " ");
+
+test("the question can be skipped only by a section the developer asked for, and only when the size is confident (#735)", () => {
+  const text = flat("team-choice");
+  assert.match(text, /The developer set this default/);
+  assert.match(text, /replaces step 2 of "Working as a team" when `\/change-impact --size` is confident/);
+  assert.match(text, /Say in your reply which you chose, single or team, and why/, "it always says which, and why");
+  assert.match(text, /not confident or cannot size the task, step 2 stands: ask/, "an unclear task still asks");
+  assert.match(source("playbook"), /^2\. .*"Single agent or team\?"/m, "the step it names is the one that asks");
+  assert.match(flat("team-skill"), /"Choosing single or team without asking"/, "the skill accepts a team chosen that way");
+  // ADR 0019: asking is the default. Nothing appends this block without a yes of its own.
+  const setup = readFileSync(join(REPO, "skills", "setup-repo", "TEAM.md"), "utf8").replace(/\s*\n\s*/g, " ");
+  assert.match(setup, /off by default/);
+  assert.match(setup, /its own unticked line/);
+  const both = render("playbook") + "\n" + render("team-choice");
+  assert.deepEqual(findingsFor(allRendered(), { playbook: both }), [], "and the two blocks together pass the checker");
+});
+
+test("a criterion has an ID from the plan to the test and the report (#737)", () => {
+  assert.match(flat("project-manager"), /`AC-<slug>-<n>`/);
+  assert.match(flat("project-manager"), /Never renumber or reuse an ID/);
+  assert.match(flat("tester"), /put that ID in the name of the test/);
+  assert.match(flat("team-skill"), /each criterion ID with the test that proves it or "no test"/);
+});
+
+test("a plan says which intent it was built on, a stale one is asked about, and nobody edits the intent (#738)", () => {
+  const line = "`Built on: intent/<name>.md @ <commit>`";
+  assert.ok(flat("architect").includes(line));
+  const skill = flat("team-skill");
+  assert.ok(skill.includes(line));
+  assert.match(skill, /ask whether the plan still holds\. Build nothing until they answer/);
+  assert.match(skill, /`## Not yet decided`/);
+  assert.match(flat("architect"), /not yours to reinterpret/);
+
+  // The command the skill prints, on a real history: silent while the intent stands, a commit once it moved.
+  const command = /run `(git log [^`]+)`/.exec(skill)[1];
+  const root = tempDir("cortex-team-intent-");
+  const git = (...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", ...args], { cwd: root, encoding: "utf8" }).trim();
+  git("init", "-q");
+  mkdirSync(join(root, "intent"));
+  const save = (text) => { writeFileSync(join(root, "intent", "refund.md"), text); git("add", "-A"); git("commit", "-qm", text.trim()); };
+  save("one\n");
+  const built = git(...flat("architect").match(/`git (log -1 [^`]+)`/)[1].replace("<name>", "refund").split(" "));
+  const run = () => git(...command.replace("<commit>", built).replace("<name>", "refund").split(" ").slice(1));
+  assert.equal(run(), "");
+  save("two\n");
+  assert.match(run(), /two/);
+});
+
+test("a stuck task is recorded only on a yes, and the tier reaches the developer (#722, #732)", () => {
+  const skill = flat("team-skill");
+  assert.match(skill, /On a yes, load Cortex's `\/resume-work` skill and have it record the failure\. On a no, write nothing/);
+  assert.match(skill, /names a risk tier, tell the developer the tier, the row it cites and who reviews it/);
+  assert.match(skill, /tier 3 plan says how the change is rolled back/);
 });

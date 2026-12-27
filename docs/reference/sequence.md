@@ -105,9 +105,9 @@ Plain `SKILL.md` files in `skills/`. Say "run my personal-setup skill" in Cowork
 or refreshes a skill that changed. `--check` reports the drift without writing.
 
 The README lists the five rituals a codebase user runs most, as a declared subset that states its
-own size and the total. The complete table — every ritual, when to run it, and the notes on which
-pairs are *not* interchangeable — lives in [`AGENTS.md`](../../AGENTS.md#the-rituals) and is the single
-source of truth. The README used to carry a second table of 20 rows that read as the list. Ten
+own size and the total. The complete table — every ritual and when to run it — lives in
+[`AGENTS.md`](../../AGENTS.md#the-rituals) and is the single source of truth. Which pairs are *not*
+interchangeable is in [`references/choosing-a-ritual.md`](../../references/choosing-a-ritual.md). The README used to carry a second table of 20 rows that read as the list. Ten
 skills were missing from it and nothing caught that, because a partial copy and a complete one look
 identical until you count them. A subset that says it is a subset cannot drift that way; one that
 does not, always does.

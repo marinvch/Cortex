@@ -12,8 +12,11 @@ import { buildIndex } from "./lib/build.mjs";
 import { loadParsers } from "./lib/parsers.mjs";
 import { symbolCache, symbolsLine } from "./lib/symbol-cache.mjs";
 import { nextLine } from "./lib/next.mjs";
+import { unfollowedLine } from "./lib/imports.mjs";
 import { ensureGeneratedFileDir } from "./lib/generated.mjs";
 import { defaultIndexPath, generatedNotice, openTarget } from "./lib/open.mjs";
+import { unreadCount, unreadLines } from "./lib/walk.mjs";
+import { unknownTypesLine } from "./lib/langs.mjs";
 
 // This command WRITES the index, so it never reads one — `index: "none"`. Everything else about
 // opening a target (the flag allowlist, the root check, the default path) is lib/open.mjs's.
@@ -38,7 +41,7 @@ const hadCortex = existsSync(join(root, ".cortex"));
 const index = buildIndex(root, { parsers, symbolCache: cache });
 
 const gen = ensureGeneratedFileDir(root, out);
-if (!hadCortex) gen.created = true;
+if (!hadCortex) gen.created = existsSync(join(root, ".cortex"));
 writeFileSync(out, JSON.stringify(index, null, 2));
 cache?.prune();
 
@@ -59,16 +62,22 @@ if (args.json) {
   // gets its own line: telling its reader that tracking a file indexes it would be false.
   const rows = (keep) =>
     s.skipped
-      .filter((k) => keep(k.dir === "vendor"))
+      .filter(keep)
       .map((k) => `${k.files} file${k.files === 1 ? "" : "s"} under ${k.dir}/`)
       .join(", ");
-  const skipped = rows((vendor) => !vendor);
-  const vendor = rows((vendor) => vendor);
+  const skipped = rows((k) => k.dir !== "vendor" && !k.why);
+  const vendor = rows((k) => k.dir === "vendor");
+  const generated = rows((k) => k.why === "generated");
   process.stdout.write(
-    `Indexed ${s.files} files (${s.lines.toLocaleString()} lines), ${s.edges} imports, ${s.tests} tests\n` +
+    `Indexed ${s.files} files (${s.lines.toLocaleString("en-US")} lines), ${s.edges} imports, ${s.tests} tests\n` +
       (skipped ? `Skipped by name: ${skipped} — git-tracked files there are indexed as source\n` : "") +
       (vendor ? `Vendored by default: ${vendor} — \`vendor/** -linguist-vendored\` in .gitattributes indexes it as your own\n` : "") +
+      (generated ? `Left out as build output: ${generated} — \`-linguist-generated\` on that path in .gitattributes indexes it as source\n` : "") +
+      (unreadCount(index) ? `Not read, so not in the index: ${unreadCount(index)} file${unreadCount(index) === 1 ? "" : "s"}. ${unreadLines(index, 5).join("; ")}\n` : "") +
+      // The import count above is a floor, and this is by how much, where the source says so.
+      (unfollowedLine(index) ? `${unfollowedLine(index)}\n` : "") +
       `Languages: ${top}\n` +
+      (unknownTypesLine(index) ? `${unknownTypesLine(index)} — no imports or tests were read in them\n` : "") +
       `Areas: ${index.areas.length}\n` +
       // Areas are directories; layers come from the import graph. Both are printed because a reader
       // shown only one will assume it is the other — which is exactly what the old field name did.

@@ -55,7 +55,9 @@ Out of scope:
 
 ## Installing safely
 
-Install Cortex as a Claude Code plugin, or from a clone of a **tagged release**. Do not pipe a
+Install Cortex as a Claude Code plugin, or from a clone of a **tagged release**. A team or an
+organisation can pin the plugin to a commit it has reviewed
+([for administrators](docs/reference/administrators.md)). Do not pipe a
 script from `master` into a shell: it runs whatever the branch holds at that minute. The workflows
 `/setup-repo` stamps pin Cortex to a release and verify its code against a digest taken at stamp time
 ([ADR 0028](docs/adr/0028-stamped-ci-verifies-cortex-by-content-digest.md)), and install Claude Code

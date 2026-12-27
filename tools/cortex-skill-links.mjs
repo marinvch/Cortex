@@ -20,6 +20,7 @@
 // What is not: a link inside a code fence or a code span, which is an example of what a ritual
 // writes into someone else's repo; a URL; and a target holding a placeholder (`<`, `{`, `$`).
 
+import "../core/stdout.js";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";

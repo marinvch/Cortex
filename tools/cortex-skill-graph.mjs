@@ -15,6 +15,7 @@
 // held. It reads the skill bodies rather than a maintained list, because a maintained list of edges
 // is a second copy and second copies drift — that is the whole argument this file exists to enforce.
 
+import "../core/stdout.js";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -142,7 +143,7 @@ if (asJson) {
 } else {
   const width = Math.max(...[...graph.keys()].map((n) => n.length)) + 1;
   console.log(`\n${graph.size} rituals — in / out, then what each one reaches\n`);
-  for (const [name, node] of [...graph].sort((a, b) => a[0].localeCompare(b[0]))) {
+  for (const [name, node] of [...graph].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))) {
     const counts = `${String(node.in.length).padStart(2)} ← → ${String(node.out.length).padEnd(2)}`;
     const reaches = node.out.map((n) => "/" + n).join(" ") || "—";
     console.log(`  /${name.padEnd(width)} ${counts}  ${reaches}`);

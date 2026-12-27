@@ -35,7 +35,7 @@ node "${CLAUDE_PLUGIN_ROOT}/index/cortex-next.mjs" . --line
 
 `/setup-repo evals` and `/setup-repo bands` are what `cortex-next.mjs` names once the first pass is done. Run
 steps 1–4 as usual, then take only that row from `missing`. Playback and confirmation are still
-one each, and step 7's rules still apply.
+one each, and the rules in [APPLY.md](APPLY.md) and [CLOSE.md](CLOSE.md) still apply.
 
 - **`evals`**: ask for one to three real tasks the team finished recently. Each becomes
   `evals/cases/<name>/prompt.md` plus an `accept.sh` that checks the result. If there are none yet,
@@ -77,8 +77,11 @@ run `/setup-repo` interactively once and answer **Yes, and allow Claude to edit 
 .claude folder for this session**. `bypassPermissions` also writes them, and the docs confine it to
 isolated containers and VMs — it is never Cortex's default.
 
+**The questions in [ASK.md](ASK.md) are skipped.** They go into the brief as *Open questions*, test and build
+are not run, and the commands are marked `not verified`, unless the prompt answered them.
+
 **A refused write does not stop the run.** Everything outside `.claude/` still lands and the install
-reads as finished, which is why step 8 reads the result off disk. Every row still `missing` with a
+reads as finished, which is why step 8 ([CLOSE.md](CLOSE.md)) reads the result off disk. Every row still `missing` with a
 non-empty `protectedWrites` is named, with the sentence *Claude Code's protected-path check refused
 these* and the command above; check `.claude/skills/` for the skills you wrote the same way. Reporting
 it as written is the failure; so is reporting it as declined.

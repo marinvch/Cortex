@@ -168,3 +168,107 @@ test("the name-list rule does not blind the scanner to real values", () => {
     assert.ok(scan(`token = "${v}"`).length >= 1, `missed an assigned secret: ${redact(v)}`);
   }
 });
+
+// F1 of the 3.3.0 audit: 16 of these 19 shapes used to pass. Assembled at runtime, as above.
+const BODY = fake("A1b2C3d4E5f6", "G7h8I9j0K1l2", "M3n4O5p6");
+const PASS = fake("Sup3r", "S3cret", "Value99");
+const missedBefore = {
+  "GitHub fine-grained token": fake("github", "_pat_", "11ABCDEFG0", BODY, "_", BODY, BODY),
+  "GitLab token": fake("gl", "pat-", BODY.slice(0, 20)),
+  "npm token": fake("np", "m_", BODY, "abcd"),
+  "Stripe webhook secret": fake("wh", "sec_", BODY),
+  "SendGrid key": fake("S", "G.", BODY.slice(0, 22), ".", BODY, "abcdefghijk"),
+  "Slack app token": fake("xa", "pp-1-", "A0123456789-", "1234567890123-", BODY),
+  "Slack webhook": fake("https://hooks.", "slack.com/services/", "T01234567/B01234567/", BODY.slice(0, 24)),
+  "Google OAuth secret": fake("GOC", "SPX-", BODY.slice(0, 28)),
+  "Hugging Face token": fake("h", "f_", BODY, "ab"),
+  "Telegram bot token": fake("123456789", ":AA", BODY, "x"),
+  "encrypted private key": fake("-----BEGIN ", "ENCRYPTED ", "PRIVATE KEY-----"),
+  "PGP private key": fake("-----BEGIN ", "PGP ", "PRIVATE KEY BLOCK-----"),
+  "unquoted env": `DB_PASSWORD=${PASS}`,
+  "exported env": `export API_TOKEN=${PASS}`,
+  "env, a passphrase with no digit": "AUTH_SECRET=correcthorsebattery",
+  "env in a CRLF file": `A=1\r\nDB_PASSWORD=${PASS}\r\nB=2\r\n`,
+  "short env name": `DB_PASS=${PASS}`,
+  "unquoted YAML": `db:\n  password: ${PASS}\n`,
+  "YAML with a comment": `password: ${PASS} # rotate me`,
+  "YAML, dashes": "password: hunter2-real-value",
+  "a digits-only password": "password: 8361920475",
+  "properties": `spring.datasource.password=${PASS}`,
+  "npmrc": `//registry.example.com/:_authToken=${BODY}`,
+  "unquoted AWS secret": `aws_secret_access_key = ${fake("wJalrXUtnFEMI/K7MDENG", "/bPxRfiCYzzzzKEYabcd")}`,
+  "quoted JSON key": `{"password": "${PASS}"}`,
+  "quoted JSON key, no digit": '{"password": "correcthorsebattery"}',
+  "JSON inside a string": `"{\\"password\\": \\"${PASS}\\"}"`,
+  "subscript": `os.environ["API_TOKEN"] = "${PASS}"`,
+  "typed constant": `const token: string = "${PASS}";`,
+  "Go": `password := "${PASS}"`,
+  "Ruby hash": `"password" => "${PASS}"`,
+  "in a sentence": `Set DB_PASSWORD=${PASS} before you start it.`,
+  "in a command": `docker run -e DB_PASSWORD=${PASS} app`,
+  "in a query": `GET /v1?access_token=${BODY}&page=2`,
+  "Maven settings": `<password>${PASS}</password>`,
+  "begins with test": `password = "${fake("testPr0d", "S3cret!77")}"`,
+  "begins with none": `password = "${fake("None5hall", "Pass!77")}"`,
+  "a template beside a real value": `password = "${PASS}${"$"}{SUFFIX}"`,
+  "URL with a template host": fake("postgres://admin:", PASS, "@", "$", "{DB_HOST}/app"),
+  "URL with no user": fake("redis://:", PASS, "@cache.internal:6379"),
+  "URL whose password holds a colon": fake("amqp://svc:", "a1b2:c3d4", "@mq.internal/"),
+  "basic auth": fake("Authorization: Basic ", Buffer.from(`admin:${PASS}`).toString("base64")),
+};
+
+test("catches the credential shapes the first scanner missed, once each, and shows none of the value", () => {
+  for (const [name, text] of Object.entries(missedBefore)) {
+    const found = scan(text);
+    assert.equal(found.length, 1, `${name}: ${found.length} findings`);
+    for (const secret of [PASS, BODY, "hunter2-real-value", "correcthorsebattery", "8361920475"]) {
+      assert.ok(!found[0].match.includes(secret), `${name}: the finding echoed the value`);
+    }
+  }
+});
+
+test("one secret matched by two rules is one finding, under the more specific name", () => {
+  assert.deepEqual(scan(`GH_TOKEN="${GH_TOKEN}"`).map((f) => f.kind), ["GitHub token"]);
+  assert.deepEqual(scan(ANTHROPIC_KEY).map((f) => f.kind), ["Anthropic key"]);
+  assert.equal(scan(`a: ${GH_TOKEN}\nb: ${GH_TOKEN}`).length, 2, "two places are two findings");
+});
+
+test("a real value after a rejected one is still found", () => {
+  assert.equal(scan(`token: string, password=${PASS}`).length, 1);
+  assert.equal(scan(`password=\nDB_PASSWORD=${PASS}`).length, 1);
+  assert.equal(scan(`TOKEN=$OTHER\nSECRET=<fill-in>\nPASSWORD=${PASS}\n`)[0].line, 3);
+});
+
+test("scanning a long line of one shape does not take quadratic time", () => {
+  for (const unit of ["a", "token", "password=", "a.b-", "://", "secret: ", "<password>", "x:"]) {
+    const text = unit.repeat(Math.ceil(60_000 / unit.length));
+    const t0 = performance.now();
+    scan(text);
+    const ms = performance.now() - t0;
+    assert.ok(ms < 5_000, `${JSON.stringify(unit)} took ${Math.round(ms)} ms`);
+  }
+});
+
+test("catches a password in Markdown, in a cased script other than Latin, and in a Docker config", () => {
+  const login = Buffer.from(`admin:${PASS}`).toString("base64");
+  const cyrillic = "\u041f\u0430\u0440\u043e\u043b\u0430" + "1234" + "\u0442\u0430\u0439\u043d\u0430";
+  for (const text of [
+    `- **Password:** ${PASS}`,
+    `**password**: \`${PASS}\``,
+    `__token__: ${PASS}`,
+    `DB_PASSWORD=${cyrillic}`,
+    `password: ${cyrillic}`,
+    `{"password": "${cyrillic}"}`,
+    `{"auths": {"registry.example.com": {"auth": "${login}"}}}`,
+    `_auth=${login}`,
+  ]) {
+    const found = scan(text);
+    assert.equal(found.length, 1, text.replace(PASS, "...").replace(login, "..."));
+    assert.ok(![PASS, cyrillic, login].some((s) => found[0].match.includes(s)), "the finding echoed the value");
+  }
+});
+
+test("a quoted value beginning with my- is still an assigned secret, as it was before the rewrite", () => {
+  // Real code signs with literals like these; only an unquoted `KEY=my_api_key` is read as a hint.
+  for (const v of ["my-jwt-secret-value", "my-webhook-secret"]) assert.equal(scan(`const secret = "${v}"`).length, 1, v);
+});

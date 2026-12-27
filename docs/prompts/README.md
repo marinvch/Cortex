@@ -1,13 +1,12 @@
 # docs/prompts/
 
-Optimized prompts, one file per sharpened ask, written by `/clarify-request`.
+**Retired.** `/clarify-request` used to save the prompts it sharpened here, one file each. It now saves
+them to `.cortex/index/prompts/YYYY-MM-DD-<slug>.md` in the repo you are working in, and only where git
+ignores that path: a real prompt names clients, repos and plans, and this folder is ignored in Cortex's own
+checkout only, not in yours.
 
-Filename: `YYYY-MM-DD-<slug>.md` — slug is kebab-case from the optimized prompt.
+Files already here stay yours and stay ignored (`docs/prompts/*` in `.gitignore`). Nothing reads them, so
+delete them when you like.
 
-**These files are gitignored.** Real prompts name real clients, repos, and plans, so they stay on
-your machine — only this README is committed, so a fork inherits the convention and none of the
-content. See the privacy rule in `AGENTS.md`.
-
-Each file records the raw prompt, the clarifying questions and answers, and the final optimized
-prompt. Over time the folder becomes a corpus for tuning the vagueness threshold in
+The records are what to look at before tuning the vagueness threshold in
 `.claude/hooks/optimize-prompt.mjs`.

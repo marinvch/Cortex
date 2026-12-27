@@ -48,11 +48,18 @@
 // marketplaces and plugins auto-update"). So it is written only on a NEW cortex entry. An entry
 // already there keeps its `autoUpdate` — true, false or absent — because that was someone's call.
 
+//
+// A pin is a separate choice too (`pinSource`): the documented `ref` on the marketplace source, a
+// branch, a tag or a full commit SHA (plugins/marketplace-reference, "Fields by type"). Cortex's own
+// marketplace lists the plugin by a path inside itself, so the marketplace's ref decides the
+// plugin's code as well, and no second pin on the plugin entry is needed. Like `autoUpdate` it is
+// written on a NEW cortex entry only.
+
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { WORK, resolveProfile } from "../../core/profile.js";
-import { CONNECTOR_REL, DEFAULT_MARKETPLACE_SOURCE, cloneUrl, connectorSource, resolveSource } from "../../core/source.js";
+import { CONNECTOR_REL, DEFAULT_MARKETPLACE_SOURCE, SourceRefused, cloneUrl, connectorSource, resolveSource } from "../../core/source.js";
 import { insertUnder, skipWs, textStyle } from "../../core/json-text.js";
 
 export const SETTINGS_REL = ".claude/settings.json";
@@ -99,7 +106,7 @@ export function teamServed(root, env = process.env) {
     // as the team said every repo of a real workspace belonged to a team named after itself.
     let team = null;
     try {
-      const c = JSON.parse(readFileSync(join(root, ...CONNECTOR_REL.split("/")), "utf8"));
+      const c = JSON.parse(readFileSync(join(root, ...CONNECTOR_REL.split("/")), "utf8").replace(/^\uFEFF/, ""));
       team = typeof c?.team === "string" && c.team.trim() ? c.team : null;
     } catch {
       // A connector that does not parse is still someone connecting this repo to a team.
@@ -126,6 +133,33 @@ export function teamServed(root, env = process.env) {
 export function sharedPluginSource(root, { argument = null, env = process.env } = {}) {
   const r = resolveSource({ argument, env, connector: connectorSource(root) });
   return { ...r, cloneUrl: cloneUrl(r.source) };
+}
+
+// --- the pin --------------------------------------------------------------------------------------------
+
+const FULL_SHA = /^[0-9a-f]{40}$/;
+
+/** Is this ref a commit, which never moves, rather than a branch or a tag, which can? */
+export const isCommitRef = (ref) => FULL_SHA.test(ref ?? "");
+
+// What `git check-ref-format` refuses in a branch or tag name, plus a leading `-`, which a git
+// command line would read as an option. Letters of any script are fine: git allows them.
+const BAD_REF = /[\s\u0000-\u001f\u007f~^:?*[\\]|\.\.|\/\/|@\{|^[-/]|\/$|\.$|(?:^|\/)\.|\.lock(?:\/|$)|^@$/;
+
+/**
+ * The same marketplace source with `ref` set to a branch, a tag or a full commit SHA; the source
+ * unchanged when `ref` is null. Throws `SourceRefused` for a ref nothing could check out, for a
+ * shortened or upper-case commit, which Claude Code would look up as a branch, and for a local path,
+ * which has no refs.
+ */
+export function pinSource(source, ref) {
+  if (ref === null || ref === undefined) return source;
+  if (source.source === "directory") throw new SourceRefused("--ref cannot pin a local path; it names a branch, tag or commit of a git source");
+  if (!ref.trim() || BAD_REF.test(ref)) throw new SourceRefused(`--ref ${JSON.stringify(ref.slice(0, 80))} is not a branch, a tag or a commit`);
+  if (!isCommitRef(ref) && /^[0-9a-f]{7,40}$/i.test(ref) && /\d/.test(ref) && /[a-f]/i.test(ref)) {
+    throw new SourceRefused(`--ref ${ref} looks like a commit; give the full 40-character lower-case SHA (git rev-parse <commit>)`);
+  }
+  return { ...source, ref };
 }
 
 // --- what is on disk ----------------------------------------------------------------------------------
@@ -171,25 +205,26 @@ function autoUpdateOutcome(wants, autoUpdate) {
 }
 
 /**
- * `{ settings: "absent" | "ok" | "unreadable", served, problem, missing, autoUpdate }` for this
+ * `{ settings: "absent" | "ok" | "unreadable", served, problem, missing, autoUpdate, ref }` for this
  * repo's `.claude/settings.json`. `served` is both entries present, with any value. `missing` names
  * what a merge would add, as `key.name`. `autoUpdate` is the cortex entry's own Boolean, or null
- * when there is no entry or it sets none.
+ * when there is no entry or it sets none. `ref` is the branch, tag or commit that entry is pinned to,
+ * or null.
  */
 export function sharedPluginStatus(root) {
   const abs = join(root, ...SETTINGS_REL.split("/"));
   if (!existsSync(abs)) {
-    return { settings: "absent", served: false, problem: null, missing: WANTS.map((w) => `${w.keys[0]}.${w.name}`), autoUpdate: null };
+    return { settings: "absent", served: false, problem: null, missing: WANTS.map((w) => `${w.keys[0]}.${w.name}`), autoUpdate: null, ref: null };
   }
   try {
     const wants = plan(parseSettings(readFileSync(abs, "utf8")));
     const missing = wants.filter((w) => !w.present).map((w) => `${w.key}.${w.name}`);
     const m = wants.find((w) => w.marketplace).existing;
     const autoUpdate = isObject(m) && typeof m.autoUpdate === "boolean" ? m.autoUpdate : null;
-    return { settings: "ok", served: missing.length === 0, problem: null, missing, autoUpdate };
+    return { settings: "ok", served: missing.length === 0, problem: null, missing, autoUpdate, ref: typeof m?.source?.ref === "string" ? m.source.ref : null };
   } catch (e) {
     if (e.code !== "settings_unreadable") throw e;
-    return { settings: "unreadable", served: false, problem: e.message, missing: [], autoUpdate: null };
+    return { settings: "unreadable", served: false, problem: e.message, missing: [], autoUpdate: null, ref: null };
   }
 }
 

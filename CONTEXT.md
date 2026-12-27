@@ -249,6 +249,26 @@ a commit that names no key is invisible to it.
 _Avoid_: "traceability" (it promises the whole chain), "ticket" for a mirrored story (a ticket is
 anything in a tracker; a story is what the mirror holds).
 
+## Risk tier
+
+1, 2 or 3, set by the team per path in the `## Risk tiers` table of a repo's root `AGENTS.md`. A change has
+the highest tier it touches, and a path in no row is tier 1. It says **who should review** a change, in
+`REVIEW.md` § *Who reviews*. It never changes an exit code and is never inferred by a model.
+
+_Avoid_: "severity" (that is a finding's), "critical area" (a directory that deserves a scoped brief).
+
+## Criterion ID
+
+`AC-<slug>-<n>`: the name an acceptance criterion keeps from the plan or spec to the test that proves it.
+Never renumbered, never reused.
+
+## Recorded failure
+
+A task the agent team could not finish, kept in `.cortex/impossible/` after the developer's yes: the
+criteria, the red test, what was tried, the model and a diagnosis. **Open** until a later run passes.
+
+_Avoid_: "bug" (the code may be fine; the agent could not do the task).
+
 ---
 
 ## Related

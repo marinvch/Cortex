@@ -1,5 +1,5 @@
-import { resolve, sep } from "node:path";
-import { realpathSync } from "node:fs";
+import { dirname, join, resolve, sep } from "node:path";
+import { lstatSync, readlinkSync, realpathSync } from "node:fs";
 
 // The root has two names. `CORTEX_ROOT` is the one to set; `AI_OS_ROOT` is what every install made
 // before #552 carries in its MCP registration, and it is read for as long as those exist — no
@@ -45,9 +45,27 @@ export class OutsideRootError extends Error {
   }
 }
 
+// Where a link points when its target does not exist, or null when `absPath` is not a link. realpath
+// says ENOENT for a dangling link exactly as it does for a file nobody has created yet, and walking up
+// from one would judge the folder the link sits in while a write through it lands at the target.
+function danglingTarget(absPath) {
+  try {
+    if (!lstatSync(absPath).isSymbolicLink()) return null;
+  } catch (e) {
+    if (e?.code !== "ENOENT" && e?.code !== "ENOTDIR") throw e;
+    return null;
+  }
+  // A relative target is read from the real folder that holds the link.
+  return resolve(realpathSync(dirname(absPath)), readlinkSync(absPath));
+}
+
+// As many links as Linux follows before it calls a path a loop.
+const MAX_LINKS = 40;
+
 // Longest-existing-ancestor realpath so we can validate paths that don't exist yet.
 function realpathOfNearestExisting(absPath) {
   let cur = absPath;
+  let links = 0;
   // Walk up until realpathSync succeeds (a create target may not exist yet).
   // eslint-disable-next-line no-constant-condition
   while (true) {
@@ -63,6 +81,12 @@ function realpathOfNearestExisting(absPath) {
       // that fails open on a path it cannot read is worse than no guard. Rethrow instead,
       // so the caller sees the real error rather than a false pass.
       if (e?.code !== "ENOENT" && e?.code !== "ENOTDIR") throw e;
+      const target = danglingTarget(cur);
+      if (target !== null) {
+        if (++links > MAX_LINKS) throw Object.assign(new Error("too many links"), { code: "ELOOP" });
+        cur = target;
+        continue;
+      }
       const parent = resolve(cur, "..");
       if (parent === cur) return cur; // filesystem root
       cur = parent;
@@ -70,6 +94,13 @@ function realpathOfNearestExisting(absPath) {
   }
 }
 
+/**
+ * `relPath` as an absolute path under `root`, or `OutsideRootError`.
+ *
+ * The real paths are what is judged. What comes back is under the root as the caller wrote it: a caller
+ * takes `relative(root, result)`, and with a root reached through a link (macOS's /var is one) a result under
+ * the real folder made that `../../private/var/...`, which git refuses to add.
+ */
 export function resolveInRoot(root, relPath) {
   const realRoot = realpathSync(root);
   const candidate = resolve(realRoot, relPath);
@@ -78,5 +109,6 @@ export function resolveInRoot(root, relPath) {
   if (guard !== realRoot && !guard.startsWith(withSep)) {
     throw new OutsideRootError(relPath);
   }
-  return candidate;
+  if (candidate === realRoot) return resolve(root);
+  return candidate.startsWith(withSep) ? join(resolve(root), candidate.slice(withSep.length)) : candidate;
 }

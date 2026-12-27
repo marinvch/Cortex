@@ -18,7 +18,7 @@ installer copied into other repos — so it keeps its own copy of the slug rule,
 ## `cortex-init.sh` — install a codebase brain into any repo
 
 Run one command inside a target repo and it scaffolds an `AGENTS.md` + agent shims
-(Claude/Gemini/Copilot/Cursor) + dev-cycle skills + `docs/decisions.md`.
+(Claude/Gemini/Copilot/Cursor) + dev-cycle skills. Decisions go in `docs/adr/`, one file each, which it does not create.
 
 ```bash
 # from a clone of Cortex, inside the target repo:
@@ -63,7 +63,7 @@ bash tools/cortex-init.sh --yes
    `ai-os` that runs Cortex's own `mcp/server.js` is a current registration, not the engine.
 3. **Suggests skills** for the stack (e.g. React → `vercel-react-best-practices`).
 4. **Scaffolds** into the current repo only (existing files → `*.bak`): `AGENTS.md` (source of
-   truth), shims, `.claude/skills/plan-feature` + `investigate-bug`, `docs/decisions.md`.
+   truth), shims, `.claude/skills/plan-feature` + `investigate-bug`.
 
 ### Safety on re-run / brownfield
 - Never clobbers a curated `AGENTS.md` (writes `AGENTS.generated.md` to diff); curated shims kept.
@@ -219,7 +219,7 @@ node tools/cortex-claude-docs.mjs --check          # exit 1 if a rule went stale
                                                    #      3 if an index lists a page not seen before
 node tools/cortex-claude-docs.mjs --json
 node tools/cortex-claude-docs.mjs --accept         # record every page now published as seen
-node tools/cortex-claude-docs.mjs --pages <dir>    # read <dir>/<page>.md, llms.txt, platform-llms.txt and blog.html
+node tools/cortex-claude-docs.mjs --pages <dir>    # read <dir>/<page>.md, llms.txt, platform-llms.txt, claude-llms.txt and blog.html
                                                    #      instead of the network
 node tools/cortex-claude-docs.mjs --seen <file>    # the seen-list to read and write
 ```
@@ -240,6 +240,10 @@ reference, so three sections are watched and the rest ignored: `agents-and-tools
 `build-with-claude/prompt-engineering/` and `test-and-evaluate/`. Those are the pages Cortex's
 skills and authoring rules rest on. If the index reads but holds no page in any of the three, the
 sections were renamed, and that is reported as unread instead of as nothing new.
+
+A fourth is `claude.com/docs/llms.txt`, the product docs: the pages on submitting a plugin, on what an
+organisation can block, and on plugins in Claude Desktop and Claude Tag. It is watched by section on
+the same terms; `CLAUDE_SECTIONS` in the script is the list.
 
 Maintainer-only: the daily
 `claude-docs.yml` workflow runs it and opens a `docs-drift` issue. [ADR
@@ -333,6 +337,22 @@ Gemini CLI and Codex, with placeholders where a path goes). Each release attache
 
 `tools/test/cortex-pack.test.sh` pins each pack's contents, builds twice and compares, and fails
 each point of the portable definition on a fixture.
+
+## `cortex-plugin-build.mjs` — the plugin without the rest of the repository
+
+An install copies the whole repository, because the marketplace entry's source is `./`. This assembles
+only what an installed plugin uses, for an organisation that reviews and hosts its own copy.
+
+```bash
+node tools/cortex-plugin-build.mjs --out ../cortex-plugin   # a new or empty folder outside this repo
+node tools/cortex-plugin-build.mjs --check                  # build in memory and judge it; writes nothing
+node tools/cortex-plugin-build.mjs --list                   # the files it would hold
+```
+
+It copies the files git tracks, as they are on disk, so build from a clean checkout of a release; it
+warns when a tracked file has uncommitted changes. The header says what goes in. It
+refuses to write a build with 512 files or more, with a file of 256 KiB or more, or with a skill, agent or script naming a path that is not in it. Add a script a ritual runs and it
+ships by itself; a new maintainer-only script belongs in its `MAINTAINER` list.
 
 ## `cortex-site-facts.mjs` — the facts a public page states, read from source
 

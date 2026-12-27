@@ -19,6 +19,7 @@
 // a plugin install runs no build step. core/test/architecture.test.js does not walk tools/, so the
 // layering is untouched.
 
+import "../core/stdout.js";
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";

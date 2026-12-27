@@ -1105,7 +1105,7 @@ test("every hook script settings.hooks.json runs has a template, and the skill s
   const commands = Object.values(settings.hooks).flat().flatMap((m) => m.hooks.map((h) => h.command));
   const scripts = commands.map((c) => /\.claude\/hooks\/([^\s"']+)/.exec(c)?.[1]).filter(Boolean);
   assert.ok(scripts.length >= 2, `parsed only ${scripts.length} hook scripts from settings.hooks.json`);
-  const skill = fsRead(new URL("../../skills/setup-repo/SKILL.md", import.meta.url), "utf8");
+  const skill = fsRead(new URL("../../skills/setup-repo/APPLY.md", import.meta.url), "utf8");
   for (const name of scripts) {
     assert.ok(fsExists(new URL(name, here)), `settings.hooks.json runs .claude/hooks/${name}, but templates/loop/${name} does not exist`);
     assert.ok(skill.includes(`| \`${name}\` |`), `the /setup-repo skill never says where ${name} lands`);
@@ -1124,7 +1124,7 @@ test("every hook command runs its script through bash, quoted — never relying 
   const scriptCommands = commands.filter((c) => /\.sh\b/.test(c));
   assert.ok(scriptCommands.length >= 2, "both hook scripts are found");
   for (const c of scriptCommands) {
-    assert.match(c, /^bash "\$\{CLAUDE_PROJECT_DIR\}\/\.claude\/hooks\/[\w.-]+\.sh"(?: \|\| exit 2)?$/, `hook command must be bash "<path>", got: ${c}`);
+    assert.match(c, /^bash "\$\{CLAUDE_PROJECT_DIR\}\/\.claude\/hooks\/[\w.-]+\.sh"(?: \|\| exit 2)?(?: # [\w ()]+)?$/, `hook command must be bash "<path>", got: ${c}`);
   }
 });
 
@@ -1141,6 +1141,16 @@ test("the verifier template cannot reach the editing tools", () => {
   assert.match(src, /Change nothing/);
 });
 
+test("the verifier's reply starts with a verdict a script can read, and names the case where it could not check", () => {
+  const src = fsRead(new URL("../../templates/loop/verifier.md", import.meta.url), "utf8");
+  assert.match(src, /first word of your reply is the verdict/i);
+  for (const word of ["PASS", "FAIL", "BLOCKED"]) assert.match(src, new RegExp(`^- \\*\\*${word}\\*\\*`, "m"), `${word} is defined`);
+  // BLOCKED exists so that a check that never ran cannot read as a pass.
+  assert.match(src, /never PASS/);
+  // /verify is Claude Code's own; Claude cannot start it, so the text must not tell the agent to.
+  assert.match(src, /`\/verify`[^.]*(you|developer|person) types?|only a person can start/i);
+});
+
 test("every template a row or the /setup-repo skill names exists on disk", () => {
   // `/setup-repo` applies from templates/loop/ in step 7, after the user has already said yes. A
   // renamed template would surface there — mid-apply, with half the chain written — rather than here.
@@ -1149,7 +1159,7 @@ test("every template a row or the /setup-repo skill names exists on disk", () =>
     if (!row.template) continue;
     assert.ok(fsExists(new URL(row.template, here)), `${row.id}: templates/loop/${row.template} is missing`);
   }
-  const skill = fsRead(new URL("../../skills/setup-repo/SKILL.md", import.meta.url), "utf8");
+  const skill = fsRead(new URL("../../skills/setup-repo/APPLY.md", import.meta.url), "utf8");
   const table = skill.slice(skill.indexOf("| Template | Lands at |"), skill.indexOf("**Never invent a command.**"));
   // Every code span in each row's first cell: one template, two, or the five team roles.
   const named = [...table.matchAll(/^\| (`[^|]+`) \|/gm)].flatMap((m) => [...m[1].matchAll(/`([^`]+)`/g)].map((x) => x[1]));
@@ -1208,26 +1218,47 @@ test("agent-evals.yml, stamped, parses as a workflow with every field a job need
   assert.equal(install.env?.DISABLE_AUTOUPDATER, "1", "and the run stays on the version reviewed");
   assert.doesNotMatch(fsRead(new URL("../../templates/loop/agent-evals.yml", import.meta.url), "utf8"), /curl[^\n]*\|\s*(ba)?sh/, "nothing is piped into a shell");
 
-  const cases = job.steps.find((s) => /claude -p/.test(s.run ?? ""));
-  assert.ok(cases, "a step runs the cases");
-  assert.equal(cases.env?.ANTHROPIC_API_KEY, "${{ secrets.ANTHROPIC_API_KEY }}");
-  const run = cases.run;
+  const claude = job.steps.filter((s) => /claude -p/.test(s.run ?? ""));
+  assert.ok(claude.length >= 2, "steps run the case and continue it");
   // The test command as a prefix rule: an exact rule denies `./mvnw test -Dtest=OneTest`.
-  assert.match(run, /--allowedTools "Read,Edit,Bash\(\.\/mvnw test \*\)"/);
-  assert.match(run, /--permission-mode dontAsk/, "anything not allowed is denied, never left waiting on a prompt");
-  // --bare skips CLAUDE.md, skills and hooks — the very configuration these cases regress.
-  assert.doesNotMatch(run, /--bare/);
-  assert.match(run, /bash "\$dir\/accept\.sh"/, "accept.sh runs through bash, so a missing executable bit cannot fail it");
-  assert.match(run, /shopt -s nullglob/, "an empty evals/cases/ is not iterated as a literal glob");
-  assert.match(run, /-z "\$\{ANTHROPIC_API_KEY:-\}"/, "a run without the secret (a fork's PR) is skipped, not failed");
-  assert.doesNotMatch(run, /set -e/, "one failing case must not abort the cases after it");
-  assert.match(run, /reset --hard/, "each case starts from the committed tree, not the last case's edits");
+  assert.equal(wf.env.TEST_RULE, "Bash(./mvnw test *)");
+  // A model by its full name: an alias moves to a newer model and changes what a case tests.
+  assert.match(wf.env.MODEL, /^claude-[a-z]+-\d/);
+  for (const [k, max] of [["MAX_TURNS", 200], ["MAX_BUDGET_USD", 20]]) assert.ok(Number(wf.env[k]) > 0 && Number(wf.env[k]) <= max, `${k} is ${wf.env[k]}`);
+  for (const { run } of claude) {
+    assert.match(run, /--allowedTools "Read,Edit,\$TEST_RULE"/);
+    assert.match(run, /--permission-mode dontAsk/, "anything not allowed is denied, never left waiting on a prompt");
+    assert.match(run, /--model "\$MODEL" --max-turns "\$MAX_TURNS" --max-budget-usd "\$MAX_BUDGET_USD"/, "every run is capped");
+    // --bare skips CLAUDE.md, skills and hooks — the very configuration these cases regress.
+    assert.doesNotMatch(run, /--bare/);
+  }
+  assert.match(claude[0].run, /SessionStart/, "and the first run proves it was not bare, rather than trusting -p's default");
+
+  // The key reaches the steps that run Claude and nothing else: accept.sh is the pull request's code.
+  const steps = Object.values(wf.jobs).flatMap((j) => { assert.equal(j.env?.ANTHROPIC_API_KEY, undefined); return j.steps; });
+  assert.equal(wf.env.ANTHROPIC_API_KEY, undefined);
+  for (const s of steps) {
+    const runsClaude = /claude -p/.test(s.run ?? "");
+    assert.equal(s.env?.ANTHROPIC_API_KEY, runsClaude ? "${{ secrets.ANTHROPIC_API_KEY }}" : undefined, s.name ?? s.uses);
+    if (runsClaude) {
+      assert.equal(s.env.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB, "1", "nor does it reach the commands and hooks Claude starts");
+      assert.doesNotMatch(s.run, /(bash|sh) "[^"]*accept\.sh"/, `${s.name} runs accept.sh beside the key`);
+    }
+  }
+  const judges = job.steps.filter((s) => /accept\.sh" "\$out"/.test(s.run ?? ""));
+  for (const j of judges) assert.match(j.run, /if bash "evals\/cases\/\$CASE\/accept\.sh"/, "accept.sh runs through bash, so a missing executable bit cannot fail it");
+  assert.equal(judges.length, claude.length, "every run is judged");
+
+  const list = wf.jobs.list.steps.find((s) => s.id === "list");
+  assert.match(list.run, /shopt -s nullglob/, "an empty evals/cases/ is not iterated as a literal glob");
+  assert.equal(list.env.HAS_KEY, "${{ secrets.ANTHROPIC_API_KEY != '' }}", "a run without the secret (a fork's PR) is skipped, not failed");
+  assert.equal(job.strategy["fail-fast"], false, "one failing case must not stop the others");
   // A text-only end of turn is a report, so open work is continued — within the documented cap.
   const { limit } = await import("../../core/claude-code.js");
-  const cap = Number(run.match(/max_continuations=(\d+)/)?.[1]);
-  assert.ok(cap >= 1 && cap <= limit("model.agentic.continuation-cap"), `continuations capped at ${cap}, within the docs' "two or three"`);
-  assert.match(run, /claude -p "\$nudge" --continue/, "a continuation resumes the same session");
-  assert.match(run, /PARTIAL/, "a case still open after the cap is reported partial");
+  const continued = claude.filter((s) => /claude -p "\$nudge" --continue/.test(s.run));
+  assert.equal(continued.length, claude.length - 1, "a continuation resumes the same session");
+  assert.ok(continued.length >= 1 && continued.length <= limit("model.agentic.continuation-cap"), `continued at most ${continued.length} times, within the docs' "two or three"`);
+  assert.match(judges.at(-1).run, /PARTIAL/, "a case still open after the cap is reported partial");
 });
 
 test("an unfilled setup placeholder is a parse error, not a workflow that runs without its toolchain", async () => {
@@ -1243,7 +1274,7 @@ test("agent-evals.yml carries only the placeholders the /setup-repo skill tells 
   // Each appears once, where it is filled. A placeholder quoted in a comment would be "filled" too,
   // and the comment would then say the command is the placeholder.
   for (const name of found) assert.equal(src.split(`{{${name}}}`).length - 1, 1, `{{${name}}} appears more than once`);
-  const skill = fsRead(new URL("../../skills/setup-repo/SKILL.md", import.meta.url), "utf8");
+  const skill = fsRead(new URL("../../skills/setup-repo/APPLY.md", import.meta.url), "utf8");
   const row = skill.split("\n").find((l) => l.startsWith("| `agent-evals.yml`"));
   for (const name of found) assert.ok(row?.includes(name), `the skill's agent-evals.yml row does not say how to fill {{${name}}}`);
 });
@@ -1384,6 +1415,13 @@ test("cortex-review.yml, stamped, is a PR workflow that needs no secret and bloc
   assert.doesNotMatch(verify.run, /BLOCKING/, "a mismatch fails whether or not the review blocks");
   assert.doesNotMatch(stamped, /npm (ci|install)|setup-node/, "nothing is installed: index/ has no dependencies");
 
+  // The monthly run is one the repo asks for, and it never touches the pull request's half.
+  assert.ok("schedule" in wf.on && "workflow_dispatch" in wf.on);
+  assert.equal(job.if, "github.event_name != 'schedule' || vars.CORTEX_REVIEW_MONTHLY == 'true'", "off until the repository variable is set");
+  const steps = job.steps.filter((s) => /cortex-review\.mjs/.test(s.run ?? ""));
+  assert.deepEqual(steps.map((s) => s.if), ["github.event_name == 'pull_request'", "github.event_name != 'pull_request'"]);
+  assert.doesNotMatch(steps[1].run, /--since|--fix|git (push|commit)|gh /, "it reads every citation and changes nothing");
+
   const review = job.steps.find((s) => /cortex-review\.mjs/.test(s.run ?? ""));
   assert.equal(review.env?.BASE, "${{ github.event.pull_request.base.sha }}", "the diff is base...head of the PR");
   assert.equal(review.env?.BLOCKING, "${{ vars.CORTEX_REVIEW_BLOCKING }}", "blocking is a repository variable");
@@ -1400,7 +1438,7 @@ test("cortex-review.yml carries only the placeholders /setup-repo or the stamp a
   // CORTEX_SHA256 is the digest of the code it clones (docs/adr/0028), filled by the stamp act.
   assert.deepEqual(found, ["CORTEX_REF", "CORTEX_REPO", "CORTEX_SHA256"]);
   for (const name of found) assert.equal(src.split(`{{${name}}}`).length - 1, 1, `{{${name}}} appears once, where it is filled`);
-  const skill = fsRead(new URL("../../skills/setup-repo/SKILL.md", import.meta.url), "utf8");
+  const skill = fsRead(new URL("../../skills/setup-repo/APPLY.md", import.meta.url), "utf8");
   const row = skill.split("\n").find((l) => l.startsWith("| `cortex-review.yml`"));
   assert.ok(row?.includes("CORTEX_REF"), "the skill's cortex-review.yml row does not say how to fill {{CORTEX_REF}}");
   // {{CORTEX_REPO}} is filled by stampFile from the resolved source (stamps.test.mjs), not by the
@@ -1651,6 +1689,21 @@ test("has and filesIn answer for a missing directory, and filesIn sorts and filt
   assert.deepEqual(filesIn(root, "docs/none"), []);
   assert.deepEqual(filesIn(root, "docs/adr/0001-a.md"), [], "a file is not a directory of files");
   rmSync(root, { recursive: true, force: true });
+});
+
+test("every stamped guard that can refuse an action also refuses when it times out, and covers every tool that does it", () => {
+  // `|| exit 2` turns a crash or a missing script into a block. A timeout never reaches it: Claude Code
+  // lets the call through unless the hook sets onFailure: "block" (hooks reference). The field has no
+  // effect on Stop and TaskCompleted, so only PreToolUse is held to it.
+  const here = new URL("../../templates/loop/", import.meta.url);
+  const pre = [];
+  for (const name of readdirSync(here).filter((n) => /^settings\..*\.json$/.test(n))) {
+    for (const g of JSON.parse(fsRead(new URL(name, here), "utf8")).hooks?.PreToolUse ?? []) pre.push([name, g]);
+  }
+  assert.ok(pre.length >= 2, "found the stamped PreToolUse hooks");
+  for (const [name, g] of pre) for (const h of g.hooks) assert.equal(h.onFailure, "block", `${name}: ${h.command}`);
+  const edits = pre.find(([, g]) => g.hooks.some((h) => h.command.includes("protected-paths.sh")))[1];
+  assert.deepEqual(edits.matcher.split("|").sort(), ["Edit", "NotebookEdit", "Write"]);
 });
 
 test("the protected-paths guard blocks when its script is missing or crashes", () => {
@@ -1922,7 +1975,7 @@ test("other agents: the sequence holds the loop step open while the row is missi
 });
 
 test("other agents: /setup-repo, the README and the team page all say the row exists", () => {
-  const skill = fsRead(new URL("../../skills/setup-repo/SKILL.md", import.meta.url), "utf8");
+  const skill = fsRead(new URL("../../skills/setup-repo/APPLY.md", import.meta.url), "utf8");
   assert.match(skill, /`other-agents`/);
   assert.match(skill, /cortex-setup\.mjs/, "and that the writing is that script's, not the skill's");
   assert.match(skill, /CORTEX_HOME/);
@@ -2039,4 +2092,123 @@ test("other agents: a broken Codex setup on this machine does not stop the row's
   assert.equal(run.status, 0, run.stdout + run.stderr);
   assert.ok(JSON.parse(fsRead(join(root, ".vscode/mcp.json"), "utf8")).servers.cortex);
   for (const d of [root, home]) rmSync(d, { recursive: true, force: true });
+});
+
+// --- a byte-order mark, and an order that is the same on every machine -----------------------------
+
+// Windows PowerShell 5.1 and some editors save JSON with a UTF-8 byte-order mark, which JSON.parse
+// refuses. Every read here treated that as "declares nothing", so a repo lost its commands in silence.
+test("package.json and settings.json saved with a byte-order mark read the same as without one", () => {
+  const manifest = JSON.stringify({ scripts: { test: "node --test", lint: "eslint .", typecheck: "tsc" }, prettier: {}, dependencies: { prisma: "^5" } });
+  const settings = JSON.stringify({ hooks: { TaskCompleted: [{ hooks: [{ type: "command", command: 'bash "${CLAUDE_PROJECT_DIR}/.claude/hooks/run-tests.sh" || exit 2' }] }] } });
+  const facts = (bom) => {
+    const root = repo(({ put }) => {
+      put("package.json", bom + manifest);
+      put(".claude/settings.json", bom + settings);
+      put(".claude/hooks/run-tests.sh", "exit 0\n");
+    });
+    const s = readLoopState(root, null);
+    const out = {
+      commands: s.commands, fast: s.fastCheck, formatters: s.formatters, taskTests: s.taskTests,
+      safe: s.safeToRun.detected.map((c) => c.command), stacks: s.guards.stacks.map((x) => x.id),
+    };
+    rmSync(root, { recursive: true, force: true });
+    return out;
+  };
+  const plain = facts("");
+  assert.equal(plain.commands.test, "npm test");
+  assert.equal(plain.taskTests, true);
+  assert.deepEqual(plain.stacks, ["prisma"]);
+  assert.deepEqual(facts("\uFEFF"), plain);
+});
+
+test("a connector saved with a byte-order mark still names its team", () => {
+  const root = repo(({ put }) => put(".cortex/connector.json", "\uFEFF" + JSON.stringify({ team: "harbor", project: "p" })));
+  assert.match(teamServed(root, {}).why, /the harbor team's brain/);
+  rmSync(root, { recursive: true, force: true });
+});
+
+test("the manifests the brief row cites are in code-unit order, whatever the machine's language", () => {
+  const root = repo(() => {});
+  const index = { files: [{ path: "a/package.json" }], stats: { files: 1 },
+    stack: { languages: [], frameworks: [], data: [], services: [], test: [], delivery: [], manifests: ["a/package.json", "B/package.json"] } };
+  const brief = loopPlan(root, index).missing.find((e) => e.id === "brief");
+  assert.match(brief.why, /\(B\/package\.json, a\/package\.json\)/, "localeCompare puts a before B");
+  rmSync(root, { recursive: true, force: true });
+});
+
+// --- the commands live in one place (#730) ----------------------------------------------------------
+
+test("verification.md points at the brief's commands instead of repeating them, and a safe-to-run list still lands under it", async () => {
+  const { insertSection, readSection, renderSection } = await import("../lib/safe-to-run.mjs");
+  const src = fsRead(new URL("../../templates/loop/verification.md", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  assert.doesNotMatch(src, /\{\{/, "no placeholder: a command written here is a second copy that drifts");
+  const block = src.slice(src.indexOf("## "));
+  assert.match(block, /^## Verifying your work\n/);
+  assert.match(block, /`AGENTS\.md` § Running it/);
+  assert.match(fsRead(new URL("../../templates/target-AGENTS.md", import.meta.url), "utf8"), /^## Running it\r?$/m, "the section it names is the one the brief's template writes");
+  assert.match(block, /none skipped/);
+  assert.match(block, /"Done" means these ran and passed in this session/);
+
+  const claude = "@AGENTS.md\n\n" + block;
+  const root = repo(({ put }) => put("CLAUDE.md", claude));
+  assert.equal(readLoopState(root, null).verification, true, "the row reads as served");
+  rmSync(root, { recursive: true, force: true });
+  const listed = insertSection(claude, renderSection([{ command: "npm test", kind: "test", source: "package.json" }]));
+  assert.deepEqual(readSection(listed).commands, ["npm test"]);
+  assert.ok(listed.startsWith(claude.trimEnd()), "after the block, which stays as it was");
+
+  const row = LOOP_ARTIFACTS.find((r) => r.id === "verification");
+  assert.match(row.brief, /AGENTS\.md/);
+});
+
+// ---------------------------------------------------------------------------
+// risk tiers and the pull request section (#732, #739)
+// ---------------------------------------------------------------------------
+
+const planOf = (build, files) => {
+  const root = repo(build);
+  const plan = loopPlan(root, indexOf(files));
+  rmSync(root, { recursive: true, force: true });
+  const bucketOf = (id) => ["present", "missing", "blocked"].find((b) => plan[b].some((e) => e.id === id)) ?? null;
+  return { bucketOf, row: (id) => [...plan.present, ...plan.missing, ...plan.blocked].find((e) => e.id === id) };
+};
+const TIERS_SECTION = "# p\n\n## Risk tiers\n\n| glob | tier | reason |\n|---|---|---|\n| a/** | 3 | r |\n";
+
+test("the risk-tiers row is offered only where a path earns it, and cites that path", () => {
+  assert.equal(planOf(({ put }) => put("AGENTS.md"), ["src/a.js"]).bucketOf("risk-tiers"), null, "nothing to scale review by");
+  const auth = planOf(({ put }) => put("AGENTS.md"), ["src/auth/login.js"]);
+  assert.equal(auth.bucketOf("risk-tiers"), "missing");
+  assert.match(auth.row("risk-tiers").why, /src\/auth\/\*\*: authentication or security code \(1 file, such as src\/auth\/login\.js\)/);
+  assert.equal(planOf(() => {}, ["src/auth/login.js"]).bucketOf("risk-tiers"), "blocked", "the table is a section of AGENTS.md");
+  assert.equal(planOf(({ put }) => put("AGENTS.md", TIERS_SECTION), ["src/a.js"]).bucketOf("risk-tiers"), "present");
+});
+
+test("the pr-template row names the template GitHub would use, and waits off GitHub", () => {
+  const gh = ({ put }) => put(".github/workflows/ci.yml");
+  assert.equal(planOf(() => {}, ["src/a.js"]).bucketOf("pr-template"), null, "not on GitHub");
+  const none = planOf(gh, ["src/a.js"]);
+  assert.equal(none.bucketOf("pr-template"), "missing");
+  assert.match(none.row("pr-template").command, /--append \.github\/pull_request_template\.md --from/);
+  const own = planOf(({ put }) => { gh({ put }); put("docs/PULL_REQUEST_TEMPLATE.md", "## What\n"); }, ["src/a.js"]);
+  assert.equal(own.bucketOf("pr-template"), "missing");
+  assert.match(own.row("pr-template").command, /--append docs\/PULL_REQUEST_TEMPLATE\.md --from/);
+  assert.equal(planOf(({ put }) => { gh({ put }); put(".github/pull_request_template.md", "## How this change was made\n"); }, ["src/a.js"]).bucketOf("pr-template"), "present");
+});
+
+test("the row's command creates the template, or adds to the team's own and changes none of it", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const { fileURLToPath } = await import("node:url");
+  const { readFileSync } = await import("node:fs");
+  const at = (p) => fileURLToPath(new URL(`../../${p}`, import.meta.url));
+  const append = (root, path) => spawnSync(process.execPath, [at("index/cortex-section.mjs"), root, "--append", path, "--from", at("templates/loop/pull_request_template.md")], { encoding: "utf8" });
+  const root = repo(({ put }) => put("docs/pull_request_template.md", "## What\r\n\r\nWhy.\r\n"));
+  assert.equal(append(root, "docs/pull_request_template.md").status, 0);
+  const text = readFileSync(`${root}/docs/pull_request_template.md`, "utf8");
+  assert.ok(text.startsWith("## What\r\n\r\nWhy.\r\n\r\n## How this change was made\r\n"));
+  assert.equal(append(root, "docs/pull_request_template.md").status, 2, "never a second time");
+  const fresh = append(root, ".github/pull_request_template.md");
+  assert.equal(fresh.status, 0, fresh.stderr);
+  assert.match(readFileSync(`${root}/.github/pull_request_template.md`, "utf8"), /Verified by a person, and how:\*\* <!--[^>]*An agent leaves it empty/);
+  rmSync(root, { recursive: true, force: true });
 });

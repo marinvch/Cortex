@@ -13,18 +13,19 @@ defaults:
 jobs:
   test:
     # Windows is the primary development platform for this repo and lib/capture.js carries
-    # explicit path-separator handling, so it has to be exercised here — not just on Linux.
+    # explicit path-separator handling, so it has to be exercised here — not just on Linux. macOS is here
+    # because its filesystem ignores case and its temp folder is reached through a symlink.
     runs-on: ${{ matrix.os }}
     # A Windows job takes about 8 minutes. Without a limit a stuck run holds a runner for 6 hours.
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest, macos-latest]
         node: [20, 22]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: ${{ matrix.node }}
       - name: Configure git identity (for sync tests)

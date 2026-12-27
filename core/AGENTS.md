@@ -9,7 +9,8 @@ here, which is why the directory is small and stays small.
   `test/architecture.test.js`; if you need something from a leaf, the dependency is backwards.
 - **Every caller-supplied path goes through `resolveInRoot`.** It realpaths the nearest *existing*
   ancestor, so a symlink escape is caught even for a file that does not exist yet. `projects.js`
-  once skipped this and `getProjectContext(root, "../../secret")` read any file on disk.
+  once skipped this and `getProjectContext(root, "../../secret")` read any file on disk. A dangling
+  link reads as a missing file, so the guard follows it and judges the target.
 - **`rootFromEnv` in `paths.js` is the one place the root's two names are put in order.**
   `CORTEX_ROOT`, then `AI_OS_ROOT` (the name before #552, still read, never warned about); an empty
   value is unset; neither set is `root: null` and nothing is guessed. It reads the strings it is
@@ -20,10 +21,16 @@ here, which is why the directory is small and stays small.
 - **`scrub.js` refuses; it never sanitises.** `assertWritable` throws `RefusedWriteError` and the
   write does not happen. Silently rewriting a developer's note to remove a secret is a worse
   failure than declining it with a reason.
+- **A scan rule judges the value, never the whole match.** A rule with a `value` group passes that
+  group alone to its `is`, so a `${HOST}` beside a real password excuses nothing. A new shape needs a
+  line in `test/scrub.test.js` that is caught once and, when it reads an assignment, one in
+  `test/scrub-clean.test.js` that stays clean: that file is the budget for false alarms, and it holds
+  no exemption marker.
 - **No error message may echo a secret.** `redact()` exists for this; `RefusedWriteError` names
   the *kind* of secret and its line, never the value.
 - **`gate.js` is the publish gate, and both callers go through it** — `append()` here and
-  `assertPublishable` in `mcp/lib/tools.js`. Three checks, in order: a credential (`scrub.js`), the
+  `assertPublishable` in `mcp/lib/tools.js`. Both use `assertPublishedFields`, which gates every
+  named value it is handed and lists none, so a new field cannot be left out. Three checks, in order: a credential (`scrub.js`), the
   employer denylist (`denylist.js`, only where `policy.refuses === "employer"`), personal data
   (`scanPersonal`, by `CORTEX_PII`, else `policy.pii`). Add a fourth check here, never at one caller. Every refusal is a
   `RefusedWriteError` subclass with its own `code` (`employer_denylist`, `personal_data`), so a
@@ -46,6 +53,11 @@ here, which is why the directory is small and stays small.
   remote host. A refusal is `DestinationRefusedError` (`unapproved_destination`) built from the
   normalised host and path, so no userinfo can reach the message. A missing policy, or one without
   `destinations`, throws a TypeError. [ADR 0030](../docs/adr/0030-on-a-work-profile-nothing-leaves-except-to-an-approved-destination.md).
+- **A command that calls `process.exit` imports `stdout.js`**, itself or through `index/lib/open.mjs`. Without it
+  macOS cuts piped output at 8 KB and still exits 0. `test/stdout.test.js` holds the list.
+- **`exceptions.js` is the only reader of `.cortex/exceptions.json`** (#714): `mcp/` delivers around it and
+  `index/` lists the overdue ones. One invalid entry refuses the whole file, because read as "no exceptions"
+  it would let a delivery replace the file it protects. A passed review date reports and changes nothing.
 - **`policy.pii` is the personal-data mode when `CORTEX_PII` is unset** (`refuse` on work, `warn`
   elsewhere), and `gate.js` passes the policy to `gatePersonal` for it. `CORTEX_PII` still wins.
 - **The personal-data scan reports kind and line only** — not even a redacted value, since a
@@ -74,7 +86,8 @@ here, which is why the directory is small and stays small.
   `memory/<day>/<author>.md`, headed `# <day> · <author>`. The author is the `author` option, else
   `CORTEX_AUTHOR`, else git `user.name` read in the repo that holds `.cortex`
   (`resolveAuthor`, `author.js`). Only the slug from `authorSlug` is written: never the raw name,
-  and no email is ever read. The rules a change must keep:
+  and no email is ever read. An ASCII name's slug never changes; any other name ends in a hash of the
+  whole name, so two people never share a file. The rules a change must keep:
   - **No caller passes the author in production.** The writer resolves it, so neither the CLI nor
     `remember` can forget to ([ADR 0016](../docs/adr/0016-a-guarantee-belongs-to-the-act-not-to-the-skill.md)).
     The option, `env` and `git` exist so a test names its author and reads no machine identity.
@@ -130,7 +143,8 @@ here, which is why the directory is small and stays small.
   writes the file and records the edit in `.cortex/edits.json` as one act; every writer into a shared
   file uses it: the guards and team-plugin merges, the `CLAUDE.md` append and replace, the
   `.gitignore` append, safe-to-run, `tools/cortex-setup.mjs`. A new writer into a shared file that
-  writes around it is a change removal cannot undo, and `test/shared-writers.test.js` fails it.
+  writes around it is a change removal cannot undo, and `test/shared-writers.test.js` fails it. It
+  refuses a file whose bytes are not UTF-8, because writing the decoded text back destroys them.
   `undoEdits` reverts only a file that is exactly what Cortex last left, so a team's edit is never
   guessed around. `stampFile --force` over a file Cortex did not write adds a `stamp-replaced`
   marker (hashes only) so removal keeps that file. Its header holds the format.
@@ -139,6 +153,10 @@ here, which is why the directory is small and stays small.
   name, because `mcp/cortex.js` needs it too. `delivery.js` is `cortex check` and `cortex remove`'s
   logic; its header holds removal's rules, each one a refusal to delete or modify what Cortex cannot
   show it wrote.
+- **`read-text.js` reads what somebody else's editor wrote**: it strips a byte-order mark and decodes
+  UTF-16 (by its mark only). Both leaves read a user's JSON, source and lists through it, the denylist
+  included: a UTF-16 denylist matched nothing. A file about to be edited is not read here, because its
+  bytes are compared and written back. `isBinary` is asked of the decoded text.
 - **`json-text.js` inserts one entry into a JSON file's text** (#623), for
   `index/lib/shared-plugin.mjs` and `tools/cortex-setup.mjs`. It only finds and inserts, in the
   file's own indent and line endings. Parsing first, refusing, keeping an existing entry and

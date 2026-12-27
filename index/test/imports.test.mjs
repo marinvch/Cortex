@@ -218,8 +218,9 @@ test("every code language either has an import extractor or is listed blind", ()
     cpp: '#include "a.hpp"\n',
   };
   for (const lang of CODE_LANGUAGES) {
-    assert.ok(lang in sample, `${lang} is code but has no sample import here — add one`);
-    const seen = extractImports(sample[lang], lang).length > 0;
+    // One declared blind needs no sample: legacy-langs.test.mjs checks that it has no extractor.
+    assert.ok(lang in sample || UNRESOLVED_LANGUAGES.has(lang), `${lang} is code but has no sample import here — add one`);
+    const seen = extractImports(sample[lang] ?? "", lang).length > 0;
     assert.ok(seen || UNRESOLVED_LANGUAGES.has(lang), `${lang} has no import extractor and is not listed blind`);
   }
 });
@@ -331,7 +332,7 @@ test("pub mod and pub(crate) mod are extracted, not just bare mod", () => {
   // unreferenced while lib.rs declared them one line apart from ones that resolved fine.
   const src = ["mod dir;", "pub mod gitignore;", "pub(crate) mod pathutil;", "pub use crate::walk::Walk;"].join("\n");
   const got = extractImports(src, "rust");
-  for (const want of ["dir", "gitignore", "pathutil", "walk::Walk"]) {
+  for (const want of ["dir", "gitignore", "pathutil", "crate::walk::Walk"]) {
     assert.ok(got.includes(want), `expected ${want} in ${JSON.stringify(got)}`);
   }
 });
@@ -430,7 +431,11 @@ test("java: an imported name, a qualified name, or a type the file declares is n
   // A single-type import shadows a same-package class; a wildcard import does not — Java resolves
   // the package's own class first — so a name that may come from `com.wild.*` stays a candidate.
   assert.ok(got.includes("Wildcarded"));
-  assert.deepEqual(extractImports(src, "java").filter((s) => !s.startsWith("./")), ["com.other.Imported", "com.other.Constants.LIMIT"]);
+  assert.deepEqual(extractImports(src, "java").filter((s) => !s.startsWith("./")), [
+    "com.other.Imported", "com.other.Constants.LIMIT",
+    // The wildcard's package may hold any name used here, so it is asked, not assumed.
+    "com.wild.*:Wildcarded",
+  ]);
 });
 
 test("java: each candidate is listed once, in the order the code first names it", () => {

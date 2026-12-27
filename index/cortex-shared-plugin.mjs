@@ -5,6 +5,8 @@
 //   node index/cortex-shared-plugin.mjs <repo> --write    # merge the two entries in
 //   node index/cortex-shared-plugin.mjs <repo> --write --auto-update
 //                                                          # ...with "autoUpdate": true on a new cortex entry
+//   node index/cortex-shared-plugin.mjs <repo> --write --ref <branch|tag|sha>
+//                                                          # ...pinned, on a new cortex entry
 //
 // `/setup-repo` offers this on a team's repo (the `team-plugin` row in lib/loop.mjs: the `work` profile or
 // a team-brain connector) and runs `--write` only when the user picked it. The entries are the
@@ -17,6 +19,10 @@
 // `autoUpdate` Boolean (settings-reference, `extraKnownMarketplaces`) as `true` on a cortex entry this
 // run adds, so every teammate's Claude Code pulls new Cortex releases in the background. A cortex
 // entry already in the file keeps its `autoUpdate` — true, false or unset — and the output says so.
+//
+// `--ref` pins a new cortex entry to a branch, a tag or a full commit SHA (`ref` in the documented
+// source shapes), so teammates get the version someone reviewed. A commit never moves, so it is
+// refused together with `--auto-update`. An entry already there keeps its ref, and the output says so.
 //
 // Where the cortex entry points is resolved, not fixed (#622): `--source`, then `CORTEX_SOURCE`, then
 // the `source` in `.cortex/connector.json` (a team-brain's `team.json` puts it there), then
@@ -37,9 +43,9 @@ import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { writeTracked } from "../core/edit-record.js";
 import { openTarget } from "./lib/open.mjs";
-import { SETTINGS_REL, mergeSharedPlugin, sharedPluginSource, sharedPluginStatus, teamServed } from "./lib/shared-plugin.mjs";
+import { SETTINGS_REL, isCommitRef, mergeSharedPlugin, pinSource, sharedPluginSource, sharedPluginStatus, teamServed } from "./lib/shared-plugin.mjs";
 
-const USAGE = "usage: node index/cortex-shared-plugin.mjs <repo> [--json] [--write [--auto-update]] [--source <owner/repo|git-url|abs-path>]";
+const USAGE = "usage: node index/cortex-shared-plugin.mjs <repo> [--json] [--write [--auto-update] [--ref <branch|tag|sha>]] [--source <owner/repo|git-url|abs-path>]";
 
 const refuse = (text, code) => {
   process.stderr.write(text.endsWith("\n") ? text : text + "\n");
@@ -65,7 +71,7 @@ function autoUpdateLine(outcome) {
 
 const { root, args } = openTarget(process.argv.slice(2), {
   usage: USAGE,
-  flags: { "--json": "boolean", "--write": "boolean", "--auto-update": "boolean", "--source": "value" },
+  flags: { "--json": "boolean", "--write": "boolean", "--auto-update": "boolean", "--source": "value", "--ref": "value" },
   root: "positional",
   index: "none",
 });
@@ -73,12 +79,24 @@ const { root, args } = openTarget(process.argv.slice(2), {
 const abs = join(root, ...SETTINGS_REL.split("/"));
 
 let source;
+let entrySource;
 try {
   source = sharedPluginSource(root, { argument: args.source, env: process.env });
+  entrySource = pinSource(source.source, args.ref);
 } catch (e) {
   if (e.code !== "source_refused") throw e;
   refuse(`${e.message}\n${USAGE}\nNothing was written.`, 1);
 }
+
+if (args.autoUpdate && isCommitRef(args.ref)) {
+  refuse(`--ref ${args.ref} is a commit, which never moves, so --auto-update would do nothing. Choose one.\n${USAGE}\nNothing was written.`, 1);
+}
+
+/** What a pin on a new entry means for the team. */
+const pinLine = (ref) =>
+  isCommitRef(ref)
+    ? `Pinned to commit ${ref}: teammates stay on it until this entry changes. Claude Code before 2.1.324 cannot load a marketplace pinned to a commit.`
+    : `Pinned to ${ref}: teammates get what that branch or tag points at. Only a full commit SHA cannot be moved.`;
 
 /** One line naming a source that is not the default, or null for the default. */
 const FROM = { argument: "--source", CORTEX_SOURCE: "CORTEX_SOURCE", connector: ".cortex/connector.json" };
@@ -109,6 +127,7 @@ if (!args.write) {
   if (status.settings === "unreadable") refuse(status.problem, 2);
   console.log(team.team ? `A team's repo: ${team.why}.` : "Not a team's repo (no work profile, no team-brain connector); /setup-repo does not offer this here.");
   if (sourceLine()) console.log(sourceLine());
+  if (status.ref) console.log(`The cortex entry is pinned to ${status.ref}; Cortex never changes a ref already there.`);
   if (status.served) {
     console.log(`${SETTINGS_REL} already registers the cortex marketplace and names cortex@cortex.`);
   } else {
@@ -128,7 +147,7 @@ if (!args.write) {
 const before = readSettings();
 let merged;
 try {
-  merged = mergeSharedPlugin(before, { autoUpdate: args.autoUpdate === true, source: source.source });
+  merged = mergeSharedPlugin(before, { autoUpdate: args.autoUpdate === true, source: entrySource });
 } catch (e) {
   if (e.code !== "settings_unreadable") throw e;
   refuse(`${e.message}\nNothing was written.`, 2);
@@ -138,6 +157,10 @@ try {
 const addsEntry = merged.added.some((m) => m.endsWith(".cortex"));
 if (sourceLine()) {
   console.log(addsEntry ? `${sourceLine()} The new cortex entry points there.` : `${sourceLine()} The cortex entry already in ${SETTINGS_REL} is left pointing where it does.`);
+}
+
+if (args.ref !== null) {
+  console.log(addsEntry ? pinLine(args.ref) : `--ref was not applied: a cortex entry is already there, and Cortex never changes its ref. Edit ${SETTINGS_REL} to move the pin.`);
 }
 
 if (!merged.added.length) {

@@ -96,6 +96,6 @@ export const SHIPPED_SECTIONS = {
 export const UNTRACKED_SECTIONS = {
   "loop/verification.md": {
     heading: "Verifying your work",
-    sha256: "6b367356024bd6de29b9967833edaafead14345ad179919f8d9764c9a8dcef87",
+    sha256: "b79eca12c13ac9903b690f42feb1af55c2f82ad8a7637ba2566c0b9beff8a453",
   },
 };

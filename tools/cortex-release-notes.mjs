@@ -25,6 +25,7 @@
 //
 // Maintainer-only. Users never run this.
 
+import "../core/stdout.js";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 

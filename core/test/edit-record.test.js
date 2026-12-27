@@ -138,3 +138,36 @@ test("writeTracked refuses a path that leads out of the repo", () => {
   assert.throws(() => writeTracked(root, "link/x.txt", "x\n", { before: null, by: "guards" }), { code: "outside_root" });
   assert.ok(!existsSync(join(outside, "x.txt")));
 });
+
+// Node reads bytes that are not UTF-8 as U+FFFD and writes them back that way, so an append to a file in
+// another encoding destroyed every such character in it and reported the file as untouched.
+test("a file that is not UTF-8 is refused, not rewritten as noise", () => {
+  const forms = {
+    "UTF-16": Buffer.from("\uFEFF# Brief\n", "utf16le"),
+    "an 8-bit code page": Buffer.concat([Buffer.from("# "), Buffer.from([0xcf, 0xee, 0xec, 0xee, 0xf9]), Buffer.from("\n")]),
+  };
+  for (const [name, bytes] of Object.entries(forms)) {
+    const root = tempDir("edit-record-");
+    writeFileSync(join(root, "CLAUDE.md"), bytes);
+    writeFileSync(join(root, ".gitignore"), bytes);
+    const before = readFileSync(join(root, "CLAUDE.md"), "utf8");
+    assert.throws(() => writeTracked(root, "CLAUDE.md", `${before}more\n`, { before, by: "section-append" }), { code: "not_utf8" }, name);
+    const said = [];
+    const write = process.stderr.write;
+    let got;
+    try {
+      process.stderr.write = (s) => said.push(s);
+      got = ensureGitignored(root, GENERATED_DIRS, "# m");
+    } finally {
+      process.stderr.write = write;
+    }
+    assert.deepEqual(got, [], name);
+    assert.match(said.join(""), /\.gitignore was not updated .*not UTF-8/, name);
+    for (const f of ["CLAUDE.md", ".gitignore"]) assert.deepEqual(readFileSync(join(root, f)), bytes, `${f}, ${name}`);
+    assert.equal(existsSync(join(root, EDITS_REL)), false, name);
+  }
+  const root = tempDir("edit-record-");
+  writeFileSync(join(root, "CLAUDE.md"), "\uFEFF# \u041F\n");
+  writeTracked(root, "CLAUDE.md", "\uFEFF# \u041F\nmore\n", { before: "\uFEFF# \u041F\n", by: "section-append" });
+  assert.equal(readFileSync(join(root, "CLAUDE.md"), "utf8"), "\uFEFF# \u041F\nmore\n", "a UTF-8 mark is kept");
+});

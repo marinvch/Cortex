@@ -18,6 +18,7 @@ import { existsSync, readdirSync, statSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { join, posix } from "node:path";
 import { rule, limit, triggerPhrasing } from "../../core/claude-code.js";
+import { parseJson } from "../../core/read-text.js";
 import { textSource } from "./repo-text.mjs";
 
 const PREFIX = "claude-setup/";
@@ -28,6 +29,8 @@ export const EMPHASIS_LINES = 3;
 export const MIN_MAX_TOKENS = 4096;
 
 export const EDIT_TOOLS = ["Edit", "Write", "MultiEdit", "NotebookEdit"];
+/** The first word of a command only a Unix shell runs: `bash`, `sh`, a path to either, or a shell script itself. */
+const RUNS_BASH = /(?:^|\/)(?:bash|sh|zsh)$|\.(?:sh|bash)$/;
 const SCRIPT_EXT = /\.(?:sh|bash|mjs|cjs|js|ts|py|ps1|rb)$/;
 /**
  * The events checked for a refusal written as `exit 1` (#731). A chosen subset — the ones where a
@@ -220,9 +223,9 @@ function shellWords(cmd) {
 function defaultModeOf(root) {
   return (rel) => {
     try {
-      const out = execFileSync("git", ["ls-files", "-s", "--", rel], {
+      const out = execFileSync("git", ["ls-files", "-s", "-z", "--", rel], {
         cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"],
-      }).trim();
+      }).split("\0")[0];
       if (out) return out.split(/\s+/)[0];
     } catch { /* not a git repo — fall through */ }
     // Untracked: the filesystem only knows the bit on a system that has one.
@@ -254,7 +257,7 @@ function gather(index, root, opts) {
     const marketRoot = posix.dirname(posix.dirname(p));
     let entries;
     try {
-      entries = JSON.parse(read(p))?.plugins;
+      entries = JSON.parse((read(p) ?? "").replace(/^\uFEFF/, ""))?.plugins;
     } catch {
       continue; // not JSON: `claude plugin validate` is what reports that
     }
@@ -318,7 +321,8 @@ function gather(index, root, opts) {
   const envFiles = [...new Set([...paths, ...listRoot()].filter((p) => ENV_FILE.test(p) && !ENV_EXAMPLE.test(p)))].sort();
   // The two settings files whose permissions apply to a session started at the root.
   const rootSettings = [".claude/settings.json", ".claude/settings.local.json"];
-  return { paths, read, exists, modeOf, plugin, claudeMd, skills, agents, settings, code, envFiles, rootSettings };
+  const gemini = exists(".gemini/settings.json") ? ".gemini/settings.json" : null;
+  return { paths, read, exists, modeOf, plugin, claudeMd, skills, agents, settings, code, envFiles, rootSettings, gemini };
 }
 
 // A dotenv file, and the committed templates of one that hold no secret.
@@ -832,6 +836,14 @@ const CHECKS = [
     run: (r, _m, hooks) => hooks.blockingExit1,
   },
   {
+    kind: "bash-hook-no-git-bash",
+    rule: "hook.windows.no-git-bash-can-block",
+    severity: "low",
+    title: (n) => `${n} Bash hook${n === 1 ? "" : "s"} that can block every matching call on Windows without Git Bash`,
+    what: "Claude Code no longer needs Git for Windows to start, and without it runs a hook like this in PowerShell, where a Bash command fails. On these events that failure stops the call, so a teammate with such a machine cannot use the tool at all; everywhere else the same failure lets the call through. Say which you mean: `onFailure: \"block\"` for a guard, with Git for Windows named as a requirement in the README, or `onFailure: \"continue\"` for a hook that only advises. A hook that must run on both can be a Node script in exec form (`command`: `node`, the path in `args`), where every developer has Node.",
+    run: (r, _m, hooks) => hooks.needsGitBash,
+  },
+  {
     kind: "post-tool-use-exit-2",
     rule: "hook.post-tool-use.cannot-block",
     severity: "medium",
@@ -881,6 +893,29 @@ const CHECKS = [
             : `${f} — no Read deny rule in .claude/settings.json covers it`,
         );
     },
+  },
+
+  // --- the same instructions, loaded through two paths (#716) ---------------------------------
+  {
+    kind: "instructions-loaded-twice",
+    rule: "agents-md.session-start-hook.second-copy",
+    severity: "medium",
+    title: (n) => `${n} SessionStart hook${n === 1 ? "" : "s"} printing instructions Claude Code already loads`,
+    what: "What a SessionStart hook prints goes into the context, and Claude Code loads this file at the start of the session too, so every session pays for it twice. Remove the hook.",
+    run: (r) => twiceInClaude(r),
+  },
+  {
+    kind: "gemini-instructions-loaded-twice",
+    // Not an Anthropic rule, so it carries its own citation instead of an id in core/claude-code.js.
+    cite: {
+      name: "Gemini CLI's GEMINI.md page",
+      source: "https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/gemini-md.md",
+      evidence: "It loads various context files from several locations, concatenates the contents of all found files, and sends them to the model with every prompt.",
+    },
+    severity: "low",
+    title: () => "Gemini CLI loads the same instructions twice",
+    what: "context.fileName in .gemini/settings.json lists two files and one imports the other, so the imported text arrives inside the first and again on its own. Leave the file that holds the text in the list and take the one that imports it out. The page does not say a repeated file is dropped, and Gemini CLI's loader (packages/core/src/utils/memoryDiscovery.ts, read 2026-12-26) drops only a path found twice.",
+    run: (r) => twiceInGemini(r),
   },
 
   // --- mods -----------------------------------------------------------------------------------
@@ -956,7 +991,7 @@ const CHECKS = [
     rule: "model.thinking.cannot-disable",
     severity: "medium",
     title: (n) => `${n} request${n === 1 ? "" : "s"} disabling thinking`,
-    what: "Opus 5.5 does not accept thinking disabled; lower the effort level instead.",
+    what: "Opus 5.5 and later do not accept thinking disabled; lower the effort level instead.",
     run: (r) =>
       r.code.flatMap((p) => {
         const src = r.read(p);
@@ -993,6 +1028,88 @@ const CHECKS = [
   },
 ];
 
+// A command that prints whole files, its arguments, and what follows it: `cat a.md | jq …` still
+// prints the text, `cat a.md | wc -l` and `cat a.md > b` do not.
+const PRINTS = /(?:^|[\s;&|(])(?:cat|type|bat|gc|Get-Content)\s+([^|;&<>()\n]+)(\|\s*[\w.-]+|>)?/gi;
+
+/** The root-relative files the shell text `src` prints whole. */
+function printedFiles(src) {
+  const out = [];
+  for (const m of src.matchAll(PRINTS)) {
+    if (m[2] && !/^\|\s*jq$/.test(m[2])) continue;
+    for (const w of shellWords(m[1])) {
+      out.push(posix.normalize(w.replace(/^(?:\$\{?CLAUDE_PROJECT_DIR\}?|\$env:CLAUDE_PROJECT_DIR)[\\/]/i, "").replace(/\\/g, "/")));
+    }
+  }
+  return out;
+}
+
+/** The instruction files a Claude Code session at the root loads by itself, and through which file. */
+function loadedAtRoot(r) {
+  const counting = ["CLAUDE.md", ".claude/CLAUDE.md", "CLAUDE.local.md"].filter((p) => r.exists(p));
+  const via = new Map();
+  if (!counting.length) {
+    if (r.exists("AGENTS.md")) via.set("AGENTS.md", "Claude Code reads it on its own");
+    return via;
+  }
+  for (const c of counting) {
+    for (const p of loadedMemory({ ...r, claudeMd: [c] }).files) {
+      if (!via.has(p)) via.set(p, p === c ? "Claude Code reads it on its own" : `${c} imports it`);
+    }
+  }
+  return via;
+}
+
+/** SessionStart hooks that print a file the session loads anyway, inline or in a script of the repo. */
+function twiceInClaude(r) {
+  const out = [];
+  let loaded = null;
+  for (const p of r.rootSettings) {
+    let groups;
+    try {
+      groups = parseJson(r.read(p) ?? "")?.hooks?.SessionStart;
+    } catch {
+      continue; // reported by settings-not-json
+    }
+    for (const g of Array.isArray(groups) ? groups : []) {
+      for (const h of Array.isArray(g?.hooks) ? g.hooks : []) {
+        if (h?.type !== "command" || typeof h.command !== "string") continue;
+        const command = [h.command, ...(Array.isArray(h.args) ? h.args : [])].join(" ");
+        const printed = printedFiles(command).map((f) => ({ f, at: command }));
+        for (const w of shellWords(command)) {
+          if (!SCRIPT_EXT.test(w)) continue;
+          const rel = posix.normalize(w.replace(/^\$\{?CLAUDE_PROJECT_DIR\}?\//, ""));
+          const body = /^(?:\.\.|[/~$]|[A-Za-z]:)/.test(rel) ? null : r.read(rel);
+          if (typeof body !== "string") continue;
+          const code = body.split(/\r?\n/).filter((l) => !/^\s*#/.test(l)).join("\n");
+          printed.push(...printedFiles(code).map((f) => ({ f, at: `${command} (${rel})` })));
+        }
+        if (!printed.length) continue;
+        loaded ??= loadedAtRoot(r);
+        for (const { f, at } of printed) if (loaded.has(f)) out.push(`${p} → SessionStart: ${at} — prints ${f}, and ${loaded.get(f)}`);
+      }
+    }
+  }
+  return out;
+}
+
+/** Context files Gemini CLI is told to load where one's imports reach another. */
+function twiceInGemini(r) {
+  let names;
+  try {
+    names = parseJson(r.gemini === null ? "" : r.read(r.gemini) ?? "")?.context?.fileName;
+  } catch {
+    return []; // absent, or holding comments: nothing to say
+  }
+  const listed = [...new Set((Array.isArray(names) ? names : []).filter((n) => typeof n === "string" && r.exists(n)))];
+  const out = [];
+  for (const a of listed) {
+    const reached = loadedMemory({ ...r, claudeMd: [a] }).files;
+    for (const b of listed) if (a !== b && reached.includes(b)) out.push(`${r.gemini} — context.fileName lists ${a} and ${b}, and ${a} imports ${b}`);
+  }
+  return out;
+}
+
 function linesMatching(src, re) {
   const out = [];
   src.replace(/\r\n?/g, "\n").split("\n").forEach((line, i) => {
@@ -1002,7 +1119,7 @@ function linesMatching(src, re) {
 }
 
 const noHooks = () => ({
-  unreadable: [], missing: [], notExecutable: [], postExit2: [], blockingExit1: [], neverMatched: [], modeIgnored: [],
+  unreadable: [], missing: [], notExecutable: [], postExit2: [], blockingExit1: [], needsGitBash: [], neverMatched: [], modeIgnored: [],
   modNotOne: [], modMissing: [], modExtension: [], modPresent: [],
 });
 
@@ -1079,6 +1196,14 @@ function inspectHooks(r) {
         for (const h of Array.isArray(g?.hooks) ? g.hooks : []) {
           if (h?.type !== "command" || typeof h.command !== "string") continue;
           const words = shellWords(h.command);
+          if (
+            limit("hook.windows.no-git-bash-can-block").includes(event) &&
+            !["args", "shell", "onFailure"].some((k) => k in h) &&
+            !limit("hook.async.cannot-block").some((k) => h[k] === true) &&
+            RUNS_BASH.test(words[0] ?? "")
+          ) {
+            res.needsGitBash.push(`${p} → ${event}: ${h.command}`);
+          }
           words.forEach((w, i) => {
             if (!SCRIPT_EXT.test(w)) return;
             let rel = null;
@@ -1129,8 +1254,9 @@ function inspectHooks(r) {
 // ---------------------------------------------------------------------------------------------
 
 function detailFor(check, evidenceCount) {
-  const r = rule(check.rule);
   const extra = evidenceCount > MAX_EVIDENCE ? ` The first ${MAX_EVIDENCE} of ${evidenceCount} are listed.` : "";
+  if (check.cite) return `${check.what} ${check.cite.name} (${check.cite.source}): "${check.cite.evidence}"${extra}`;
+  const r = rule(check.rule);
   return `${check.what} Rule \`${r.id}\` (${r.source}): "${r.evidence}"${extra}`;
 }
 
@@ -1173,7 +1299,7 @@ export function subagentGrades(index, root, opts = {}) {
   const none = { files: [], missing: [] };
   const empty = noHooks();
   return r.agents.map((p) => {
-    const one = { ...r, agents: [p], skills: [], claudeMd: [], code: [], settings: [], envFiles: [] };
+    const one = { ...r, agents: [p], skills: [], claudeMd: [], code: [], settings: [], envFiles: [], rootSettings: [], gemini: null };
     const findings = CHECKS.flatMap((check) => {
       const evidence = [...new Set(check.run(one, none, empty))].sort();
       return evidence.length ? [{ kind: PREFIX + check.kind, rule: check.rule, severity: check.severity, evidence }] : [];

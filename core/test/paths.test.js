@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { join, relative } from "node:path";
 import { resolveInRoot, OutsideRootError } from "../paths.js";
 import { tempDir } from "./tmp.js";
 
@@ -61,4 +61,53 @@ test("rethrows an error that is not 'path absent' instead of walking up", () => 
     () => resolveInRoot(root, poisoned),
     (e) => !(e instanceof OutsideRootError) && e.code !== "ENOENT" && e.code !== "ENOTDIR",
   );
+});
+
+// A link whose target does not exist reads as ENOENT, the same as a file nobody has created yet. The
+// guard walked past it to a folder inside the root and answered "inside", so a write through it could
+// create the target wherever it points. A directory junction needs no admin rights on Windows, so
+// this runs on every platform.
+test("a dangling link is judged by where it points, not by the folder it sits in", () => {
+  const base = tempDir("jail-");
+  const root = join(base, "root");
+  mkdirSync(join(root, "sub"), { recursive: true });
+  symlinkSync(join(base, "outside-new"), join(root, "out"), "junction");
+  symlinkSync(join(root, "sub", "not-yet"), join(root, "in"), "junction");
+  symlinkSync(join(root, "out"), join(root, "chain"), "junction");
+  for (const rel of ["out", "out/x.md", "out/a/b.md", "chain/x.md"]) {
+    assert.throws(() => resolveInRoot(root, rel), OutsideRootError, rel);
+  }
+  assert.ok(resolveInRoot(root, "in/x.md").endsWith("x.md"), "a dangling link that stays inside is a create target");
+});
+
+test("a dangling relative link is read from the folder that holds it", (t) => {
+  const base = tempDir("jail-");
+  const root = join(base, "root");
+  mkdirSync(join(root, "sub"), { recursive: true });
+  try {
+    symlinkSync(join("..", "..", "gone.md"), join(root, "sub", "up.md"));
+    symlinkSync(join("..", "later.md"), join(root, "sub", "ok.md"));
+  } catch (e) {
+    if (e.code !== "EPERM") throw e;
+    return t.skip("symlink creation not permitted in this environment");
+  }
+  assert.throws(() => resolveInRoot(root, "sub/up.md"), OutsideRootError);
+  assert.ok(resolveInRoot(root, "sub/ok.md").endsWith("ok.md"));
+});
+
+// macOS keeps its temp folder behind a link, and so does anyone whose projects folder is one. A junction
+// needs no permission on Windows, so this runs everywhere.
+test("a root reached through a link gives paths under the root as it was written", () => {
+  const base = tempDir("jail-");
+  const real = join(base, "real");
+  const root = join(base, "link");
+  mkdirSync(join(real, "notes"), { recursive: true });
+  symlinkSync(real, root, "junction");
+  assert.equal(resolveInRoot(root, "."), root);
+  assert.equal(relative(root, resolveInRoot(root, "notes/new.md")), join("notes", "new.md"));
+  for (const spelling of [root, realpathSync(real)]) {
+    assert.equal(resolveInRoot(root, join(spelling, "notes")), join(root, "notes"), "an absolute path inside it, in either spelling");
+  }
+  assert.throws(() => resolveInRoot(root, "../real-evil.md"), OutsideRootError);
+  assert.throws(() => resolveInRoot(root, join(base, "other.md")), OutsideRootError);
 });

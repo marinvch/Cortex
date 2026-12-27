@@ -146,7 +146,7 @@ export const renderStoryLinksJson = (links) => `${JSON.stringify(links, null, 2)
 export const LOG_FORMAT = "%x1e%H%x1f%P%x1f%B%x1f";
 
 /**
- * Parse `git log --format=<LOG_FORMAT> --name-only` into `[{ sha, parents, message, files }]`.
+ * Parse `git log --format=<LOG_FORMAT> --name-only -z --relative` into `[{ sha, parents, message, files }]`.
  * A merge commit lists no files: git prints none for it without `-m`, and that is what is wanted,
  * since its changes are the merged commits'.
  */
@@ -157,7 +157,7 @@ export function parseLog(text) {
     const parts = rec.split("\x1f");
     if (parts.length < 4) continue;
     const [sha, parents, message, rest] = parts;
-    const files = rest.split("\n").map((s) => s.trim()).filter(Boolean);
+    const files = rest.split("\0").map((s) => s.replace(/^\n+/, "")).filter(Boolean);
     out.push({ sha: sha.trim(), parents: parents.trim() ? parents.trim().split(/\s+/) : [], message, files });
   }
   return out;

@@ -6,6 +6,7 @@
 // and both read and write the file through this module alone, so neither imports the other.
 
 import { openVault } from "./vault.js";
+import { byText } from "./text.js";
 
 const ANSWER_HEAD = /^## Answer · (\d{4}-\d{2}-\d{2}) · ([^·\n]*?) · (open|answered|decided|wontfix)[ \t]*$/m;
 // A comment pulled from a tracker by sync (#624): `## Comment · <date> · <author> · <kind>:<origin id>`.
@@ -128,7 +129,7 @@ export function listAsks(clone) {
     const ask = parseAsk(vault.read(rel));
     if (ask) out.push({ ...ask, rel });
   }
-  out.sort((a, b) => String(b.meta.updated).localeCompare(String(a.meta.updated)) || b.meta.id.localeCompare(a.meta.id));
+  out.sort((a, b) => byText(String(b.meta.updated), String(a.meta.updated)) || byText(b.meta.id, a.meta.id));
   return out;
 }
 
@@ -160,7 +161,7 @@ export function decisionOf(ask) {
 
 /** Decisions newest first, cut to what fits in a result. `truncated` says a cap was hit. */
 export function boundDecisions(list) {
-  const sorted = [...list].sort((a, b) => b.decidedOn.localeCompare(a.decidedOn) || b.id.localeCompare(a.id));
+  const sorted = [...list].sort((a, b) => byText(b.decidedOn, a.decidedOn) || byText(b.id, a.id));
   const items = [];
   let budget = DECISIONS_BUDGET;
   let truncated = sorted.length > DECISIONS_MAX;

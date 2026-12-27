@@ -25,10 +25,11 @@
 // replacing it, because that file may hold a teammate's answers. It is the one write here and it
 // touches only `.cortex/agents.json`. Deterministic: sorted paths, LF, no clock.
 
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ROLES } from "./agents.mjs";
 import { stampPathProblem } from "./stamps.mjs";
+import { readJson } from "../../core/read-text.js";
 
 export const ANSWERS_REL = ".cortex/agents.json";
 export const ANSWERS_FORMAT = 1;
@@ -41,7 +42,7 @@ const byCodeUnit = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 function load(file) {
   if (!existsSync(file)) return null;
   try {
-    const doc = JSON.parse(readFileSync(file, "utf8"));
+    const doc = readJson(file);
     const answers = doc?.answers;
     if (doc?.format !== ANSWERS_FORMAT || !answers || typeof answers !== "object" || Array.isArray(answers)) return undefined;
     return doc;

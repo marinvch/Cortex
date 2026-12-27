@@ -11,8 +11,9 @@
 // argument array. `indexFreshness` takes it as an option, so a test can hand in its own list.
 
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { readJson } from "./read-text.js";
 
 /**
  * The format version stamped into every `index.json` as `version`.
@@ -66,7 +67,7 @@ export function readIndex(indexPath, { rootArg = "" } = {}) {
   }
   let index;
   try {
-    index = JSON.parse(readFileSync(indexPath, "utf8"));
+    index = readJson(indexPath);
   } catch (e) {
     return {
       problem:
@@ -91,13 +92,14 @@ export function readIndex(indexPath, { rootArg = "" } = {}) {
 /** The repo's tracked files as git lists them, or null when `root` is not a git work tree. */
 function trackedFiles(root) {
   try {
-    const out = execFileSync("git", ["ls-files"], {
+    // -z, because git quotes a non-ASCII path otherwise and no file has the quoted name.
+    const out = execFileSync("git", ["ls-files", "-z"], {
       cwd: root,
       encoding: "utf8",
       maxBuffer: 64 * 1024 * 1024,
       stdio: ["ignore", "pipe", "ignore"],
     });
-    return out.split("\n").filter(Boolean);
+    return out.split("\0").filter(Boolean);
   } catch {
     return null;
   }
@@ -263,7 +265,7 @@ export function readEnrichment(root, index, { rootArg = "" } = {}) {
 
   let doc;
   try {
-    doc = JSON.parse(readFileSync(path, "utf8"));
+    doc = readJson(path);
   } catch (e) {
     return {
       ...base,

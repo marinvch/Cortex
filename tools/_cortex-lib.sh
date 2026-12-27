@@ -8,10 +8,36 @@
 # one deletion is the mktemp scratch file knowledge_files() created a few lines earlier; no
 # caller-supplied path reaches it.
 
-# The canonical Cortex slug rule: lowercase, every run of non-alphanumerics becomes one `-`, and
-# leading/trailing `-` are trimmed. Must stay behaviourally identical to mcp/lib/slug.js; the
-# parity test above pins them together. Do not "improve" one copy alone.
-slugify(){ printf '%s' "$1" | tr 'A-Z' 'a-z' | sed -E 's/[^a-z0-9]+/-/g; s/^-+|-+$//g'; }
+# The ASCII half of the Cortex slug rule: lowercase, every run of non-alphanumerics becomes one `-`,
+# and leading/trailing `-` are trimmed. Older versions gave it to every name, losing its other letters.
+slug_ascii(){ printf '%s' "$1" | LC_ALL=C tr 'A-Z' 'a-z' | LC_ALL=C sed -E 's/[^a-z0-9]+/-/g; s/^-+|-+$//g'; }
+
+# is_ascii <name> — no byte of it is above 0x7f.
+is_ascii(){ [ -z "$(printf '%s' "$1" | LC_ALL=C tr -d '\000-\177')" ]; }
+
+# slugify <name> — the file a project is called by, the same one mcp/lib/slug.js names, or NOTHING.
+#
+# An ASCII name with a letter or digit in it is answered here. Any other name is slug.js's own answer:
+# folding Cyrillic and hashing a dropped symbol are not things tr can do. With no node, or no mcp/
+# beside this folder (a vault can hold a copy of tools/ alone), it prints nothing, and a caller must
+# skip the name aloud. A guess was the old behaviour, and it deleted another project's page.
+#
+# The name goes in on stdin, because Git Bash re-encodes an argument. The answer is checked before it is
+# printed: callers put it in a path they delete, so nothing but a letter, a digit, `-` or a non-ASCII
+# byte may come out. mcp/test/slug-parity.test.js pins it to slug.js over both kinds of name.
+slugify(){
+  local s js
+  s="$(slug_ascii "$1")"
+  if [ -n "$s" ] && is_ascii "$1"; then printf '%s' "$s"; return 0; fi
+  js="$(cd "$(dirname "${BASH_SOURCE[0]}")/../mcp/lib" 2>/dev/null && pwd)/slug.js"
+  if [ ! -f "$js" ] || ! command -v node >/dev/null 2>&1; then return 0; fi
+  s="$(printf '%s' "$1" | node -e '
+    const { pathToFileURL } = require("node:url");
+    const name = require("node:fs").readFileSync(0, "utf8");
+    import(pathToFileURL(process.argv[1]).href).then((m) => process.stdout.write(m.slugify(name)), () => {});
+  ' "$js" 2>/dev/null)"
+  if [ -z "$(printf '%s' "$s" | LC_ALL=C tr -d 'a-z0-9\200-\377-')" ]; then printf '%s' "$s"; fi
+}
 
 # A note id is a slug of a filename with a trailing `.md` dropped first, so `Note.MD`, `note.md`
 # and a bare `[[note]]` wikilink all resolve to the same graph node. The viewer emits an identical
@@ -88,6 +114,12 @@ cortex_root(){
 # No `realpath`: it is not present on macOS by default. `cd` + `pwd -P` is POSIX and resolves
 # symlinks, which a string-prefix comparison does not — `<root>/link/x` where `link` points outside
 # passes any prefix check and is still an escape.
+#
+# What the walk up steps over is checked on the way, because the folder it ends at says nothing about
+# it. A `..` left behind a missing folder climbs once that folder exists. A link to a target that does
+# not exist is not a missing folder: a write through it lands at the target. Both are refused, the first
+# even where core/paths.js would work out that it stays inside. A dangling link as the LAST segment
+# passes, since removing it removes the link; a tool that CREATES a file must test for one itself.
 resolve_in_root(){
   local root="$1" rel="$2" rroot parent base cand rparent abs
   rroot="$(cd "$root" 2>/dev/null && pwd -P)" || return 1
@@ -99,9 +131,11 @@ resolve_in_root(){
   # — the guard runs before a create, not only before a read.
   parent="$(dirname "$cand")"; base="$(basename "$cand")"
   while [ ! -d "$parent" ] && [ "$parent" != "/" ] && [ "$parent" != "." ]; do
+    [ -L "$parent" ] && return 1
     base="$(basename "$parent")/$base"
     parent="$(dirname "$parent")"
   done
+  case "/$base/" in */../*) return 1 ;; esac
   rparent="$(cd "$parent" 2>/dev/null && pwd -P)" || return 1
   abs="$rparent/$base"
   case "$abs" in

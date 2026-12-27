@@ -7,6 +7,7 @@ import { openVault } from "./vault.js";
 import { recent as recentMemory } from "../../core/memory.js";
 import { contractDrift } from "./contract.js";
 import { teamDecisions } from "./ask-file.js";
+import { byText } from "./text.js";
 
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}/;
 
@@ -87,7 +88,7 @@ function teamNotes(root, team, since) {
     if (!created || (day && created < day)) continue;
     found.push({ project: projectDir, created, path: rel, text });
   }
-  found.sort((a, b) => b.created.localeCompare(a.created) || b.path.localeCompare(a.path));
+  found.sort((a, b) => byText(b.created, a.created) || byText(b.path, a.path));
 
   const notes = [];
   let budget = TEAM_NOTES_BUDGET;

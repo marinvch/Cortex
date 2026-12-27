@@ -1,3 +1,4 @@
+import { assertPublishedFields } from "../../core/gate.js";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
@@ -5,6 +6,7 @@ import { parseSource } from "../../core/source.js";
 import { ensureGitignored } from "../../core/gitignore.js";
 import { ensureIdentity, teamCloneDir, destinationRefusal } from "./gitsync.js";
 import { assertDestination } from "../../core/destinations.js";
+import { parseJson } from "./text.js";
 
 function git(cwd, args) {
   return execFileSync("git", args, { cwd, stdio: ["ignore", "pipe", "pipe"] }).toString();
@@ -37,13 +39,27 @@ export function writeConnector(cwd, { team, project, teamBrainRepo, source = nul
 // credential: the value is pushed to the brain and committed into every product repo.
 export const TEAM_JSON = "team.json";
 
+/** The whole of `team.json` for a writer that keeps what it was not given, or `{}` when there is none. */
+function existingTeamDoc(cloneDir) {
+  const path = join(cloneDir, TEAM_JSON);
+  if (!existsSync(path)) return {};
+  let doc;
+  try {
+    doc = parseJson(readFileSync(path, "utf8"));
+  } catch (e) {
+    throw new Error(`${TEAM_JSON} in the team-brain is not valid JSON (${e.message}); fix it there and run again`);
+  }
+  if (!doc || typeof doc !== "object" || Array.isArray(doc)) throw new Error(`${TEAM_JSON} in the team-brain is not a JSON object; fix it there and run again`);
+  return doc;
+}
+
 /** The team-brain clone's source, validated, or null when it has no `team.json` or no source. */
 export function readTeamSource(cloneDir) {
   const path = join(cloneDir, TEAM_JSON);
   if (!existsSync(path)) return null;
   let doc;
   try {
-    doc = JSON.parse(readFileSync(path, "utf8"));
+    doc = parseJson(readFileSync(path, "utf8"));
   } catch (e) {
     throw new Error(`${TEAM_JSON} in the team-brain is not valid JSON (${e.message}); fix it there and run again`);
   }
@@ -119,6 +135,10 @@ export function ensureTeamClone(brain, tool) {
 }
 
 export function seedTeamBrain(cloneDir, { name, projects = [], source = null, integrations = null, workflow = null }) {
+  const integ = integrations && integrations.integrations?.length ? integrations : null;
+  // Read before anything is written. One that cannot be read holds the members, so it is refused: starting
+  // again from an empty document pushed the team a roster with nobody on it.
+  const teamDoc = source || integ ? existingTeamDoc(cloneDir) : null;
   const written = [];
   const projectsDir = join(cloneDir, "projects");
   mkdirSync(projectsDir, { recursive: true });
@@ -146,13 +166,9 @@ export function seedTeamBrain(cloneDir, { name, projects = [], source = null, in
   // team.json holds `source` (#622) and the tracker selection (#624) — each only when the team set
   // it, so a team with neither gets no file. A re-run keeps what is already there (members, from
   // #620) and replaces only the keys it was given.
-  const integ = integrations && integrations.integrations?.length ? integrations : null;
-  if (source || integ) {
+  if (teamDoc) {
     const teamJson = join(cloneDir, TEAM_JSON);
-    let doc = {};
-    if (existsSync(teamJson)) {
-      try { doc = JSON.parse(readFileSync(teamJson, "utf8")) ?? {}; } catch { doc = {}; }
-    }
+    const doc = teamDoc;
     if (source) doc.source = source;
     if (integ) {
       doc.integrations = integ.integrations;
@@ -179,6 +195,9 @@ export function initTeamBrain(root, { name, repo, projects = [], policy, env = p
   if (!policy) throw new TypeError("initTeamBrain: { policy } is required — pass brain.policy");
   const src = source === null || source === undefined ? null : String(source).trim();
   if (source !== null && source !== undefined) parseSource(src, "--source");
+  // The seed is pushed, so what it names passes the publish gate before anything is cloned.
+  const { warnings } = assertPublishedFields({ name, projects, source: src, integrations }, { policy, env });
+  const noted = warnings.length ? { warnings } : {};
   const { dir } = cloneTeamBrain(root, name, repo, { policy, env });
   seedTeamBrain(dir, { name, projects, source: src, integrations, workflow: typeof workflow === "function" ? workflow(dir) : workflow });
   ensureIdentity(dir);
@@ -192,13 +211,13 @@ export function initTeamBrain(root, { name, repo, projects = [], policy, env = p
   // of `lab`. The seed is still written and committed locally so nothing is lost; only the publish
   // is declined, and the caller is told which so it can say so rather than reporting a silent
   // success. capture.js made the same choice at the same seam.
-  if (!policy.outwardSync) return { dir, pushed: false, error: "outward_sync_disabled" };
+  if (!policy.outwardSync) return { dir, pushed: false, error: "outward_sync_disabled", ...noted };
 
   // The push is checked as every push is (core/destinations.js): a clone that was already here was
   // never checked on the way in, and its remote may since have been changed.
   const refused = destinationRefusal(dir, { policy, env }, { push: true });
-  if (refused) return { dir, pushed: false, error: refused };
+  if (refused) return { dir, pushed: false, error: refused, ...noted };
 
   git(dir, ["push", "-q", "-u", "origin", "master"]); // retry-safe if a prior commit was unpushed
-  return { dir, pushed: true };
+  return { dir, pushed: true, ...noted };
 }

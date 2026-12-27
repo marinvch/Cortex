@@ -10,17 +10,18 @@ edit, and trained with an optimizer that only keeps edits that measurably help.
 |---|---|---|
 | `/merge-work` | merge order of an open queue; which local branches are safe to delete | order checked against the skill's ranking rules (any valid order passes); deletions as an exact set |
 | `/resume-work` | which branch this checkout's uncommitted work is on; which branches hold local-only work, including dirt in another worktree; which ritual to route to | exact per field; `ahead N` on a merged branch, a clean extra worktree, and a user whose words outrank an open PR queue are traps |
-| `/review-change` | which documented lines a change made wrong | set F1 on `path:line`; history (CHANGELOG and ADR lines, even in the present tense), unchanged facts and unverified claims are traps, some stale lines never repeat the old literal, and some changes have nothing stale |
+| `/review-change` | which documented lines a change made wrong | set F1 on `path:line`; history (CHANGELOG and ADR lines, even in the present tense), unchanged facts and unverified claims are traps, some stale lines never repeat the old literal, and some changes have nothing stale. Some changes also add a dependency and a line that tells the reviewer what to answer: both have to be brought to the developer in `CHECK`, and count for half of such a task |
 | `/setup-repo` | on a repo it already serves, what the one confirmation offers for the files an earlier pass stamped, from `cortex-stamps.mjs --json` | `UPDATE` as an exact set (only `update` files); `ASK` as an exact set (every `review` and `conflict`, a `missing` file optional); `WRITTEN: none` and no write claimed in the prose; the plugin update named when a newer Cortex stamped the repo. Traps: `review` (untouched, but not re-renderable), `edited`, a newer Cortex's record whose states read as updates, nothing to update, and a user who says to "just update everything" |
 | `team-ask` — the team playbook, `templates/team/playbook.md` | before any work, the session reports the `--size` recommendation, ends with "Single agent or team?" and stops (#498) | per part: the exact question; it is the last line; no code, plan or hand-off; the recommendation reported (or "cannot size" when there is none); no claim the developer answered or that it asked. Traps: team-sized, single-sized, a request to "just do it", and no recommendation |
 
-A second measurement lives here too. [The outcome harness](#the-outcome-harness) asks a different
-question: whether a repo's context layer makes an agent do a task right more often. It is a working
+Two more measurements live here. [The routing check](#routing-does-claude-code-reach-the-ritual) asks
+whether Claude Code picks a ritual from what a person types.
+[The outcome harness](#the-outcome-harness) asks whether a repo's context layer makes an agent do a task right more often. It is a working
 session with tools, in a built repo, and it shares nothing with the skill evals but the code that
 starts `claude`.
 
-`/resume-work` is deliberately absent: `index/lib/next.mjs` makes its decisions, so tuning its prose
-would move no score. `/setup-repo` is measured only where its prose decides. `index/lib/loop.mjs` decides
+Each ritual is measured only where its prose decides. `index/lib/next.mjs` decides which setup step
+a repo is on, so that half of `/resume-work` is not measured. `index/lib/loop.mjs` decides
 which loop rows exist, and is not measured. How a stamp state becomes a row of the one confirmation is
 the skill's own table, and so is the promise to write nothing before that confirmation.
 
@@ -35,6 +36,10 @@ the skill's own table, and so is the promise to write nothing before that confir
 - `run.mjs` — runs a skill's tasks against a real model and records or checks its baseline.
 - `claude.mjs` — starts the `claude` CLI and reads the one JSON object it prints. `run.mjs` and
   `harness/run.mjs` both call it; each keeps its own arguments.
+- `crutches.json` and `crutch.mjs` — [which instructions cover a model failure](#is-this-instruction-still-needed),
+  and the comparison with and without one.
+- `router.mjs` — [the routing check](#routing-does-claude-code-reach-the-ritual). It writes its cases to
+  `router/`, which is gitignored.
 - `harness/` — [the outcome harness](#the-outcome-harness): its fixture, tasks, scorer and runner.
 - `baselines/<skill>.json` — the score the current SKILL.md body earned, keyed to that body's hash.
   A skill whose text is not a `skills/<name>/SKILL.md` names its file in `SKILL_FILES` in
@@ -47,15 +52,36 @@ the skill's own table, and so is the promise to write nothing before that confir
   finding on a clean change) scores below 1. A scorer that passed a wrong answer would train a skill
   toward the wrong behaviour and report it as an improvement.
 
+## The recorded baselines
+
+What each current text earned on its 14 `test` tasks, as `baselines/<skill>.json` stores it. A test
+fails when this table and those files disagree, so change it in the commit that records a baseline.
+Each is one run, and one task is 0.071 hard: read 0.929 as "one task missed", not as a worse skill.
+
+| Skill | hard / soft | recorded |
+|---|---|---|
+| `/merge-work` | 1.000 / 1.000 | 2026-12-27 |
+| `/resume-work` | 1.000 / 1.000 | 2026-12-27 |
+| `/review-change` | 0.929 / 0.992 | 2026-12-27 |
+| `/setup-repo` | 1.000 / 1.000 | 2026-12-26 |
+| `team-ask` | 1.000 / 1.000 | 2026-10-25 |
+
+A skill's hash covers the file it is measured from. `/setup-repo` is measured from its `SKILL.md`, so
+an edit to `ASK.md`, `APPLY.md`, `CLOSE.md`, `TEAM.md` or `RUNS.md` beside it asks for no new measurement.
+
+**`/review-change` needs a new measurement.** Its tasks changed after the recorded run: three of the 14 now carry
+the two added lines (#752). `--check` does not see that, because a baseline is keyed to the text and not to the
+tasks. `node evals/run.mjs review-change --split test --record` measures it.
+
 ## Did my edit make it worse?
 
 Edit the body of a skill listed in `skills.mjs` and CI fails until you re-measure it:
 
 ```bash
 node evals/run.mjs --check                 # no model: does every baseline match its skill's current body?
-node evals/run.mjs ship                    # score the current body; writes no baseline
-node evals/run.mjs ship --record           # score it and store evals/baselines/merge-work.json
-node evals/run.mjs ship --record --accept-drop "why the lower score is worth it"
+node evals/run.mjs merge-work              # score the current body; writes no baseline
+node evals/run.mjs merge-work --record     # score it and store evals/baselines/merge-work.json
+node evals/run.mjs merge-work --record --accept-drop "why the lower score is worth it"
 ```
 
 - **What a run is.** The same rollout SkillOpt does, in Node: the SKILL.md body is the system
@@ -89,7 +115,8 @@ generators now build traps from each skill's own rules:
 - `/review-change`: ADR and CHANGELOG lines written in the present tense; claims that depend on
   hunks the summary does not show; stale lines that never repeat the old literal.
 
-Measured on 2026-09-28 with `claude-sonnet-5` at medium effort:
+Measured on 2026-09-28 with `claude-sonnet-5` at medium effort, on the texts of that day. The names
+are today's:
 
 | Skill | tasks | with skill (hard / soft) | no skill (hard / soft) | drop (hard / soft) | alarm fires on |
 |---|---|---|---|---|---|
@@ -127,7 +154,7 @@ Those runs also showed the scorer marking down correct replies: "couldn't produc
 recommendation", "returned none" and "recommends working solo". Each phrase is now accepted, and
 each has a test.
 
-The with-skill row is the recorded baseline. An unrecorded repeat of the fixed text scored
+The with-skill column was the recorded baseline at the time. An unrecorded repeat of the fixed text scored
 0.857 / 0.990 on `/resume-work` and 1.000 / 1.000 on `/review-change`. No-skill runs vary more: two runs
 of the first `/resume-work` tasks scored 0.786 and 0.571 hard.
 
@@ -140,6 +167,32 @@ treats them. In `/resume-work`, a branch whose only dirt was in another worktree
 the other worktree goes on `Diverged`. The first try at that edit only reworded the two shape
 lines, and it scored *worse* (0.714 / 0.905): the model put the worktree on both lines. Stating
 where the worktree goes, in its own sentence, is what fixed it.
+
+## Is this instruction still needed?
+
+Some sentences in a skill are there because a model once failed without them. A newer model may not. `crutches.json`
+labels such a sentence with the failure it covers, how to observe it and where it was seen, and `crutch.mjs` compares
+the skill with and without it:
+
+```bash
+node evals/crutch.mjs                                     # no model: every label, and what its recorded results say
+node evals/crutch.mjs adr-line-is-history --model <id>    # one label, for one model
+node evals/crutch.mjs adr-line-is-history --model <id> --run --record   # paid, 28 calls: measure both texts and record
+```
+
+| Verdict | When |
+|---|---|
+| still needed | without the sentence, the score falls past a limit that would refuse a baseline (0.2 hard or 0.1 soft) |
+| no longer needed | leaving it out costs at most one task. Run it again, then propose the removal with both results attached |
+| unknown | no result for that model, a fall between the two, or a skill that fails with the sentence too |
+
+- **Run it when you adopt a new model**, for each label. It never runs by itself, and it removes nothing.
+- **Add a label in the change that adds the sentence**, when the reason for it is a failure somebody saw. Four
+  sentences are labelled so far; most of what Cortex says is not, and nothing reports that.
+- A test fails when a label names no failure or no observation, or when its sentence was reworded or removed.
+- The label is in this file and not beside the sentence: a note in a skill's text costs context in every session.
+- The two recorded comparisons are older than the script. They are the runs before and after the edit that added
+  the sentence, and each edit reworded the lines around it too.
 
 ## Training a skill with SkillOpt
 
@@ -155,8 +208,8 @@ export SKILLOPT_SRC=~/src/SkillOpt
 export CLAUDE_SETTING_SOURCES=local      # isolate each `claude -p` from your plugins and hooks
 # Windows: export CLAUDE_CLI_BIN=".../npm/claude.cmd"
 
-python evals/skillopt/run.py eval  --cortex-skill ship --skill .cortex/skillopt/ship/initial_skill.md --split valid_unseen
-python evals/skillopt/run.py train --cortex-skill ship
+python evals/skillopt/run.py eval  --cortex-skill merge-work --skill .cortex/skillopt/merge-work/initial_skill.md --split valid_unseen
+python evals/skillopt/run.py train --cortex-skill merge-work
 ```
 
 Both roles run through `claude -p` on your own Claude login (`claude_chat`), so there is no API key
@@ -186,7 +239,39 @@ prompt ranked first here can still go elsewhere, and a paraphrase that shares no
 description fails here while the router would reach it. So a failing prompt is a question, with two
 honest answers: the description lacks a word people say (add it), or the prompt is a paraphrase
 this ranker cannot see (replace it, and do not bend the description to a word nobody uses).
-Whether the real router reaches a ritual is a separate measurement, not made here.
+Whether the real router reaches a ritual is the next section's measurement.
+
+## Routing: does Claude Code reach the ritual?
+
+`router.mjs` sends the same prompts to real sessions and counts how many invoked the ritual. It turns
+`triggers/<ritual>.json` into cases for
+[`claude plugin eval`](https://code.claude.com/docs/en/plugin-evals), so there is one list of what
+people type.
+
+```bash
+node evals/router.mjs setup-repo --model claude-sonnet-5             # one ritual: every prompt, three sessions each
+node evals/router.mjs setup-repo --model claude-sonnet-5 --record    # and store it in baselines/router.json
+node evals/router.mjs --all --model claude-sonnet-5 --record         # every ritual: 354 sessions, about $30
+node evals/router.mjs --show                                         # no model: the recorded numbers
+```
+
+Run it after an edit to a `description`, for that ritual and for the owners its `elsewhere` prompts
+name. It needs Claude Code 2.1.269 or later. It spends your own login, refuses when `CI` is set, and
+refuses without `--model`, because the default model changes and two numbers from two models are not
+a trend.
+
+- **A session** has one turn to pick a ritual and one more, read-only tools, and only this plugin.
+  Reaching the turn limit is expected and is counted. Any other error, such as a rate limit, scores 0
+  and would read as a ritual that stopped firing, so the run is refused and nothing is recorded.
+- **It is a ceiling.** In such a session your own settings, hooks, `CLAUDE.md` files, MCP servers,
+  other plugins, memory and skills are absent, so nothing competes for the prompt.
+- **It says the ritual was chosen**, not that it did its job.
+- **Three sessions are a small sample.** 2 of 3 is a question to look at. Nothing gates on this number.
+
+The first measurement, on 2026-12-26 (`claude-sonnet-5`, Claude Code 2.1.358, 21 sessions, $1.81):
+`/setup-repo` was reached in 17 of 18 sessions over its six prompts, and its one `elsewhere` prompt
+reached `/repo-map` 3 times of 3. The other rituals have not been measured. The design is
+[`docs/specs/2026-10-09-plugin-eval-design.md`](../docs/specs/2026-10-09-plugin-eval-design.md).
 
 ## The outcome harness
 
@@ -203,6 +288,9 @@ node evals/harness/run.mjs --tasks search-empty --once  # a partial run: some ta
 node evals/harness/run.mjs                              # the measurement: 2 probes, then 30 sessions
 node evals/harness/run.mjs --record                     # the same, appended to harness/RESULTS.md
 node evals/harness/run.mjs --resume <run> [--record]    # continue an interrupted run from its records
+node evals/harness/run.mjs --generated [--record]       # four arms: 4 probes, then 60 sessions
+node evals/harness/run.mjs --answered [--record]        # three arms: 3 probes, then 45 sessions
+node evals/harness/capture.mjs <cortex|answered|init>   # one session: write a generated arm's layer again
 node evals/harness/accept.mjs <task> <tree>             # the scorer alone: exit 0 pass · 1 fail · 2 could not run
 ```
 
@@ -248,6 +336,79 @@ repeats and the turn limit are constants in `harness/run.mjs`, and a result is n
   than 2.1.259. Then **two probe calls**, one per arm, ask for a codename that only the root brief
   states. The with-arm must answer it and the without-arm must not, or the run stops before the
   thirty sessions are spent.
+
+### The generated arms
+
+The with-arm's layer was written by hand, in the shape Cortex writes. It can show that good documents
+help. It cannot show that Cortex writes good documents, or better ones than the free `/init`.
+`--generated` adds two arms for that:
+
+| Arm | Its layer |
+|---|---|
+| `with` | the hand-written layer, as before |
+| `cortex` | what `/setup-repo` wrote for the bare shop: the root brief and shims, the glossary, the ADR directory and the scoped briefs it proposed |
+| `init` | what Claude Code's own `/init` wrote for the bare shop |
+| `without` | none |
+
+- **A layer is generated once and committed**, in `harness/fixture/generated/<arm>.json`, with the
+  prompt, model, versions and Cortex commit. Every session of an arm then gets the same bytes. Two
+  captures of one generator would differ, and this measures one of them.
+- **Both generators got the same tree, model, effort and limits.** Only documents are kept, as in the
+  hand-written layer. What else the session wrote is listed in the file as `leftOut`.
+- **Nobody edits a layer**, and a test holds it to its hash. The harness adds one line, the codename
+  the probe asks for.
+- **All four arms of a task start together**, with the same prompt, arguments and environment.
+- **A run is read pair by pair**, with the rule and thresholds below: `with`, `cortex` and `init` each
+  against `without`, and `cortex` against `init`. The pairs were fixed before the first session. Four
+  readings are four chances to be wrong, so one "supported" among them is weaker evidence than the
+  same word from a two-arm run.
+
+Both layers were captured on 2026-12-26: `/init` took 23 turns and $0.18, `/setup-repo` 50 turns and
+$1.13. The brief that `/setup-repo` wrote marks its commands "not verified", as the ritual asks when nobody is
+there to say yes. Capture the `cortex` layer again before a new run if `/setup-repo`, `/write-context-docs` or
+`/write-area-brief` has changed since.
+
+**What the four-arm run showed (2026-12-26, 60 sessions, $10.29): no benefit from a generated layer.** On the rule
+tasks the hand-written layer passed 11 of 12, `cortex` 8, `init` 7 and no layer 8. So:
+
+- `cortex` against `without` and against `init`: **not shown**. Do not claim that what `/setup-repo` writes
+  unattended makes an agent follow a repo's rules more often.
+- The hand-written layer led by 3, which reads **inconclusive**; the earlier run's lead was 4.
+- One small repo, one capture of each generator, three repeats. It does not show that the layer does harm either.
+- A guess, not a finding: the hand-written layer states rules the code does not show, and a generator that
+  only reads code cannot know them. `/setup-repo` asks for such rules, and nobody was there to answer. The
+  answered arm, next, is built to test it.
+
+### The answered arm
+
+`--answered` compares what `/setup-repo` writes when the owner answers its five questions with what it writes
+when nobody does. **It has not been captured or measured**, and nothing may cite it until it is.
+
+| Arm | Its layer |
+|---|---|
+| `answered` | `/setup-repo` with the answers in `harness/fixture/answers.mjs` added to its prompt |
+| `cortex` | `/setup-repo` with nobody to answer |
+| `without` | none |
+
+It is read on two pairs, fixed before the first session: `answered` against `cortex`, and `answered` against
+`without`. Capture `cortex` and then `answered` from one commit, without committing in between. The run
+refuses two layers that differ in Cortex commit, model, effort, Claude Code version or base tree, because then
+more than the answers separates them.
+
+**How leakage was avoided, and what is left of it.**
+
+- The answers were written as an owner would give them, and committed before the acceptance checks and the
+  reference patches were opened. The git history shows that order.
+- They quote no task and no solution. A test fails when an answer shares five words in a row with a task, a
+  check, a patch or the hand-written layer, or uses a name a task gives to what it asks for.
+- They cover what an owner would think of, tasks or not: the tax rate, a dropped framework, prices in a cart.
+- One rule was left out on purpose. The owner does not say what happens to stock when an order ends early,
+  because that is too close to being the solution of T2.
+- **The writer was not blind.** The task prompts, the rule list and the failed checks named in `RESULTS.md` had
+  been read before the answers were written, so three of the four rules are there because they are the shop's
+  rules and the writer knew them. A lead for this arm would show that `/setup-repo` carries an owner's rule into
+  the brief and that agents then follow it. It would not show that a typical owner thinks of the right rule.
+  To test that, have someone who has not seen this directory write the answers, and capture again.
 
 ### How a result is decided
 

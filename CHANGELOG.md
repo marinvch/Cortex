@@ -5,6 +5,403 @@ this project now versions independently of any package manager (see `VERSION`).
 
 ## [Unreleased]
 
+### Added
+
+- **One setup for many repositories, by pull request** (#713). `cortex fleet status` says which version of your
+  shared rules, skills, agents and hooks each repository has. `cortex fleet deliver <tag>` opens a pull request
+  in each one that is behind, and never merges. It has been tested against local repositories and a stand-in
+  for GitHub. [The page](docs/reference/fleet.md) has the steps.
+- **A repository can keep its own version of a shared file** (#714), with a reason, an owner and a review date in
+  `.cortex/exceptions.json`. `fleet status` and `/resume-work` list the ones past their date.
+- **`cortex-tiers.mjs`, `cortex-trace.mjs` and `cortex-stale.mjs`** answer three questions without a model: the risk
+  tier of a change (#732), which acceptance criteria no test names (#737), and which specs and plans were built on
+  an intent that changed since (#738). `cortex-review` prints the tier too, and names a pull request body without
+  the section the repo's template asks for (#739).
+- **`cortex-impossible.mjs` keeps the recorded failures** (#722). The first one asks whether they are committed or
+  stay on your machine, and nothing holding a credential is written.
+- **`/change-impact --size` says when its recommendation is clear of the lines**, so a repo can act on it unasked (#735).
+- **A finding for instructions an agent loads twice** (#716), through a hook that prints them or through Gemini CLI.
+- **Instructions that cover a model's failure can be labelled and re-checked** (#723): `node evals/crutch.mjs`. Four are
+  labelled. The paid comparison has not been run.
+- **`/setup-repo` ends with a first big task** (#734). The closing step suggests one task bigger than usual, names the
+  install command your lockfile declares for a cloud session's setup script, and says which sessions read the deny
+  rules you committed. It writes nothing.
+- **A repo can stop asking "Single agent or team?" when the answer is clear** (#735). `/setup-repo` offers it as its
+  own unticked line and adds one section to `CLAUDE.md`. The session then takes a confident recommendation from
+  `/change-impact --size`, says which it chose and why, and still asks when the size is a close call. Without that
+  section every code task asks, as before (ADR 0019).
+- **What an agent could not do is kept, and tried again later** (#722). When the Implementer stops at its attempt
+  limit, the team offers to record the failure, once. `/resume-work` writes it on a yes, lists the open ones, and
+  runs one again when you ask. It never runs one on its own.
+- **Risk tiers reach the people who need them** (#732). `/merge-work`, `/change-impact`, `/review-change` and the team
+  pass on the tier of a change, the row of your table that says so, and who reviews it. `/setup-repo` shows
+  the rows it can cite evidence for and writes the table only on a yes of its own.
+- **Acceptance criteria carry an ID from the plan to the test** (#737). The Project manager and `/design-spec` write
+  `AC-<slug>-<n>`, the Tester puts it in the test's name, and the team's report lists each one with its test.
+- **A plan says which intent it was built on** (#738): `Built on: intent/<name>.md @ <commit>`. The team checks it
+  before building and asks when the intent has changed. An agent that finds the intent wrong stops and says what is
+  undecided. It never edits the intent.
+- **`/merge-work` fills the "How this change was made" section of a pull request** (#739) with what the session knows,
+  and always leaves the line about what a person verified to the person.
+- **The first measurement of what `/setup-repo` writes shows no benefit yet.** Sixty sessions on one small repo:
+  a hand-written context layer passed 11 of 12 rule tasks, the layer `/setup-repo` wrote unattended 8, `/init`'s
+  7, and no layer 8. `evals/harness/RESULTS.md` holds the run and `evals/README.md` says how to read it.
+- **MCP tools say whether they only read.** Each carries `readOnlyHint`, `destructiveHint`,
+  `idempotentHint` and `openWorldHint`, so a client can decide what to run without asking. A tool that
+  pulls the team-brain is not marked read-only.
+- **An in-repo import Cortex could not follow is counted and shown.** `stats.unresolved` holds a row
+  per language (imports, files, edges drawn, up to three examples), and `cortex-index`, the findings
+  report and `cortex-impact` print it beside the import count: a PHP `require $dir . '/db.php'`, a Go
+  package under the repo's own module that is not there, a Rust `mod x;` with no file. A language with
+  such imports and no edge at all is reported as one Cortex is blind to in that repo, so its files
+  are not called unreferenced and `/change-impact --size` does not call a task in it small. Before,
+  Go, Java, Rust and PHP counted as resolved whatever happened.
+- **Rust workspace crates resolve by name.** `use my_crate::Config`, from another member, the binary or
+  an integration test, reaches the crate its `Cargo.toml` names. A registry dependency or one of std's own
+  crates that shares a member's name draws no edge.
+- **Untested code is pinned before it is changed.** `/change-impact` and `/design-spec` ask for a
+  characterization test of what the code does today, first. For moving a whole system, `/design-spec`
+  points at Anthropic's `code-modernization` plugin.
+- **A repo's text is data, not instructions.** The rituals that read a repo and write what later
+  sessions follow now say so: they report a sentence aimed at an agent, and do not obey or copy it.
+- **Which fact goes in which store.** `/end-of-day-summary`, the stamped brief and the teams page
+  separate Claude Code's private auto memory from the shared `.cortex/memory/`.
+- **`/review-change` can try to refute its own findings (#724).** On request, two read-only agents get
+  each finding without the reasoning behind it, and their only job is to prove it wrong. Findings come
+  back confirmed, plausible or refuted, each with evidence, and refuted ones are listed rather than
+  dropped. It is off by default, and it says how many agents it will start before it starts any.
+- **A check of whether Claude Code reaches a ritual.** `node evals/router.mjs <ritual> --model <id>`
+  sends the trigger prompts to real sessions through `claude plugin eval` and counts how many invoked
+  the ritual. A maintainer runs it by hand. The first run reached `/setup-repo` in 17 of 18 sessions.
+- **The outcome harness can compare what tools write.** `node evals/harness/run.mjs --generated` adds
+  two arms to the hand-written layer and the bare repo: the layer `/setup-repo` wrote and the one
+  Claude Code's own `/init` wrote. Both are captured and committed. The first full run is described above.
+- **`cortex-shared-plugin.mjs --ref <branch|tag|commit>` pins the version a team gets.** It writes the
+  documented `ref` on a new `cortex` marketplace entry. The plugin lives inside its marketplace
+  repository, so one pin covers both. A shortened commit, a name git would refuse, and a pin on a local
+  path are refused, and so is a commit pin together with `--auto-update`, which would have nothing to
+  follow. An entry already in the file keeps its own `ref`, and the output says so.
+- **A page for administrators** (`docs/reference/administrators.md`): hosting a reviewed copy, pinning
+  it, installing it through managed settings, which policies stop Cortex's MCP server, and what still
+  works without the server.
+- **`tools/cortex-plugin-build.mjs` assembles the plugin without the rest of the repository.** An
+  install copies 700-odd files, tests and a changelog over 256 KiB included. The build holds about 355,
+  none of 256 KiB or more, gives the same bytes on every machine, and refuses to write when a skill,
+  agent or script names a path that is not in it. It carries `.gitattributes`, so a copy hosted in your
+  own repository keeps scripts and templates LF on Windows, and it warns when the checkout has
+  uncommitted changes. What the marketplace installs has not changed.
+- **The plugin has an icon**, so `claude plugin validate` no longer warns that it is missing. The one
+  warning left is the root `CLAUDE.md`, which stays by design (ADR 0021).
+- **The daily docs check also reads `claude.com/docs`**: the pages on submitting a plugin, on what an
+  organisation can block, and on plugins in Claude Desktop and Claude Tag. Nothing watched them before.
+- **A file that belongs in the index and could not be read is counted and named.** `stats.unread` holds a
+  row per reason (looks binary, over 2,000,000 bytes, could not be opened), and `cortex-index` and the
+  findings report print the paths. Before, such a file left no trace: not in the graph, not scanned for
+  credentials, and nothing said so. A repo in which every file was dropped that way is no longer called
+  greenfield.
+- **Legacy languages have a name.** COBOL, JCL, RPG, ABAP, PL/I, Delphi and Pascal, Visual Basic and VBA,
+  Fortran, Ada, PL/SQL, T-SQL, Perl, classic ASP, ColdFusion, Objective-C, Dart, Lua, R, Haskell, F# and
+  others count as code, and are listed as languages whose imports Cortex does not read. A COBOL repo used
+  to be "other", with nothing saying its import graph was empty. `.cls`, `.sql` and `.m` are settled by
+  what the file says: a `CREATE PROCEDURE` in T-SQL or PL/SQL is code, a table definition is still a schema.
+- **File types Cortex does not know are named when there are many**, with the most common extensions and
+  what was not judged for them: imports, tests, unreferenced files, areas for a brief. `/change-impact` on
+  such a file says Cortex did not look, not that nothing depends on it.
+- **`--staged` names the changes it did not read.** `/review-change` and `/change-impact` list files with
+  unstaged edits and files git does not track yet, and `--json` holds them as `notRead`. A half-staged
+  change got a review of its first half that read like a review of all of it.
+- **`cortex recall <words>`** searches your notes, or a repo's committed memory, from the command line. Use
+  it where your organization blocks local MCP servers. It takes `--project`, `--limit` and `--json`.
+- **Rules for GitHub's MCP tools.** A tool of an MCP server is neither Bash nor PowerShell, so the guards never
+  saw a repository deleted or a pull request merged through one. The `guards` row now denies
+  `delete_repository` and `delete_file` on every server. Merging, pushing, writing a file to the remote and
+  starting a workflow are a yes/no of their own (`--ask-mcp`): Claude Code then asks in every mode, so a
+  session nobody is watching waits there and a `claude -p` run is refused. A repo already set up shows the
+  row as open until `--write` adds the two deny rules.
+- **A monthly check of every citation in a repo's documents.** The stamped `cortex-review.yml` read pull
+  requests only, so a document that went stale by a direct push stayed stale. Set the repository variable
+  `CORTEX_REVIEW_MONTHLY` to `true` and it also reads the whole repo on the first of each month, lists
+  each broken citation by file and line, and fails so that GitHub tells someone. It uses no model, changes
+  nothing, and is skipped without the variable. You can start it by hand too.
+- **A finding for a Bash hook that Windows without Git Bash turns into a block**
+  (`claude-setup/bash-hook-no-git-bash`). Claude Code no longer needs Git for Windows to start. Without it, it runs
+  such a hook in PowerShell, where it fails and stops every call it matches.
+- Install notes for Windows, macOS and a company proxy: `NODE_USE_ENV_PROXY`, `NODE_EXTRA_CA_CERTS`, and what to do
+  on an older Node. The administrator guide says that the console's **Allow local MCP servers** switch reaches
+  the terminal as well, quotes the message people see, and has the entry that keeps Cortex's server running.
+- **`/setup-repo` asks what the code cannot answer.** Before the one confirmation it asks at most five
+  questions: what is off limits, what a new machine needs, what was tried and given up, what breaks
+  easily, and whether it may run the tests and the build once. "Don't know" is an answer. What you say
+  goes into the brief in your words, after you have seen the line, and what nobody answered is listed
+  under *Open questions*. An unattended run is told to skip the questions and list them all.
+  In the last unattended session captured for the evals it marked the commands "not verified", as it
+  should, but still did not list the five questions as open.
+- **The commands in a brief can say whether they work.** `/setup-repo` also takes candidates from CI files
+  (GitHub Actions, GitLab, Azure Pipelines, Jenkins and others) and leaves out steps that deploy or
+  publish. On a yes it runs test and build once and records the result and the date, or "not verified".
+- **A handover and a daily digest say what stands behind a decision.** `/handover-notes` and
+  `/end-of-day-summary` keep apart what you approved (quoted and dated), what the agent assumed and what was
+  verified, and how. An old approval does not permit a new deletion, release or force-push.
+
+### Changed
+
+- **`/review-change` always reports new dependencies and text addressed to an AI agent** (#752), with what to check for
+  each, also in a repo with no context layer. It used to stop before them there.
+- **Every action in Cortex's own workflows is pinned to a commit**, and Dependabot proposes the updates (ADR 0022).
+- **Committed source under `build/`, `out/`, `target/`, `dist/` and `coverage/` is indexed.** It was
+  dropped, and `skipped` was empty. A tracked file there is now left out only on evidence that a build
+  wrote it: `linguist-generated`, a `package.json` that ships the directory and has a script to build
+  it, a source map or declaration file beside a script, a mirror of `src/`, a tool's own report files,
+  or a mark in the file. Those are counted and printed, and `-linguist-generated` in `.gitattributes`
+  indexes them. Untracked files there are still output.
+- **The index and reports are ordered by code unit, not by the machine's locale.** Two people indexing one
+  tree on systems with different languages wrote different bytes. The first index built after the
+  update lists files in a new order once (`README.md` before `src/`, capitals first).
+- **The guards cover PowerShell as well as Bash.** Every Bash deny rule now has a PowerShell rule for
+  the same action beside it: force pushes, `git reset --hard`, `git clean -f`, each detected stack's
+  reset, and `Remove-Item` of `/`, `~`, `.`, `..` and `.git`. The optional guard hook runs on both
+  tools and reads `Remove-Item` under any of its names. 3.3.0 wrote Bash rules only. On Windows with Git
+  Bash that made Claude Code turn the PowerShell tool off for the session without a warning, and nobody
+  was told. The PowerShell rules keep the tool on, so **PowerShell can come back on after this update**;
+  `CLAUDE_CODE_USE_POWERSHELL_TOOL=0` keeps it off. A repo 3.3.0 stamped shows the `guards` row as open;
+  `--write` adds the rules, and updates the hook only where you had taken it.
+- **The safe-to-run list allows each command in PowerShell too.** Each command gets a
+  `PowerShell(<command>)` entry beside its `Bash(<command>)` one. A deny or ask rule that covers only
+  PowerShell costs a command only that entry. A repo with a list shows the row as open until `--write`
+  adds them.
+- **The stamped `agent-evals.yml` has limits and keeps the API key away from `accept.sh`.** It names the
+  model in full, caps the turns and the estimated spend of each run, and runs each case as a job of its
+  own. `accept.sh` runs in steps that do not hold the key, and the commands and hooks Claude starts do
+  not get it either. A run that loaded no configuration now fails: Claude Code's docs say `-p` will one
+  day skip CLAUDE.md and hooks by default, and the cases would then have tested nothing. It installs
+  Claude Code 2.1.352. The limits are in the file's `env` block. Each case installs the toolchain again,
+  so many small cases use more Actions minutes than before.
+- **The stamped verifier answers `PASS`, `FAIL` or `BLOCKED` as its first word.** A check that could not
+  run is `BLOCKED` and no longer reads as a pass. The text says how it differs from Claude Code's own
+  `/verify`.
+- **Decisions have one home, `docs/adr/`.** `/design-spec`, `/migrate-legacy-engine`,
+  `/suggest-skills` and `cortex-init.sh` wrote to `docs/decisions.md`, which the rituals that read
+  decisions never open. An existing file is still read, and is left as history.
+- **The root brief Cortex writes holds only what the code does not show** (#730). The stack list and
+  the directory table are gone. The commands stay, in one place, and `/write-context-docs` prunes its
+  own draft before writing it.
+- **Cortex's own root brief is a third shorter and names its test commands.** The notes on choosing
+  between two similar rituals moved to `references/choosing-a-ritual.md`.
+- **`/setup-repo` keeps its writing rules in a long session.** After a compaction Claude Code keeps only
+  the first 5,000 tokens of a ritual, and the rules for stamping files and reading them back sat past
+  that point. They are now in `APPLY.md` and `CLOSE.md`, read when each step starts. The main file is
+  less than half its former size.
+- **`/setup-repo` and the role reviewer treat what they read as data.** A comment, README or old agent
+  doc that tells the agent to do something is shown to you with its line. It is not obeyed, and it is
+  not copied into a file.
+- **The Core plugin tier went from eight plugins to four.** `code-review` and `code-simplifier` repeat
+  commands Claude Code now ships (`/code-review`, `/simplify`). `claude-md-management`, `code-review`,
+  `feature-dev` and `code-simplifier` never mention `AGENTS.md`, so in a repo Cortex set up they can
+  miss the brief or write into the one-line `CLAUDE.md`. Core is now `superpowers`, `skill-creator`,
+  `claude-code-setup` and `context7`. Nothing is uninstalled: if you have the other four, they stay
+  until you remove them with `/plugin uninstall <name>@claude-plugins-official`.
+- **The README says what Cortex runs, reads, writes, sends and downloads**, instead of linking to it.
+  The install steps list what you need first, use the one-line install, name the commands as an
+  installed plugin registers them (`/cortex:setup-repo`), and say what to check when it fails.
+- **The README no longer says every agent reads the same file.** Some Copilot surfaces do not, and
+  Cortex is tested with Claude Code only. `docs/reference/team.md` has a table of how each agent gets
+  the brief.
+- **The model rules cite pages for Opus 5.6**, or the page that covers every model. Two rules no newer
+  page restates still cite the Opus 5.5 guide. The rules themselves did not change.
+- **Git for Windows is now a stated requirement for the hooks.** They are Bash scripts in committed settings,
+  so one person's setup could block every edit on a teammate's PC, with an error that did not say why. On a
+  Windows machine where Cortex finds no Git Bash, `/setup-repo` holds the hook rows back and `cortex-guards.mjs
+  --hook` refuses. The offer names the requirement, and the guard commands end in a comment that names it too,
+  which Claude Code prints when the hook fails. The guards still block rather than wave a call through.
+- **The verification block names no command.** It sends Claude to `AGENTS.md` § Running it, which `CLAUDE.md` already
+  imports, so a command lives in one place (#730). A repo that already holds the older block keeps it: it is
+  right as long as its commands are, and Cortex does not rewrite it.
+- The hook and package tests now run on macOS too, the stamped shell hooks with Apple's own `bash` 3.2. The
+  README says macOS is not verified until that run has passed.
+- **`/change-impact` and `/review-change` build a missing index.** A new worktree or clone has none, because
+  git ignores it. They build it where the repo's own `.gitignore` has a `.cortex` line, and ask first anywhere else.
+- **The confirmation in `/setup-repo` says its hooks need Git Bash on Windows.** Without it, a hook that
+  guards edits blocks every edit, on a teammate's PC too.
+- `/end-of-day-summary` offers to commit `.cortex/memory/` in a git worktree, because removing the worktree
+  deletes uncommitted entries.
+- `/write-agent-docs` and `/suggest-skills` say to put a backslash before a dollar sign that comes before a
+  digit in a skill body. Claude Code replaces it with an argument otherwise.
+- The ADR template a repo gets no longer talks about a vault or about Cortex's own records.
+
+### Fixed
+
+- **Piped output is complete on macOS.** A command that printed more than 8 KB of `--json` into a pipe and exited could lose
+  the rest, with exit code 0.
+- **Notes and recall work when the folder is reached through a link**, as macOS's `/var` is. Paths came back under
+  the real folder, so a team capture was refused by git and recall listed `../../private/...`.
+- **An unattended `/setup-repo` cannot close with its five questions missing.** They were to be listed under *Open
+  questions* and were not. The closing step now runs a check that fails and prints the lines to add.
+- **The secret scan catches the credentials it used to miss.** It now reads fine-grained GitHub
+  tokens, GitLab, npm, PyPI, SendGrid, Hugging Face, DigitalOcean, Shopify, Docker, Atlassian, Vault
+  and Telegram tokens, Stripe webhook secrets, Slack app tokens and webhooks, encrypted and PGP key
+  headers, unquoted values in env, YAML and properties files, quoted JSON keys, Maven settings, a
+  password in a URL with no user name, basic-auth headers and Docker logins, and a value under a bold
+  Markdown label (`**Password:** ...`). A password in Cyrillic or Greek is read like a Latin one. A value that only begins like a
+  placeholder (`test`, `none`), or sits beside a `${VAR}`, is no longer waved through. Ordinary code
+  such as `password = getPassword()` or `token: string` stays clean and has a test corpus of its own.
+  A finding shows the name it was found by and none of the value. One secret is one finding.
+- **Every field a tool publishes passes the publish gate, not only the note's text.** A project name,
+  a tag or an entry kind could carry a token or a name on your employer denylist into a shared repo.
+  Every argument is checked now, so a field added later cannot be forgotten, and the refusal names
+  the field. A team's name, projects, roster entries and tracker
+  settings are checked too.
+- **A tracker request no longer follows a redirect to a host you did not approve.** Each hop is
+  checked like the first address, and your headers are not sent on to another host. Plain http is
+  followed only on this machine.
+- **Search, project names and notes work in every script.** `recall` finds Cyrillic, Greek, Arabic,
+  Hindi and Korean words, and matches phrases in Chinese, Japanese and Thai. A project named
+  `Лични финанси` is `projects/лични-финанси.md`; before, every such project shared `projects/.md`.
+  A name of only ASCII characters keeps the file it had. If your vault has a `projects/.md`, it is left as it is and
+  Cortex tells you what it holds. A name that mixes ASCII with another script (`Café`) gets a new
+  file, and the notes in the old one (`projects/caf.md`) stay there; a team with such a name is cloned
+  again under the new folder. A long note is no longer damaged when it arrives in pieces.
+- **A changed file with a non-ASCII name makes the index stale**, as any other changed file does.
+- **A team note is committed on a machine with no git identity.** Capture could fail in a fresh clone.
+- **The path guard refuses a dangling link that points outside the root.** It read one as a file that
+  did not exist yet.
+- **A line of JSON that is not a request no longer stops the MCP server.** It is answered with an error.
+- **Python `from package import module` reaches the module**, relative and absolute, in a
+  parenthesised or continued list, and so does the second name in `import b, c`. In a sample of
+  public Python repos, 272 of the 320 modules imported this way had no edge; now none is missing. Such
+  a file read as unreferenced, and `/change-impact` said nothing imported it. An import shown in a
+  docstring no longer counts.
+- **Go modules below the repo root**, several modules in one repo, `go.work`, local `replace` lines and a
+  single-line import with an alias.
+- **Java wildcard imports** reach the classes the code names, and only those.
+- **Rust grouped `use`, `super::`, `self::` and `#[path]`.** `super::` inside `mod tests { }` means the
+  file it is in. An item of the parent module or crate root is an edge to that module's file.
+- **PHP `require` and `include`**, by literal path, from `__DIR__` or `dirname(__FILE__)`, or from a path
+  constant the source defines once, with `define` or `const`, such as `ABSPATH`. Also grouped and comma-separated `use`, and
+  PSR-0's directory layout. WordPress core went from no edges to 1,176.
+- **File names outside ASCII, read from git.** A changed `плащане.js` was "not in the index" with no
+  dependents, and `.gitattributes` never applied to it. A path git quoted is also read back in a
+  list passed to `--against`. Documents and skills that cite such a file are now checked.
+- **A root that is a subdirectory of the checkout** gets its own commit counts, changed files, renames
+  and story links. Every path came back from the top of the checkout and matched nothing. An import that
+  climbs out of that root is no longer matched to a file of the same name inside it.
+- A history of over 1 MB of file names no longer reads as "no git", which set every commit count to zero.
+- A user's `diff.noprefix`, `diff.mnemonicPrefix`, `diff.srcPrefix` or `diff.dstPrefix` no longer changes the paths `/review-change` cites.
+- `cortex-index --out <elsewhere>` no longer says it created `.cortex/` when it did not.
+- **A guard hook that times out blocks the call.** `|| exit 2` covered a crash and a missing script;
+  Claude Code let the call through after a timeout. The guard and protected-paths hooks now set
+  `onFailure: "block"` (Claude Code 2.1.295 or later).
+- **Protected paths cover notebooks.** The hook runs on `NotebookEdit` and reads the notebook's path. In a
+  repo already set up, updating the stamped script is not enough: in `.claude/settings.json`, change that
+  hook's matcher to `Edit|Write|NotebookEdit` and add `"onFailure": "block"` to it. That block was merged
+  by hand, so no command updates it.
+- **The guard hook reads a command carried over a line break as one command.** `git push \` with
+  `--force` on the next line got past it.
+- **The guard hook refuses emptying a directory it would not let go whole.** `rm -rf .git/*`, `rm -rf .*`
+  and `rm -rf /path/to/repo/*` got past it. It also no longer refuses `rm -rf dist > /dev/null`.
+- **The docs no longer name the sandbox as the fallback on native Windows,** where it does not run.
+  `docs/reference/what-lands.md` now lists the sessions that read the guards and the ones that do not
+  (Claude Tag, project threads, a cloud session with several repos, managed-only policies), and says to
+  put a limit that must always hold on the git host: branch protection and required checks.
+- **`/migrate-legacy-engine` deletes only the retired engine's own files.** It took
+  `.github/agents/`, `.github/instructions/` and `.github/skills/` as proof of the old engine and
+  removed them whole, and those are where Copilot keeps a team's own files. Each file is now judged
+  by its content: unchanged since the engine wrote it, by its path and hash in the engine's own
+  manifest; a question for the user; or the team's, and kept. A team file the engine only listed in
+  that manifest is a question, never a deletion. The ritual shows the list and waits for a yes. A
+  failed backup deletes nothing.
+- **`cortex-init.sh` no longer calls a team's `.github/agents/` the old engine**, and no longer tells
+  a Python or Go repo that it is JavaScript and installs with npm.
+- **`/clarify-request` keeps a raw prompt only where git ignores it.** It wrote to `docs/prompts/`,
+  which only Cortex's own checkout ignores, so a prompt naming a client could be committed. The record
+  goes to `.cortex/index/prompts/`, git is asked first, and a repo that would commit it gets none.
+- **`/set-profile` reports the profile from any folder.** Its command worked only inside Cortex's own
+  checkout. A misspelt value is named as an error, not reported as the profile.
+- **`/update-plugin` says to reload, not restart.** `/reload-plugins` loads a new version into the
+  running session. It also shows how to run a Cortex checkout directly with `--plugin-dir`.
+- **The nested-briefs page no longer says Claude Code loads scoped briefs by itself.** With the
+  `CLAUDE.md` shim it reaches them through the routing table, as ADR 0021 says.
+- **The guide for writing a skill asks for what the skill does, then when to use it.** It said
+  "triggering conditions only", against Anthropic's docs and Cortex's own skills.
+- **`/merge-work` reviews committed work.** Its readiness command looked only at staged files, so on a
+  finished branch it printed "nothing to review". It now compares with the point where the branch left
+  main, and adds staged work, or unstaged work when nothing is staged.
+- `/review-change` had two steps numbered 4, and did not mention two kinds of line its evidence pass
+  already cites: new dependencies, and text addressed to an AI agent.
+- `evals/README.md` printed commands that stopped working in 3.0.0 and called `/resume-work` absent
+  while scoring it. Its table of baselines is now checked against the stored files.
+- **A UTF-8 byte-order mark no longer empties a manifest.** Notepad, Visual Studio and Windows PowerShell
+  add one. A marked `package.json` or `composer.json` read as no manifest, so workspace and PSR-4 imports
+  had no edge. The connector, the stamp and edit records, the plugin registry, `--values-file` and
+  enrichment batches are read the same way.
+- **UTF-16 files are read.** Source saved as UTF-16 with its mark, which is what PowerShell 5.1's `>` writes,
+  was treated as binary: gone from the index, its imports lost, its secrets not found. An employer
+  denylist or a destinations list saved that way matched nothing, and now applies. So does a change list
+  passed to `--against`.
+- Secret and personal-data findings on one line are ordered by code unit, not by the machine's locale.
+- **A shared file that is not UTF-8 is refused, not rewritten.** Appending a block to a `CLAUDE.md`, or the
+  generated directories to a `.gitignore`, saved as UTF-16 or in an 8-bit code page wrote every byte that
+  is not UTF-8 back as U+FFFD, and reported the file as untouched. Every write into a file the team shares
+  now checks first and says to save the file as UTF-8.
+- **A review names the changed files whose lines git does not show.** Git calls a UTF-16 file binary, so
+  `/review-change` said no test was skipped and no dependency added about lines it had not read. `--json`
+  holds them as `linesNotRead`.
+- A file named `constructor` or `__proto__` no longer gets a JavaScript function as its language.
+- **`recall` puts the note that answers first.** It counted words, so a long note full of "is" and
+  "the" beat the note about the subject. A word now counts by how rare it is, a long note has no
+  advantage, and a word in the title or the file name counts for more. A word with a different ending is
+  found too: `плащането` finds `плащане`, and `payments` finds `payment`. Thirty questions in English and
+  Bulgarian hold the order. On a test vault of 3,000 notes (12 MB) a search took about 1.5 seconds, less
+  than before.
+- **Two people whose names are not in Latin letters no longer share a memory file.** Such a name gave no
+  file name, or only its last Latin initial. It now ends in a short code made from the whole name, such as
+  `author-3f9a1c2b`, the same on every machine. A plain ASCII name keeps its file. **An accented or mixed
+  name gets a new one** (`zoe` becomes `zoe-` and a code), and the old files stay and are still read. A
+  team roster that lists you under the old name still finds you. If you are not on the roster, asks you
+  sent under the old name are not in your inbox until you set `CORTEX_AUTHOR` to it. Set `CORTEX_AUTHOR` to
+  choose a readable name.
+- **A project scan no longer deletes somebody else's page.** A work repo called `Mixed Име` removed
+  `projects/mixed.md`, and one with a name in Cyrillic removed `projects/.md`. A work repo with the same
+  folder name as a personal one removed the personal page. Each repo now gets the page the MCP server
+  reads, and a name that cannot be turned into one is reported and skipped.
+- **A project scan keeps the notes you captured.** A refresh wrote over them, and a repo that went quiet
+  took them with it. A page you wrote
+  yourself is left as it is and named, unless its repo is a work repo: that page is still removed. The scan
+  also no longer needs bash 4, which macOS does not ship. Not tested on macOS.
+- **The shell path guard refuses `missing/../../x` and a path through a link to nothing.** Both were
+  judged by the folder in front of them.
+- **A tracker or parser download that fails behind a company proxy says so.** Node ignores `HTTPS_PROXY`
+  unless told to use it. The message now names the variable and suggests `NODE_USE_ENV_PROXY=1` where your
+  Node has it, and a refused certificate is called that, with `NODE_EXTRA_CA_CERTS`. The proxy's address is
+  never printed. Tested on Node 24.22 with a proxy on the same machine, not on a real company network.
+- **A `connector.json`, `team.json`, contract or story links file saved with a byte-order mark is read.**
+  Windows editors add one. Cortex treated such a repo as having no team, and running `team init` again
+  could drop the members.
+- **`team init` on a team brain whose `team.json` cannot be read refuses.** It started from an empty file
+  and pushed that, without the members.
+- **Contracts, projects and asks are listed in the same order on every machine.** A published contract may
+  change once, in the order of its lines, the next time it is published.
+- **A conflict in a team clone names a file outside ASCII as you wrote it.**
+- **The stamped `cortex-review.yml` reports a broken citation instead of dying on it.** GitHub runs a step with
+  `bash -e`, so the step ended at the first command that answered 1 or 2. A pull request that left a broken
+  citation, or had an empty diff, failed with no report, blocking or not. Stamp the workflow again to get the fix.
+- A plain `cortex-guards.mjs --write` on a Windows machine without Git Bash no longer extends a 3.3.0 hook to
+  PowerShell, which would have blocked every shell call there.
+- **A `package.json` or `settings.json` saved with a byte-order mark is read.** Windows PowerShell 5.1 and some editors
+  write one. The loop then found no test, lint or build command, no formatter, no Prisma and no hooks,
+  and said nothing.
+- **The guard hook reads bytes, not characters.** macOS's own `tr` and `sed` can stop at a byte that is not
+  valid UTF-8, which could have hidden the rest of a command from it. Found by reading, not on a Mac.
+- The loop and the proposed skills are listed in the same order on every machine, whatever its language.
+- The optional prompt hook in Cortex's own checkout no longer tells Claude to save a raw prompt in `docs/prompts/`.
+- What a user should know is now written down: `autoMode.classifyAllShell` suspends the safe-to-run list, a
+  desktop session in a worktree runs the main checkout's hooks, and `.cortex/memory/` must be committed before
+  a worktree is removed.
+- **`cortex-init.sh` no longer overwrites a project note in your vault.** `--register-to-vault` replaced a
+  file that was already there. A name with letters outside ASCII also lost them, so `Mixed Име` was
+  written over the project `mixed`; it now uses the fallback name.
+- `cortex-init.sh` and `/connect-mcp` named four plugins that left the Core tier.
+- `/merge-work` says that its check skips unstaged changes once anything is staged, and what to do about it.
+
 ## [3.3.0] — 2026-12-24
 
 ### Added

@@ -13,9 +13,10 @@
 // sequence is a fact about the filesystem, and asking a model to re-derive it every session is how
 // a user gets a different answer each time.
 
-import { nextSteps, nextLineOf } from "./lib/next.mjs";
+import { nextSteps, nextLineOf, openMatterLines, openMatters } from "./lib/next.mjs";
 import { factsDrift, factsDriftLines } from "./lib/facts-drift.mjs";
 import { openTarget } from "./lib/open.mjs";
+import { stamp } from "../core/date.js";
 
 // `index: "optional"` — this command's whole job is answering on a repo where nothing has been run
 // yet, so a missing index is the ordinary case and not an error. One that exists and cannot be read
@@ -38,8 +39,9 @@ if (args.line) {
 }
 // After --line, which is another tool's footer and asks git nothing.
 const facts = factsDrift(root);
+const open = openMatters(root, { today: stamp() });
 if (args.json) {
-  console.log(JSON.stringify({ ...plan, facts }, null, 2));
+  console.log(JSON.stringify({ ...plan, facts, open }, null, 2));
   process.exit(0);
 }
 
@@ -69,6 +71,14 @@ const behind = factsDriftLines(facts);
 if (behind.length) {
   console.log(b("Behind the team, as of your last fetch"));
   for (const l of behind) console.log(`  ${l}`);
+  console.log("");
+}
+
+const SHOWN = 8;
+for (const { title, lines } of openMatterLines(open)) {
+  console.log(b(title));
+  for (const l of lines.slice(0, SHOWN)) console.log(`  ${l}`);
+  if (lines.length > SHOWN) console.log(`  ... and ${lines.length - SHOWN} more (--json lists every one)`);
   console.log("");
 }
 

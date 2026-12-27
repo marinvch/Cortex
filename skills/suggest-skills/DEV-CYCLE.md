@@ -40,14 +40,6 @@ description: Systematically investigate a bug in THIS repo. Use when given a bug
 
 ---
 
-`docs/decisions.md` — create if absent:
-
-```markdown
-# Decision Log — <Project>
-Append-only. Newest on top. Why a technical call was made, so it isn't re-litigated.
-```
-
----
 
 **Why these are skills and `AGENTS.md` holds the rules:** slash commands only fire in Claude Code.
 The *same* dev-cycle rules live in `AGENTS.md`'s "Development cycle" section, so Copilot and Gemini

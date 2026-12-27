@@ -12,6 +12,7 @@
 // The frontmatter is the source of truth — `metadata.capability` — and this reads it rather than
 // restating it, so the table cannot drift from the rituals it describes.
 
+import "../core/stdout.js";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -49,7 +50,7 @@ for (const name of readdirSync(SKILLS)) {
 
 for (const tier of Object.keys(TIERS)) {
   if (want && tier !== want) continue;
-  const inTier = rows.filter((r) => r.cap === tier).sort((a, b) => a.name.localeCompare(b.name));
+  const inTier = rows.filter((r) => r.cap === tier).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   if (!inTier.length) continue;
   console.log(`\n${tier}  — ${TIERS[tier]}`);
   for (const r of inTier) console.log(`  /${r.name}${r.degraded ? "   (has a degraded path)" : ""}`);

@@ -10,9 +10,9 @@
 //
 // Read-only. The directory is a parameter so a test hands in its own and never reads the machine's.
 
-import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
+import { readTextFile } from "./read-text.js";
 
 /** Where Claude Code keeps its plugins, under `home`. */
 export function pluginsDir(home = homedir()) {
@@ -29,7 +29,7 @@ export function pluginsDir(home = homedir()) {
 export function readRegistry(dir = pluginsDir()) {
   let text;
   try {
-    text = readFileSync(join(dir, "installed_plugins.json"), "utf8");
+    text = readTextFile(join(dir, "installed_plugins.json"));
   } catch {
     return { state: "absent", plugins: {} };
   }

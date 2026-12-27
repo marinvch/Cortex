@@ -13,8 +13,8 @@ differently and written the same way. The goal is not identical output on every 
 agent **takes the same route through the work every run**, so that when the result is wrong, the
 document is what you fix.
 
-- Writing a skill: also read [`SKILL-MECHANICS.md`](SKILL-MECHANICS.md) for the frontmatter, the
-  choice between model-invoked and user-invoked, and router skills.
+- Writing a skill: also read [`SKILL-MECHANICS.md`](SKILL-MECHANICS.md) for who can
+  start it, when to split one off, router skills, and the dollar signs Claude Code replaces.
 - Creating a new Cortex skill, or turning a repeated task into a `/slash` command: follow
   [`NEW-SKILL.md`](NEW-SKILL.md) to name it, write it, wire it into the tables, give it an inbound
   edge and verify it. Ask the user before writing.
@@ -222,8 +222,12 @@ wrong however well it reads. The pages that state them:
   [Best practices](https://code.claude.com/docs/en/best-practices): how long a `CLAUDE.md` may run,
   `@path` imports, and emphasis that works on one line and stops working on many.
 - [Hooks](https://code.claude.com/docs/en/hooks): which exit codes block, and which events can.
-- [Prompting Claude Opus 5.5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-5):
-  effort, and why a text-only end of turn is read as a report, not as proof the work is done.
+- [Prompting Claude Opus 5.6](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-6):
+  effort, and why a prompt must not ask for the reasoning in the answer. The
+  [Opus 5.5 guide](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-5)
+  still says why a text-only end of turn is a report, not proof the work is done. For a prompt sent
+  through the API, also [Thinking](https://platform.claude.com/docs/en/build-with-claude/thinking) and the
+  [Opus 5.6 migration guide](https://platform.claude.com/docs/en/models/opus-5-6/migration-guide).
 
 Cortex holds each rule as data with the sentence that states it (`core/claude-code.js`), and its
 findings report every breach under `claude-setup/`, on this repo too, where any finding fails the

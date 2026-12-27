@@ -19,6 +19,7 @@
 
 import { dirname } from "node:path";
 import { resolveAuthor } from "../../core/author.js";
+import { assertPublishedFields } from "../../core/gate.js";
 import { pull, commitPath, pushHead, teamCloneDir } from "./gitsync.js";
 import { openVault } from "./vault.js";
 import { readRoster, rolesOf, setMember, jobOf, RosterError } from "./roster.js";
@@ -83,15 +84,37 @@ export function resolveAddressee(clone, to, members) {
 // ---------------------------------------------------------------------------------------------
 
 /**
+ * The author, by the handle the roster has them under. A name outside ASCII has a new slug (core/author.js),
+ * and a team that added the person under the old one must not lose them; only a handle that is on the
+ * roster is taken back, so a name nobody added never answers to an old, shorter one.
+ */
+export function onRoster(author, members) {
+  if (!author?.was) return author;
+  const held = (h) => members.some((m) => m.handle === h);
+  return !held(author.slug) && held(author.was) ? { ...author, slug: author.was } : author;
+}
+
+/** `onRoster` for the clone's own roster. One that cannot be read is its reader's to report. */
+function settle(author, dir) {
+  if (!author.was) return author;
+  try {
+    return onRoster(author, readRoster(dir).members);
+  } catch {
+    return author;
+  }
+}
+
+/**
  * Place the caller in the roster: their roles, and the projects they own plus the project of the
  * repo they are in. A caller whose handle is not in `members` — or who has none — is still served:
  * they read asks addressed to this repo's project, and `notice` says why that is all (R3).
  *
- * @param {{ slug: string|null, why?: string }} author  core/author.js's answer
+ * @param {{ slug: string|null, was?: string, why?: string }} given  core/author.js's answer
  * @param {object[]} members
  * @param {string|null} project  the connector's project
  */
-export function placeCaller(author, members, project) {
+export function placeCaller(given, members, project) {
+  const author = onRoster(given, members);
   const handle = author?.slug ?? null;
   const me = handle ? members.find((m) => m.handle === handle) : null;
   const projects = [...new Set([...(me?.projects ?? []), ...(project ? [project] : [])])];
@@ -324,7 +347,7 @@ function openClone(brain, tool, ctx) {
   // The author first: a CORTEX_AUTHOR that is set and wrong refuses before anything is cloned.
   const author = authorFor(brain, ctx);
   const { dir } = ensureTeamClone(brain, tool);
-  return { dir, author };
+  return { dir, author: settle(author, dir) };
 }
 
 // Each of the three runs a tracker sync for the asks it touched (#624), after its own write is
@@ -377,15 +400,18 @@ export async function answerFrom(brain, args, ctx) {
  */
 export function memberFrom(brain, input, ctx, { team = null } = {}) {
   const author = authorFor(brain, ctx);
-  const handle = input.handle ?? author.slug;
+  let handle = input.handle ?? author.slug;
   if (!handle) throw new RosterError(`no handle given and none could be found (${author.why}). Pass --handle, or set CORTEX_AUTHOR.`);
   const target = team && team !== brain.team
     ? { ...brain, team, teamClone: teamCloneDir(brain.root, team), teamBrainRepo: null }
     : brain;
   const { dir } = ensureTeamClone(target, "team member");
   const gate = { policy: brain.policy, env: brain.env };
+  // team.json is pushed to everyone on the team, so it passes the gate any published file does.
+  const { warnings } = assertPublishedFields({ ...input, handle }, gate);
   if (brain.policy.outwardSync) pull(dir, gate);
-  const res = setMember(dir, { ...input, handle });
+  if (!input.handle) handle = settle(author, dir).slug;
+  const res = { ...setMember(dir, { ...input, handle }), ...(warnings.length ? { warnings } : {}) };
   if (res.action === "unchanged") return { ...res, committed: false, pushed: false };
   return { ...res, ...publish(dir, res.rel, `team: member ${handle}`, gate) };
 }

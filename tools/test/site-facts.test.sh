@@ -34,7 +34,7 @@ assert_exit 0 "extracts facts from a copy of the checkout" -- facts --out first.
 out="$(cat "$FIX/first.json")"
 assert_contains "$out" "\"version\": \"$(tr -d '\r\n' < "$REPO_ROOT/VERSION")\"" "version comes from VERSION"
 assert_contains "$out" '"node": ">=' "the Node floor comes from mcp/package.json engines.node"
-assert_contains "$out" '"/plugin install cortex"' "install commands come from the README's install section"
+assert_contains "$out" '"/plugin install cortex --marketplace marinvch/Cortex"' "install commands come from the README's install section"
 assert_eq "$before_tmp" "$(temp_count)" "and leaves no throwaway brain root behind in the OS temp dir"
 
 facts --out second.json
@@ -118,7 +118,7 @@ facts --out synced.json
 assert_exit 0 "--check against an up-to-date copy exits 0" -- facts --check synced.json
 assert_contains "$(facts --check synced.json)" "site facts match" "and says so"
 
-sed -i 's|^/plugin install cortex$|/plugin install cortex@cortex|' "$FIX/README.md"
+sed -i 's|^/plugin install cortex --marketplace .*$|/plugin install cortex-next|' "$FIX/README.md"
 printf '9.9.9\n' > "$FIX/VERSION"
 mkdir -p "$FIX/skills/new-ritual"
 printf -- '---\nname: new-ritual\ndescription: A new ritual added after the site last synced its facts.\n---\n' > "$FIX/skills/new-ritual/SKILL.md"

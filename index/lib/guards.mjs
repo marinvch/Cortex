@@ -9,7 +9,9 @@
 //     allow rule can carve an exception out of one (core/claude-code.js, permission.order.deny-ask-allow).
 //     The base list is `templates/loop/settings.guards.json`; a stack's entries are added only where
 //     the stack is detected, because a rule for a tool the repo does not use is noise in the file.
-//   - a PreToolUse Bash hook, `guard-irreversible.sh`. A Bash rule matches the command as written
+//     Two entries name a GitHub MCP server's tools, which no shell rule or hook sees; four more are ask
+//     rules, a yes/no of their own (`MCP_ASK`).
+//   - a PreToolUse hook on both shell tools, `guard-irreversible.sh`. A Bash rule matches the command as written
 //     and "isn't a security boundary around the program" (permission.bash.not-a-boundary): `git -C .
 //     push --force` passes `Bash(git push --force *)`. The hook reads every word of the command and
 //     refuses the same actions however they are spelled, and the stack ones on every repo, since
@@ -26,12 +28,20 @@
 // first and refuse a file that is not a JSON object (or whose `permissions`, `deny`, `hooks` or
 // `PreToolUse` is the wrong shape); add only what is missing, as text, in the file's own style;
 // parse the result again and require it to equal the original plus exactly the added entries.
+//
+// Two shell tools. A Bash rule says nothing about the PowerShell tool, and on Windows with Git Bash
+// installed a scoped Bash deny rule makes Claude Code turn that tool off for the session, without a
+// warning, unless a settings file holds a scoped PowerShell rule too (the tools reference, "Bash deny
+// rules also turn off the PowerShell tool"). So every Bash deny rule has a PowerShell one beside it:
+// the tool stays on, and the same actions are refused in it. 3.3.0 stamped Bash rules only, and a hook
+// on Bash only; the row reopens there, and `mergeGuards` brings a hook the developer already took up to
+// date without asking again. It never adds one nobody took.
 // Deterministic: no clock, no network.
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, win32 } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { appendItems, insertMember, memberAt, skipWs, textStyle } from "../../core/json-text.js";
+import { appendItems, arrayAt, insertMember, memberAt, skipWs, textStyle } from "../../core/json-text.js";
 import { SETTINGS_REL, SettingsUnreadable } from "./shared-plugin.mjs";
 
 export { SETTINGS_REL, SettingsUnreadable };
@@ -51,6 +61,10 @@ export const GUARD_TEMPLATE = `loop/${GUARD_SCRIPT}`;
 //
 // `rm -rf` is denied only for targets nobody deletes on purpose. `Bash(rm -rf *)` would refuse
 // `rm -rf node_modules` and `rm -rf dist` every day; judging any other target is the hook's job.
+// Remove-Item takes its flags on either side of the target, so each target has a rule for each side, and
+// neither names a flag: nobody deletes these without recursing. A rule for the cmdlet matches its aliases
+// (`rm`, `ri`, `del`, `rd`), and Claude Code itself denies Remove-Item on a trailing wildcard, a drive
+// root and the home directory in every mode, so those need no rule here.
 /** The deny entries every repo gets, in the template's order. */
 export const BASE_DENY = Object.freeze([
   "Read(./.env)",
@@ -70,7 +84,43 @@ export const BASE_DENY = Object.freeze([
   "Bash(rm -rf .)",
   "Bash(rm -rf ..)",
   "Bash(rm -rf .git)",
+  "PowerShell(git push --force *)",
+  "PowerShell(git push -f *)",
+  "PowerShell(git push --force-with-lease *)",
+  "PowerShell(git reset --hard *)",
+  "PowerShell(git clean -f*)",
+  "PowerShell(Remove-Item / *)",
+  "PowerShell(Remove-Item * /)",
+  "PowerShell(Remove-Item ~ *)",
+  "PowerShell(Remove-Item * ~)",
+  "PowerShell(Remove-Item . *)",
+  "PowerShell(Remove-Item * .)",
+  "PowerShell(Remove-Item .. *)",
+  "PowerShell(Remove-Item * ..)",
+  "PowerShell(Remove-Item .git *)",
+  "PowerShell(Remove-Item * .git)",
+  "mcp__*__delete_repository",
+  "mcp__*__delete_file",
 ]);
+
+/**
+ * GitHub's MCP tools that change the remote at once: each gets a person's yes, where the developer asked
+ * for that (`--ask-mcp`). They are four of the seven tools Anthropic's page on the GitHub connector calls
+ * irreversible. The two above are denied outright, on every server, since a file deleted through another
+ * server may have no history behind it; the seventh, `pull_request_review_write`, posts a review, and is
+ * left alone. The rules are a choice of their own because an ask rule stops an unattended session: it
+ * prompts in every mode, auto and bypassPermissions included, and a `claude -p` run with nobody to ask
+ * is refused the call. A `*` before the tool's name matches any server, whatever a team called it.
+ */
+export const MCP_ASK = Object.freeze([
+  "mcp__*__merge_pull_request",
+  "mcp__*__push_files",
+  "mcp__*__create_or_update_file",
+  "mcp__*__actions_run_trigger",
+]);
+
+/** The PowerShell rule for the same command text as a `Bash(...)` rule: the two kinds take the same shape. */
+export const powershellTwin = (rule) => rule.replace(/^Bash\(/, "PowerShell(");
 
 // A dotenv file that holds secrets, and the committed templates of one that do not. Shared with the
 // claude-setup finding's idea of the same thing.
@@ -89,11 +139,52 @@ export function nestedEnvRules(index = null) {
     .map((p) => `Read(./${p})`);
 }
 
-/** The PreToolUse group that runs the hook, as the template writes it. */
+/**
+ * The PreToolUse group that runs the hook, as the template writes it. The comment at the end is for one
+ * reader: Claude Code prints the command when a hook fails, and on Windows without Git Bash it runs this
+ * in PowerShell, where it fails and blocks every shell call. `#` opens a comment in both shells.
+ */
 export const GUARD_HOOK = Object.freeze({
-  matcher: "Bash",
-  hooks: [{ type: "command", command: `bash "\${CLAUDE_PROJECT_DIR}/${GUARD_SCRIPT_REL}" || exit 2` }],
+  matcher: "Bash|PowerShell",
+  hooks: [{ type: "command", command: `bash "\${CLAUDE_PROJECT_DIR}/${GUARD_SCRIPT_REL}" || exit 2 # on Windows this needs Git for Windows (Git Bash)`, onFailure: "block" }],
 });
+
+// The same command as 3.3.0 wrote it, before the comment.
+const GUARD_COMMAND_330 = `bash "\${CLAUDE_PROJECT_DIR}/${GUARD_SCRIPT_REL}" || exit 2`;
+
+// --- the shell a stamped hook needs -----------------------------------------------------------------
+
+/**
+ * The Git Bash on this Windows machine, or null. Asked in Claude Code's order as far as its docs state
+ * one: `CLAUDE_CODE_GIT_BASH_PATH` first, then where Git for Windows installs, then beside a `git.exe` on
+ * the PATH. A `bash.exe` on the PATH is not enough, because System32's is WSL's launcher.
+ */
+export function gitBash({ platform = process.platform, env = process.env, exists = existsSync } = {}) {
+  if (platform !== "win32") return null;
+  const under = (base, ...rest) => (base ? win32.join(base, ...rest) : null);
+  const onPath = String(env.Path ?? env.PATH ?? "")
+    .split(";")
+    .map((d) => d.trim().replace(/^"|"$/g, ""))
+    .filter((d) => d && exists(win32.join(d, "git.exe")))
+    // `Git\\cmd` and `Git\\bin` sit one level down, `Git\\mingw64\\bin` two.
+    .flatMap((d) => [win32.join(d, "..", "bin", "bash.exe"), win32.join(d, "..", "..", "bin", "bash.exe")]);
+  const at = [
+    env.CLAUDE_CODE_GIT_BASH_PATH,
+    under(env.ProgramFiles, "Git", "bin", "bash.exe"),
+    under(env["ProgramFiles(x86)"], "Git", "bin", "bash.exe"),
+    under(env.LOCALAPPDATA, "Programs", "Git", "bin", "bash.exe"),
+    ...onPath,
+  ];
+  return at.find((p) => p && exists(p)) ?? null;
+}
+
+/**
+ * Whether this is a Windows machine with no Git Bash. Claude Code runs a shell hook in PowerShell there
+ * (the hooks page, "Failed hooks on Windows without Git Bash"), so a hook Cortex stamps cannot run, and
+ * the ones that guard block every call they match. Cortex writes none from such a machine. It cannot see
+ * a teammate's machine, which is why the offers and the docs state the requirement.
+ */
+export const gitBashMissing = (opts = {}) => (opts.platform ?? process.platform) === "win32" && !gitBash(opts);
 
 const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
@@ -118,7 +209,7 @@ function rootEntries(root) {
 
 function packageDeps(root) {
   try {
-    const pkg = JSON.parse(read(root, "package.json") ?? "null");
+    const pkg = JSON.parse((read(root, "package.json") ?? "null").replace(/^\uFEFF/, ""));
     return { ...(pkg?.dependencies ?? {}), ...(pkg?.devDependencies ?? {}) };
   } catch {
     return {};
@@ -178,7 +269,7 @@ export const STACK_GUARDS = [
 export function detectedStacks(root, index = null) {
   return STACK_GUARDS.flatMap((g) => {
     const evidence = g.detect(root, index);
-    return evidence ? [{ id: g.id, label: g.label, evidence, deny: [...g.deny] }] : [];
+    return evidence ? [{ id: g.id, label: g.label, evidence, deny: [...g.deny, ...g.deny.map(powershellTwin)] }] : [];
   });
 }
 
@@ -206,42 +297,48 @@ function shapeOf(doc) {
   const wrong = (key, what) => new SettingsUnreadable(`\`${key}\` is not ${what} in ${SETTINGS_REL}, so Cortex will not write into it`);
   if (own(doc, "permissions") && !isObject(doc.permissions)) throw wrong("permissions", "an object");
   if (isObject(doc.permissions) && own(doc.permissions, "deny") && !Array.isArray(doc.permissions.deny)) throw wrong("permissions.deny", "an array");
+  if (isObject(doc.permissions) && own(doc.permissions, "ask") && !Array.isArray(doc.permissions.ask)) throw wrong("permissions.ask", "an array");
   if (own(doc, "hooks") && !isObject(doc.hooks)) throw wrong("hooks", "an object");
   if (isObject(doc.hooks) && own(doc.hooks, "PreToolUse") && !Array.isArray(doc.hooks.PreToolUse)) throw wrong("hooks.PreToolUse", "an array");
   return {
     deny: isObject(doc.permissions) && Array.isArray(doc.permissions.deny) ? doc.permissions.deny : [],
+    ask: isObject(doc.permissions) && Array.isArray(doc.permissions.ask) ? doc.permissions.ask : [],
     pre: isObject(doc.hooks) && Array.isArray(doc.hooks.PreToolUse) ? doc.hooks.PreToolUse : [],
   };
 }
 
-// Whether a matcher selects the Bash tool: absent, empty or `*` match everything; otherwise the docs'
+// Whether a matcher selects a tool: absent, empty or `*` match everything; otherwise the docs'
 // matcher is a tool name or a regex over tool names.
-function matchesBash(matcher) {
+function matchesTool(matcher, tool) {
   if (matcher === undefined || matcher === null || matcher === "" || matcher === "*") return true;
   if (typeof matcher !== "string") return false;
   try {
-    return new RegExp(`^(?:${matcher})$`).test("Bash");
+    return new RegExp(`^(?:${matcher})$`).test(tool);
   } catch {
-    return matcher === "Bash";
+    return matcher === tool;
   }
 }
 
+const hooksOf = (g) => (Array.isArray(g?.hooks) ? g.hooks : []);
+const runsGuard = (h) => typeof h?.command === "string" && h.command.replace(/\\+/g, "/").includes(GUARD_SCRIPT_REL);
+const covers = (pre, tool) => (Array.isArray(pre) ? pre : []).some((g) => matchesTool(g?.matcher, tool) && hooksOf(g).some(runsGuard));
+
 /** Whether a PreToolUse list already runs the guard on Bash, whatever separators its path is written with. */
-export function guardWired(pre) {
-  return (Array.isArray(pre) ? pre : []).some(
-    (g) =>
-      matchesBash(g?.matcher) &&
-      (Array.isArray(g?.hooks) ? g.hooks : []).some(
-        (h) => typeof h?.command === "string" && h.command.replace(/\\+/g, "/").includes(GUARD_SCRIPT_REL),
-      ),
-  );
-}
+export const guardWired = (pre) => covers(pre, "Bash");
+
+// A group that runs the guard on Bash and nothing else, as 3.3.0 wrote it. It is brought up to date in
+// place. Any other group is one the team shaped, and is never edited.
+const guardOnBashOnly = (g) => g?.matcher === "Bash" && hooksOf(g).length === 1 && runsGuard(g.hooks[0]);
+
+/** Whether a wired guard is behind this release: PowerShell calls do not reach it. */
+export const guardOutdated = (pre) => guardWired(pre) && !covers(pre, "PowerShell");
 
 /**
- * `{ settings: "absent" | "ok" | "unreadable", problem, wanted, missing, hookWired, script, stacks, served }`
+ * `{ settings: "absent" | "ok" | "unreadable", problem, wanted, missing, hookWired, hookOutdated, hookBroken, script, stacks, served }`
  * for this repo. `missing` lists the wanted deny entries the file lacks. `served` is every one of them
- * there, and — only where the hook is wired, since the hook is the developer's own yes/no — its script
- * on disk: a hook naming a missing script blocks every Bash call. `hookBroken` names that case.
+ * there, and — only where the hook is wired, since the hook is the developer's own yes/no — its script on
+ * disk and PowerShell calls reaching it. A hook naming a missing script blocks every shell call
+ * (`hookBroken`); one 3.3.0 wired runs on Bash only (`hookOutdated`).
  */
 export function guardsStatus(root, index = null) {
   const wanted = wantedDeny(root, index);
@@ -250,42 +347,50 @@ export function guardsStatus(root, index = null) {
   const text = read(root, SETTINGS_REL);
   const base = { wanted, stacks, script };
   if (text === null) {
-    return { ...base, settings: "absent", problem: null, missing: [...wanted], hookWired: false, hookBroken: false, served: false };
+    return { ...base, settings: "absent", problem: null, missing: [...wanted], hookWired: false, hookOutdated: false, hookBroken: false, served: false };
   }
   try {
     const { deny, pre } = shapeOf(parseSettings(text));
     const missing = wanted.filter((d) => !deny.includes(d));
     const hookWired = guardWired(pre);
     const hookBroken = hookWired && !script;
-    return { ...base, settings: "ok", problem: null, missing, hookWired, hookBroken, served: missing.length === 0 && !hookBroken };
+    const hookOutdated = guardOutdated(pre);
+    return { ...base, settings: "ok", problem: null, missing, hookWired, hookOutdated, hookBroken, served: missing.length === 0 && !hookBroken && !hookOutdated };
   } catch (e) {
     if (e.code !== "settings_unreadable") throw e;
-    return { ...base, settings: "unreadable", problem: e.message, missing: [], hookWired: false, hookBroken: false, served: false };
+    return { ...base, settings: "unreadable", problem: e.message, missing: [], hookWired: false, hookOutdated: false, hookBroken: false, served: false };
   }
 }
 
 // --- the merge ----------------------------------------------------------------------------------------
 
 /**
- * Merge `deny` (default: the base list), and the guard hook when `{ hook: true }`, into a
- * `.claude/settings.json` text (`null` when there is no file). Returns `{ text, added, kept, hook }`,
- * with `added` and `kept` as deny entries and `hook` one of "added", "kept" (already wired) or "not
- * asked". Throws `SettingsUnreadable` for a file it will not write into. Pure: the caller writes
- * `text`, and only when something was added.
+ * Merge `deny` (default: the base list), the guard hook when `{ hook: true }`, and `ask` (default: none)
+ * into a `.claude/settings.json` text (`null` when there is no file). Returns
+ * `{ text, steps, added, addedAsk, kept, hook }`, with `added` and `kept` as deny entries and `hook` one of "added", "kept" (already wired), "updated"
+ * (wired on Bash alone, and now on PowerShell too, asked or not: that yes was given already) or "not
+ * asked". `extend: false` leaves such a hook on Bash alone: the CLI passes it on a machine that could not run
+ * the hook. `steps` holds the texts to write in order, the last one `text`; the deny rules and the hook are
+ * apart, so no recorded edit spans the lines between them. Throws `SettingsUnreadable` for a file it will
+ * not write into. Pure: the caller writes `steps`, which is empty when nothing changes.
  */
-export function mergeGuards(text, { deny = BASE_DENY, hook = false } = {}) {
+export function mergeGuards(text, { deny = BASE_DENY, hook = false, ask = [], extend = true } = {}) {
   const wanted = [...new Set(deny)];
   if (text === null || text === undefined) {
-    const doc = { permissions: { deny: wanted } };
+    const doc = { permissions: { deny: wanted, ...(ask.length ? { ask: [...ask] } : {}) } };
     if (hook) doc.hooks = { PreToolUse: [structuredClone(GUARD_HOOK)] };
-    return { text: JSON.stringify(doc, null, 2) + "\n", added: wanted, kept: [], hook: hook ? "added" : "not asked" };
+    const created = JSON.stringify(doc, null, 2) + "\n";
+    return { text: created, steps: [created], added: wanted, addedAsk: [...ask], kept: [], hook: hook ? "added" : "not asked" };
   }
 
   const doc = parseSettings(text);
   const shape = shapeOf(doc);
   const added = wanted.filter((d) => !shape.deny.includes(d));
   const kept = wanted.filter((d) => shape.deny.includes(d));
+  const addedAsk = ask.filter((d) => !shape.ask.includes(d));
   const wired = guardWired(shape.pre);
+  const outdated = extend && guardOutdated(shape.pre);
+  const steps = [];
 
   const bom = text.startsWith("﻿") ? "﻿" : "";
   let t = text.slice(bom.length);
@@ -293,21 +398,21 @@ export function mergeGuards(text, { deny = BASE_DENY, hook = false } = {}) {
   const style = textStyle(t, root);
   const expected = structuredClone(doc);
 
-  if (added.length) {
+  for (const [key, items] of [["deny", added], ["ask", addedAsk]]) {
+    if (!items.length) continue;
     const perm = memberAt(t, root, "permissions");
+    const list = perm && memberAt(t, perm.valueStart, key);
     if (!perm) {
-      t = insertMember(t, root, "permissions", { deny: added }, style);
-      expected.permissions = { deny: added };
+      t = insertMember(t, root, "permissions", { [key]: items }, style);
+      expected.permissions = { [key]: [...items] };
+    } else if (!list) {
+      t = insertMember(t, perm.valueStart, key, items, style);
+      expected.permissions[key] = [...items];
     } else {
-      const list = memberAt(t, perm.valueStart, "deny");
-      if (!list) {
-        t = insertMember(t, perm.valueStart, "deny", added, style);
-        expected.permissions.deny = added;
-      } else {
-        t = appendItems(t, list.valueStart, added, style);
-        expected.permissions.deny.push(...added);
-      }
+      t = appendItems(t, list.valueStart, items, style);
+      expected.permissions[key].push(...items);
     }
+    steps.push(t);
   }
 
   if (hook && !wired) {
@@ -326,11 +431,40 @@ export function mergeGuards(text, { deny = BASE_DENY, hook = false } = {}) {
         expected.hooks.PreToolUse.push(group);
       }
     }
+    steps.push(t);
+  }
+
+  if (outdated) {
+    const list = () => memberAt(t, memberAt(t, root, "hooks").valueStart, "PreToolUse").valueStart;
+    const pre = expected.hooks.PreToolUse;
+    const i = pre.findIndex(guardOnBashOnly);
+    if (i === -1) {
+      const group = { ...structuredClone(GUARD_HOOK), matcher: "PowerShell" };
+      t = appendItems(t, list(), [group], style);
+      pre.push(group);
+    } else {
+      const at = arrayAt(t, list()).items[i].start;
+      const matcher = memberAt(t, at, "matcher");
+      t = t.slice(0, matcher.valueStart) + JSON.stringify(GUARD_HOOK.matcher) + t.slice(matcher.valueEnd);
+      pre[i].matcher = GUARD_HOOK.matcher;
+      const only = arrayAt(t, memberAt(t, at, "hooks").valueStart).items[0].start;
+      // Exactly what 3.3.0 wrote; a command somebody changed is theirs.
+      if (pre[i].hooks[0].command === GUARD_COMMAND_330) {
+        const command = memberAt(t, only, "command");
+        t = t.slice(0, command.valueStart) + JSON.stringify(GUARD_HOOK.hooks[0].command) + t.slice(command.valueEnd);
+        pre[i].hooks[0].command = GUARD_HOOK.hooks[0].command;
+      }
+      if (!own(pre[i].hooks[0], "onFailure")) {
+        t = insertMember(t, only, "onFailure", "block", style);
+        pre[i].hooks[0].onFailure = "block";
+      }
+    }
+    steps.push(t);
   }
 
   // The text edit is trusted only once the parser agrees it is exactly the intended merge.
   if (!isDeepStrictEqual(JSON.parse(t), expected)) {
     throw new Error(`merging into ${SETTINGS_REL} produced something other than the intended entries — nothing was written`);
   }
-  return { text: bom + t, added, kept, hook: wired ? "kept" : hook ? "added" : "not asked" };
+  return { text: bom + t, steps: steps.map((s) => bom + s), added, addedAsk, kept, hook: outdated ? "updated" : wired ? "kept" : hook ? "added" : "not asked" };
 }

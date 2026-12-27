@@ -11,8 +11,8 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { policyFor } from "../../core/profile.js";
 import {
-  TOOL_TABLE, toolsFor, assertAvailable, assertWellFormed, assertPublishable,
-  REPO, VAULT, ANY, FOREIGN, OWN, LOCAL, PUBLISHED, UNTRUSTED_NOTE,
+  TOOL_TABLE, toolsFor, annotationsFor, assertAvailable, assertWellFormed, assertPublishable,
+  REPO, VAULT, ANY, FOREIGN, OWN, LOCAL, PUBLISHED, NEVER, TEAM, UNTRUSTED_NOTE,
 } from "../lib/tools.js";
 
 const MCP_DIR = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -38,7 +38,7 @@ test("the advertised list is exactly the tools that run in that mode", () => {
 test("our own fields never reach the client", () => {
   // tools/list sends these descriptors verbatim, so an internal field would ship as protocol.
   for (const descriptor of [...toolsFor(true), ...toolsFor(false)]) {
-    assert.deepEqual(Object.keys(descriptor).sort(), ["description", "inputSchema", "name"]);
+    assert.deepEqual(Object.keys(descriptor).sort(), ["annotations", "description", "inputSchema", "name"]);
   }
 });
 
@@ -93,7 +93,7 @@ test("a write-only tool is not marked foreign", () => {
 test("a row that skips the question is rejected, not defaulted", () => {
   // The guarantee is not "today's seven tools are marked" — it is that the eighth cannot be added
   // without answering. This is the check that runs at import, handed the rows it exists to catch.
-  const row = { name: "t", mode: ANY, description: "d", inputSchema: {}, writes: LOCAL };
+  const row = { name: "t", mode: ANY, description: "d", inputSchema: {}, writes: LOCAL, remote: NEVER };
   assert.throws(() => assertWellFormed([row]), /returns must be one of foreign \| own/);
   assert.throws(
     () => assertWellFormed([{ ...row, returns: FOREIGN }]),
@@ -115,7 +115,7 @@ test("a row that skips the question is rejected, not defaulted", () => {
 const FAKE_AWS_KEY = ["AKIA", "Q7X2M4N8P1R5T9V3"].join("");
 
 test("a row that does not say where its write goes is rejected", () => {
-  const row = { name: "t", mode: ANY, returns: OWN, description: "d", inputSchema: {} };
+  const row = { name: "t", mode: ANY, returns: OWN, description: "d", inputSchema: {}, remote: NEVER };
   assert.throws(() => assertWellFormed([row]), /writes must be one of local \| published/);
   assert.throws(
     () => assertWellFormed([{ ...row, writes: "maybe" }]),
@@ -128,24 +128,56 @@ test("a row that does not say where its write goes is rejected", () => {
 test("a publishing row must carry its payload in `content` — the field the gate reads", () => {
   // Otherwise the row passes every check above and is written unscanned: the same hole, wearing a
   // different argument name.
-  const row = { name: "t", mode: ANY, returns: OWN, description: "d", writes: PUBLISHED };
+  const row = { name: "t", mode: ANY, returns: OWN, description: "d", writes: PUBLISHED, remote: NEVER };
   assert.throws(() => assertWellFormed([{ ...row, inputSchema: { type: "object", properties: { body: { type: "string" } } } }]), /payload must be the `content` argument/);
   assert.throws(() => assertWellFormed([{ ...row, inputSchema: {} }]), /payload must be the `content` argument/);
   assert.doesNotThrow(() => assertWellFormed([{ ...row, inputSchema: { type: "object", properties: { content: { type: "string" } } } }]));
 });
 
-test("a field named in alsoPublishes is gated too, and must be one the schema takes", () => {
-  // An ask's title and links are written into the same pushed file as its question.
-  const ask = TOOL_TABLE.find((t) => t.name === "ask");
-  assert.deepEqual(ask.alsoPublishes, ["title", "links"]);
-  assert.throws(() => assertPublishable("ask", { content: "fine", title: `key ${FAKE_AWS_KEY}` }), /AWS access key id/);
-  assert.throws(() => assertPublishable("ask", { content: "fine", links: ["https://example.com", `?k=${FAKE_AWS_KEY}`] }), /AWS access key id/);
-  assert.doesNotThrow(() => assertPublishable("ask", { content: "fine", title: "t", links: ["https://example.com"] }));
+// F2 of the 3.3.0 audit: the gate read `content` and a list each row had to keep, and capture's row had
+// no list, so its project and tags were published unscanned. Nothing is listed now. The property is
+// over the table's schemas, so an argument added next year is covered the day it is declared.
+/** A value of the shape the schema asks for, with `text` in it. */
+const holding = (schema, text) => (schema.type === "array" ? ["fine", text] : text);
 
-  const row = { name: "t", mode: ANY, returns: OWN, description: "d", writes: PUBLISHED, inputSchema: { type: "object", properties: { content: { type: "string" } } } };
-  assert.throws(() => assertWellFormed([{ ...row, alsoPublishes: ["title"] }]), /alsoPublishes names `title`/);
-  assert.throws(() => assertWellFormed([{ ...row, writes: LOCAL, alsoPublishes: ["content"] }]), /alsoPublishes needs writes: published/);
-  for (const t of toolsFor(true).concat(toolsFor(false))) assert.equal("alsoPublishes" in t, false, "our own field never reaches the client");
+test("every argument of every publishing tool passes the gate, and the refusal names it", () => {
+  let checked = 0;
+  for (const t of TOOL_TABLE.filter((x) => x.writes === PUBLISHED)) {
+    for (const [arg, schema] of Object.entries(t.inputSchema.properties)) {
+      assert.throws(
+        () => assertPublishable(t.name, { content: "fine", [arg]: holding(schema, `x ${FAKE_AWS_KEY}`) }),
+        (e) => e.code === "refused_write" && e.field === arg && !e.message.includes(FAKE_AWS_KEY) && (arg === "content" || e.message.includes(arg)),
+        `${t.name}.${arg}`,
+      );
+      checked++;
+    }
+  }
+  assert.ok(checked >= 10, "the table's schemas were walked");
+});
+
+test("an argument the schema does not name, of any shape, passes the gate too", () => {
+  for (const extra of [{ later: FAKE_AWS_KEY }, { later: { deep: [{ er: FAKE_AWS_KEY }] } }, { later: { [FAKE_AWS_KEY]: 1 } }]) {
+    assert.throws(() => assertPublishable("capture", { content: "fine", ...extra }), (e) => e.field === "later", JSON.stringify(Object.keys(extra)));
+  }
+  assert.doesNotThrow(() => assertPublishable("ask", { to: "backend", content: "fine", title: "t", links: ["https://example.com"], n: 1, b: true, z: null }));
+});
+
+test("a row says whether it can reach a remote, and the annotations follow from the row", () => {
+  const row = { name: "t", mode: ANY, returns: OWN, writes: LOCAL, description: "d", inputSchema: {} };
+  assert.throws(() => assertWellFormed([row]), /remote must be one of never \| team/);
+
+  const hints = (repo, team) => Object.fromEntries(toolsFor(repo, { team }).map((t) => [t.name, t.annotations]));
+  const all = { ...hints(true, true), ...hints(false, true) };
+  assert.deepEqual(Object.keys(all).filter((n) => all[n].readOnlyHint).sort(), ["get_project_context", "list_projects", "recall", "recall_memory"]);
+  for (const t of TOOL_TABLE) {
+    const a = all[t.name];
+    assert.deepEqual(Object.keys(a).sort(), ["destructiveHint", "idempotentHint", "openWorldHint", "readOnlyHint"], "no hint is left to a client's default");
+    if (a.readOnlyHint) assert.ok(t.writes === LOCAL && !a.openWorldHint, `${t.name} is not read-only`);
+    assert.equal(a.openWorldHint, t.remote === TEAM, t.name);
+  }
+  // A repo on no team has no remote to pull, so its graph is a plain read.
+  assert.deepEqual(hints(true, false).graph, annotationsFor({ writes: LOCAL, remote: NEVER }));
+  assert.equal(hints(false, false).capture.openWorldHint, true, "a call can name a team itself");
 });
 
 test("every tool that publishes refuses a credential", () => {
@@ -193,7 +225,10 @@ test("on home, every tool that publishes refuses an employer denylist match; on 
         assert.deepEqual(assertPublishable(t.name, { content: "Example Corp standup" }, { policy: policyFor(p), env }), { warnings: [] }, `${t.name} on ${p}`);
       }
     }
-    // A field in alsoPublishes passes the same gate: an ask's title is published beside its body.
+    // A name slugged into a path or a tag is the same name.
+    for (const args of [{ project: "Example Corp" }, { project: "example-corp" }, { tags: ["ok", "example_corp-merger"] }]) {
+      assert.throws(() => assertPublishable("capture", { content: "fine", ...args }, { policy: policyFor("home"), env }), /employer denylist/, JSON.stringify(args));
+    }
     assert.throws(() => assertPublishable("ask", { content: "fine", title: "Example Corp" }, { policy: policyFor("home"), env }), /employer denylist/);
   } finally {
     rmSync(env.HOME, { recursive: true, force: true });

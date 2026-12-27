@@ -1,7 +1,7 @@
 import { closeSync, openSync, readdirSync, readFileSync, readSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-/** Score at or above which the optimizer fires. Tune here after reviewing docs/prompts/. */
+/** Score at or above which the optimizer fires. Tune here after reviewing .cortex/index/prompts/. */
 export const THRESHOLD = 4;
 
 /**
@@ -176,7 +176,7 @@ export function buildDirective(score) {
     "ask at most 2 questions grounded in this repo's real file and folder names,",
     'synthesize one precise prompt as [ACTION] [COMPONENT] [in DOMAIN] [with CONSTRAINTS] -> [RITUAL],',
     'show it and wait for a one-word confirmation,',
-    'save it to docs/prompts/YYYY-MM-DD-<slug>.md, then hand off to the named ritual.',
+    'save it as the ritual says (.cortex/index/prompts/, only where git ignores it), then hand off to the named ritual.',
   ].join(' ');
 }
 

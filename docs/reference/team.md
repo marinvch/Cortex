@@ -13,7 +13,8 @@ says how.
 On a team, an agent can send a question to a role or a project instead of to a person. The
 team-brain's `team.json` lists each member's handle, roles and projects; `/join-team` asks for yours
 and runs `cortex team member --roles backend --job developer`. Your handle is your memory author
-name: `CORTEX_AUTHOR`, or your git `user.name` as a slug.
+name: `CORTEX_AUTHOR`, or your git `user.name` as a slug. A name outside plain ASCII gets a short code
+at the end, so set `CORTEX_AUTHOR` to choose a readable one.
 
 Your **job** is one of `developer`, `architect`, `lead`, `pm`, `qa`, `po` (product owner) or `ba`
 (business analyst). It changes what
@@ -116,6 +117,24 @@ from a file. The setup also adds `.github/copilot-instructions.md` and `GEMINI.m
 missing, and on a team's repo one line in `AGENTS.md` telling any agent to call `inbox` at the
 start of a task. Every team command is also a CLI command: `node mcp/cortex.js help` lists `ask`,
 `inbox`, `answer`, `contract` and the `team` commands.
+
+## Which agent reads what
+
+Cortex writes one brief, `AGENTS.md`, and nested ones beside the code they describe. This is how each
+agent reaches it, from the vendors' own docs as read on 2026-10-26
+([ADR 0031](../adr/0031-one-instruction-file-and-a-skills-copy-for-agents-that-need-it.md)):
+
+| Agent | How it gets the brief | Nested briefs |
+|---|---|---|
+| Claude Code | `CLAUDE.md`, one line that imports `AGENTS.md` | through the routing table in the root brief |
+| Gemini CLI | `GEMINI.md`, one line that imports `AGENTS.md` | only if `context.fileName` in its settings lists `AGENTS.md` |
+| Codex, Cursor | reads `AGENTS.md` itself | yes |
+| GitHub Copilot | depends on the surface, below | nearest one, where `AGENTS.md` is read |
+
+**What has been tested is Claude Code.** The rituals (`/setup-repo` and the rest) are a Claude Code
+plugin and run nowhere else; other agents get the files, and the `cortex` server if you configure it.
+No Cortex test starts Copilot, Gemini CLI, Codex or Cursor, so the rest of the table is what their
+docs say. To check yours, ask it a question only `AGENTS.md` answers.
 
 Copilot is several products, and they do not all read the same file. This is
 [GitHub's support table](https://docs.github.com/en/copilot/reference/custom-instructions-support)

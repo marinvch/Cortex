@@ -62,8 +62,8 @@ export function ensureGitignored(repo, dirs, marker) {
   try {
     writeTracked(repo, ".gitignore", existing + block, { before: present ? existing : null, by: "gitignore" });
   } catch (e) {
-    // The run goes on without the entry, but a damaged record is the team's to fix, so it is said.
-    if (e?.code === "edits_invalid") {
+    // The run goes on without the entry, but a damaged record or an encoding is the team's to fix, so it is said.
+    if (e?.code === "edits_invalid" || e?.code === "not_utf8") {
       process.stderr.write(`.gitignore was not updated (${missing.join(", ")}): ${e.message}\n`);
     }
     return [];

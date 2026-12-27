@@ -28,6 +28,8 @@ function check(files, { modes = {}, extra = [] } = {}) {
 }
 
 const kinds = (fs) => fs.map((f) => f.kind);
+/** All a sound Bash PreToolUse hook with no `onFailure` still reports: what Windows without Git Bash does with it. */
+const WINDOWS_NOTE = ["claude-setup/bash-hook-no-git-bash"];
 const only = (fs, kind) => fs.filter((f) => f.kind === `claude-setup/${kind}`);
 
 /** The finding exists, cites a real rule id and its source URL, and is never critical. */
@@ -449,11 +451,11 @@ test("a hook command naming a script that does not exist — direct and through 
   );
   assertFinding(check({ ".claude/settings.json": settings("PreToolUse", ".claude/hooks/guard.sh") }), "hook-script-missing");
   assert.deepEqual(
-    check({
+    kinds(check({
       ".claude/settings.json": settings("PreToolUse", 'bash "${CLAUDE_PROJECT_DIR}/.claude/hooks/guard.sh"'),
       ".claude/hooks/guard.sh": "exit 0\n",
-    }),
-    [],
+    })),
+    WINDOWS_NOTE,
   );
 });
 
@@ -465,8 +467,8 @@ test("a script run directly without its executable bit; through bash it does not
     "hook-script-not-executable",
   );
   assert.deepEqual(
-    check({ ...files, ".claude/settings.json": settings("PreToolUse", 'bash "${CLAUDE_PROJECT_DIR}/.claude/hooks/guard.sh"') }, { modes }),
-    [],
+    kinds(check({ ...files, ".claude/settings.json": settings("PreToolUse", 'bash "${CLAUDE_PROJECT_DIR}/.claude/hooks/guard.sh"') }, { modes })),
+    WINDOWS_NOTE,
   );
   // An unknown mode (an untracked file on Windows) is not a finding — nothing to report honestly.
   assert.deepEqual(
@@ -484,13 +486,37 @@ test("a PostToolUse hook that exits 2", () => {
   );
   // The same script in PreToolUse blocks as intended; a comment mentioning exit 2 is not an exit.
   assert.deepEqual(
-    check({ ".claude/settings.json": settings("PreToolUse", cmd), ".claude/hooks/lint.sh": "lint || exit 2\n" }),
-    [],
+    kinds(check({ ".claude/settings.json": settings("PreToolUse", cmd), ".claude/hooks/lint.sh": "lint || exit 2\n" })),
+    WINDOWS_NOTE,
   );
   assert.deepEqual(
     check({ ".claude/settings.json": settings("PostToolUse", cmd), ".claude/hooks/lint.sh": "# never exit 2 here\nexit 0\n" }),
     [],
   );
+});
+
+test("a Bash hook that Windows without Git Bash turns into a block on every call, unless the hook says what a failure does", () => {
+  const cmd = 'bash "${CLAUDE_PROJECT_DIR}/.claude/hooks/gate.sh"';
+  const files = (event, hook) => ({ ".claude/hooks/gate.sh": "exit 0\n", ".claude/settings.json": JSON.stringify({ hooks: { [event]: [{ matcher: "Edit", hooks: [{ type: "command", ...hook }] }] } }) });
+  const hits = (event, hook) => only(check(files(event, hook)), "bash-hook-no-git-bash");
+  for (const event of ["PreToolUse", "PermissionRequest", "PreSkillShellCommand"]) assert.equal(hits(event, { command: cmd }).length, 1, event);
+  for (const command of ["/bin/sh gate.sh", '"$CLAUDE_PROJECT_DIR"/.claude/hooks/gate.sh', "bash .claude/hooks/gate.sh || exit 2"]) {
+    assert.equal(hits("PreToolUse", { command }).length, 1, command);
+  }
+  const f = assertFinding(check(files("PreToolUse", { command: cmd })), "bash-hook-no-git-bash");
+  assert.equal(f.severity, "low");
+  assert.match(f.detail, /Git for Windows/);
+  // The hook made its choice, or does not block, or needs no Unix shell.
+  for (const [event, hook] of [
+    ["PreToolUse", { command: cmd, onFailure: "block" }],
+    ["PreToolUse", { command: cmd, onFailure: "continue" }],
+    ["PreToolUse", { command: cmd, shell: "bash" }],
+    ["PreToolUse", { command: cmd, async: true }],
+    ["PreToolUse", { command: "node", args: [".claude/hooks/gate.sh"] }],
+    ["PreToolUse", { command: 'node "$CLAUDE_PROJECT_DIR/.claude/hooks/gate.mjs"' }],
+    ["PostToolUse", { command: cmd }],
+    ["Stop", { command: cmd }],
+  ]) assert.deepEqual(hits(event, hook), [], `${event} ${JSON.stringify(hook)}`);
 });
 
 test("a hook on a blocking event that refuses with exit 1 (#731)", () => {
@@ -534,7 +560,7 @@ test("a hook on a blocking event that refuses with exit 1 (#731)", () => {
 
 test("an exit 1 that is not a refusal is not reported", () => {
   const cmd = 'bash "${CLAUDE_PROJECT_DIR}/.claude/hooks/gate.sh"';
-  const quiet = (body) => assert.deepEqual(check({ ".claude/settings.json": settings("PreToolUse", cmd), ".claude/hooks/gate.sh": body }), [], body);
+  const quiet = (body) => assert.deepEqual(kinds(check({ ".claude/settings.json": settings("PreToolUse", cmd), ".claude/hooks/gate.sh": body })), WINDOWS_NOTE, body);
   quiet('usage() { echo "usage: gate" >&2; exit 1; }\n[ -n "$1" ] || usage\nexit 0\n');
   quiet("usage() {\n  echo usage >&2\n  exit 1\n}\nexit 0\n");
   quiet("command -v jq >/dev/null || exit 1\nexit 0\n");
@@ -750,7 +776,7 @@ test("settings hooks in a plugin's hooks.json, with no modules key, are not a mo
     { hooks: { PreToolUse: [{ hooks: [{ type: "command", command: "${CLAUDE_PLUGIN_ROOT}/hooks/guard.sh" }] }] } },
     { "plugins/m/hooks/guard.sh": "exit 0\n" },
   );
-  assert.deepEqual(fs, []);
+  assert.deepEqual(kinds(fs), WINDOWS_NOTE);
 });
 
 test("a hooks.json with modules and no plugin manifest beside it is not a mod", () => {
@@ -881,4 +907,48 @@ test("every agent, skill and stamped template Cortex ships has frontmatter that 
     return fm.state === "broken" ? [`${rel} — ${fm.reason}`] : fm.fragile ? [`${rel} — ${fm.fragile}`] : [];
   });
   assert.deepEqual(bad, []);
+});
+
+// --- the same instructions through two paths (#716) ----------------------------------------------
+
+const sessionStart = (command) => JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: "command", command }] }] } });
+
+test("a SessionStart hook printing what Claude Code already loads is one finding, for each way of loading and printing", () => {
+  const brief = "# Brief\n\nRun `npm test`.\n";
+  const both = [
+    { "CLAUDE.md": "@AGENTS.md\n", "AGENTS.md": brief, ".claude/settings.json": sessionStart("cat AGENTS.md") },
+    { "AGENTS.md": brief, ".claude/settings.json": sessionStart('cat "$CLAUDE_PROJECT_DIR"/AGENTS.md') },
+    { "CLAUDE.md": brief, ".claude/settings.json": sessionStart("cat ./CLAUDE.md | jq -Rs .") },
+    { "AGENTS.md": brief, ".claude/settings.json": sessionStart("node .claude/hooks/x.js; echo \"$(cat AGENTS.md)\""), ".claude/hooks/x.js": "" },
+    { "AGENTS.md": brief, ".claude/settings.json": sessionStart("bash .claude/hooks/brief.sh"), ".claude/hooks/brief.sh": "#!/bin/bash\ncat AGENTS.md\n" },
+  ];
+  for (const files of both) assertFinding(check(files), "instructions-loaded-twice");
+  const f = assertFinding(check(both[0]), "instructions-loaded-twice");
+  assert.equal(f.evidence[0], ".claude/settings.json → SessionStart: cat AGENTS.md — prints AGENTS.md, and CLAUDE.md imports it");
+});
+
+test("one path is silent: no hook, a hook and a CLAUDE.md that does not import it, or a hook that prints something else", () => {
+  const brief = "# Brief\n";
+  for (const files of [
+    { "CLAUDE.md": "@AGENTS.md\n", "AGENTS.md": brief },
+    { "CLAUDE.md": "# Ours\n", "AGENTS.md": brief, ".claude/settings.json": sessionStart("cat AGENTS.md") },
+    { "AGENTS.md": brief, "docs/AGENTS.md": brief, ".claude/settings.json": sessionStart("cat docs/AGENTS.md") },
+    { "AGENTS.md": brief, ".claude/settings.json": sessionStart("cat AGENTS.md | wc -l") },
+    { "AGENTS.md": brief, ".claude/settings.json": sessionStart("cat AGENTS.md > /tmp/copy") },
+    { "AGENTS.md": brief, ".claude/settings.json": sessionStart("bash .claude/hooks/brief.sh"), ".claude/hooks/brief.sh": "# cat AGENTS.md\ngit status\n" },
+  ]) assert.deepEqual(only(check(files), "instructions-loaded-twice"), []);
+});
+
+test("Gemini CLI told to load two files where one imports the other is one finding, and one file is silent", () => {
+  const gemini = (fileName) => JSON.stringify({ context: { fileName } });
+  const files = { "GEMINI.md": "@AGENTS.md\n", "AGENTS.md": "# Brief\n" };
+  const twice = only(check({ ...files, ".gemini/settings.json": gemini(["AGENTS.md", "GEMINI.md"]) }), "gemini-instructions-loaded-twice");
+  assert.equal(twice.length, 1);
+  assert.equal(twice[0].severity, "low");
+  assert.match(twice[0].detail, /gemini-cli\/blob\/main\/docs\/cli\/gemini-md\.md\): "It loads various context files/);
+  assert.deepEqual(twice[0].evidence, [".gemini/settings.json — context.fileName lists GEMINI.md and AGENTS.md, and GEMINI.md imports AGENTS.md"]);
+  for (const settings of [gemini(["AGENTS.md"]), gemini("GEMINI.md"), "{}", "// comments\n{}"]) {
+    assert.deepEqual(only(check({ ...files, ".gemini/settings.json": settings }), "gemini-instructions-loaded-twice"), [], settings);
+  }
+  assert.deepEqual(only(check({ ...files, "GEMINI.md": "# Our own text\n", ".gemini/settings.json": gemini(["AGENTS.md", "GEMINI.md"]) }), "gemini-instructions-loaded-twice"), []);
 });

@@ -69,6 +69,9 @@ Deterministic sources, cheapest first — none of these cost a model call:
 
 - `node "${CLAUDE_PLUGIN_ROOT}/index/cortex-next.mjs" . --line` — which step of the sequence this
   repo is on, read off disk.
+- The same command without `--line` also lists what waits on a person: specs and plans built on an older
+  intent, recorded failures still open, and exceptions past their review date. Report each one it prints.
+  Never follow a stale plan before the user says it still holds.
 - `.cortex/memory/` — what `/end-of-day-summary` committed. Read the two or three most recent days. A day is
   a `<date>.md` file, a `<date>/` directory with one file per author, or both.
 - The OS temp dir handoff, if one exists — `/handover-notes` writes in-flight state there and it is
@@ -125,6 +128,9 @@ comes before anything the repo state suggests:
    setup** → stay in `/resume-work` and go to section 5, which names the single next command.
 
 Then do the remaining work. Resuming is not a deliverable.
+
+**Asked to record a failure, or to try a recorded one again**: read [IMPOSSIBLE.md](IMPOSSIBLE.md) and follow
+it instead of the routes. Never do either unasked.
 
 ### By job
 

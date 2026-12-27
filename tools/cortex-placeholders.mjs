@@ -25,6 +25,7 @@
 // Handlebars, Vue and Jinja expression, so a brief that quotes one would have matched. A phrase with
 // spaces is not an expression in any of them. `index/test/stamping.test.mjs` holds the templates to it.
 
+import "../core/stdout.js";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { basename, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";

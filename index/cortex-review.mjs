@@ -8,6 +8,7 @@
 //   node index/cortex-review.mjs --citations
 //   node index/cortex-review.mjs --citations --since HEAD~20
 //   node index/cortex-review.mjs --rules
+//   node index/cortex-review.mjs --since origin/main --pr-body body.md
 //
 // With a change set it also cites the lines where the change may have lowered the bar it is judged
 // against: a suppression added, a test skipped or removed, an assertion stripped, a threshold edited
@@ -15,6 +16,10 @@
 // dependency added to a manifest (lib/new-dependency.mjs, no network), and text addressed to an AI
 // agent rather than a person (lib/instruction-text.mjs). Cited, never judged, and the exit code
 // does not move.
+//
+// Where AGENTS.md has a Risk tiers table, it opens with the tier of the change and who reviews it
+// (lib/risk-tiers.mjs). `--pr-body` takes the pull request's text in a file, and names a body without the
+// section the repo's own template asks for (lib/pr-template.mjs). A repo with neither sees no difference.
 //
 // Read-only in the strongest sense: it writes nothing, not even under .cortex/.
 //
@@ -24,19 +29,24 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { reviewContext, citationDrift } from "./lib/review.mjs";
-import { changedDiff, changedFiles, failureLines, gitReader } from "./lib/changed.mjs";
+import { binaryInDiff, changedDiff, changedFiles, failureLines, gitReader, unreadChangeLines, unreadChanges, zPaths } from "./lib/changed.mjs";
 import { loweredBar } from "./lib/lowered-bar.mjs";
 import { manifestOf, newDependencies } from "./lib/new-dependency.mjs";
 import { instructionText } from "./lib/instruction-text.mjs";
 import { ruleLedger } from "./lib/rule-ledger.mjs";
 import { openTarget } from "./lib/open.mjs";
+import { byText } from "./lib/order.mjs";
+import { riskLines, riskOf } from "./lib/risk-tiers.mjs";
+import { PR_HEADING, hasPrSection, prTemplate } from "./lib/pr-template.mjs";
+import { isKnownType } from "./lib/langs.mjs";
+import { readTextFile } from "../core/read-text.js";
 
 // Bare arguments are FILE PATHS, so the root comes from `--root`. The index is required: this
 // command reads the context layer back against the graph, and there is no honest half-answer.
 const { root, args, paths, index } = openTarget(process.argv.slice(2), {
   usage:
     "usage: node index/cortex-review.mjs [paths...] [--staged] [--since REF] " +
-    "[--citations] [--fix] [--rules] [--root DIR] [--index FILE] [--json]",
+    "[--citations] [--fix] [--rules] [--pr-body FILE] [--root DIR] [--index FILE] [--json]",
   flags: {
     "--staged": "boolean",
     "--citations": "boolean",
@@ -44,6 +54,7 @@ const { root, args, paths, index } = openTarget(process.argv.slice(2), {
     "--rules": "boolean",
     "--json": "boolean",
     "--since": "value",
+    "--pr-body": "value",
     "--index": "value",
     "--root": "value",
   },
@@ -56,7 +67,7 @@ const { root, args, paths, index } = openTarget(process.argv.slice(2), {
 
 const readText = (p) => {
   try {
-    return readFileSync(join(root, p), "utf8");
+    return readTextFile(join(root, p));
   } catch {
     return null;
   }
@@ -67,6 +78,10 @@ const readText = (p) => {
 // passed beside it is refused, never ignored. The exit code is 0 whatever it lists: a rule that
 // names no test is a place to look, and a check that fails a build over accurate prose is
 // switched off.
+if (args.prBody && (args.rules || args.citations || args.fix)) {
+  console.error("--pr-body goes with the review of a change, not with --rules, --citations or --fix.");
+  process.exit(2);
+}
 if (args.rules) {
   const mixed = ["--staged", "--since", "--citations", "--fix"].filter((f) => args[f.slice(2)]);
   if (paths.length) mixed.push("the file paths");
@@ -150,7 +165,10 @@ const { files: changed, failures } = changedFiles(root, {
   git: run,
 });
 
-for (const line of failureLines(failures)) console.error(line);
+// Half a change is staged often enough, and a review of that half read like a review of the whole.
+const left = args.staged && !args.citations ? unreadChanges(root, { git: run }) : null;
+const leftLines = left ? unreadChangeLines(left) : [];
+for (const line of failureLines([...failures, ...(left?.failures ?? [])])) console.error(line);
 
 if (!changed.length && !args.citations) {
   console.error(
@@ -160,6 +178,7 @@ if (!changed.length && !args.citations) {
       ? "The change set could not be read, so nothing was reviewed. This is git failing, not a branch with no changes."
       : "nothing to review. Pass file paths, or --staged, or --since <ref>.",
   );
+  for (const line of leftLines) console.error(line);
   process.exit(2);
 }
 
@@ -174,12 +193,9 @@ if (args.citations) {
   const renameMap = () => {
     if (renames) return renames;
     renames = new Map();
-    const out = git(["log", "-M", "--diff-filter=R", "--name-status", "--format="]) ?? "";
-    // Newest first, so the first record for a source is its latest destination.
-    for (const line of out.split("\n")) {
-      const m = line.match(/^R\d*\t(.+)\t(.+)$/);
-      if (m && !renames.has(m[1])) renames.set(m[1], m[2]);
-    }
+    const cells = zPaths(git(["log", "-M", "--diff-filter=R", "--name-status", "-z", "--relative", "--format="]));
+    // `R100`, old, new. Newest first, so the first record for a source is its latest destination.
+    for (let i = 0; i + 2 < cells.length; i += 3) if (!renames.has(cells[i + 1])) renames.set(cells[i + 1], cells[i + 2]);
     return renames;
   };
   const findRename = (cited) => {
@@ -220,8 +236,14 @@ if (args.citations) {
       byDoc.get(f.doc).push(f);
     }
     let patch = "";
-    for (const [doc, group] of [...byDoc].sort((a, b) => a[0].localeCompare(b[0]))) {
-      const lines = (readText(doc) ?? "").split("\n");
+    for (const [doc, group] of [...byDoc].sort((a, b) => byText(a[0], b[0]))) {
+      // The bytes as they are, a byte-order mark included: a patch must match them. UTF-16 has no
+      // line a text patch could match, so its citations are named and left to a person.
+      const lines = readFileSync(join(root, doc), "utf8").split("\n");
+      if (!group.every((f) => lines[f.line - 1]?.includes(f.cited))) {
+        console.error(`${doc} is not UTF-8, so no patch can edit it. Change ${group.map((f) => `${f.cited} to ${f.suggestion}`).join(", ")} by hand.`);
+        continue;
+      }
       patch += `--- a/${doc}\n+++ b/${doc}\n`;
       for (const f of group.sort((a, b) => a.line - b.line)) {
         const old = lines[f.line - 1];
@@ -270,6 +292,9 @@ const r = reviewContext(index, changed, { readText });
 // reported in the same sentence.
 const bar = changedDiff(root, { paths, staged: args.staged, since: args.since, git: run });
 r.loweredBar = { read: bar.failures.length === 0, citations: loweredBar(bar.diff) };
+// Every list read from the diff is silent about these, and silence there reads as "nothing found". A
+// picture is no news; a file of a type that holds text is.
+r.linesNotRead = binaryInDiff(bar.diff).filter(isKnownType);
 
 // A manifest is read whole, so each added line knows which section it sits in (lib/new-dependency.mjs).
 // Only the manifests: the rest of the change has no use for the width. A moved manifest brings the
@@ -292,6 +317,22 @@ const wide = manifests.length
   ? changedDiff(root, { paths, staged: args.staged, since: args.since, git: run, context: 100000, only: manifestSpec })
   : { diff: "", failures: [] };
 r.newDependencies = { read: wide.failures.length === 0 && bar.failures.length === 0, citations: newDependencies(wide.diff) };
+
+// A moved file counts at both of its paths: code moved out of a tier 3 directory is a tier 3 change.
+const risk = riskOf(root, [...changed, ...changed.map((p) => renamedFrom.get(p)).filter(Boolean)]);
+if (risk) r.risk = risk;
+
+if (args.prBody) {
+  let body;
+  try {
+    body = readTextFile(args.prBody);
+  } catch (e) {
+    console.error(`could not read the pull request body at ${args.prBody}: ${e.message}`);
+    process.exit(2);
+  }
+  const { path, section } = prTemplate(root);
+  if (section) r.prBody = { template: path, section: hasPrSection(body) };
+}
 
 // The commit messages of the range, which the diff does not hold. Only --since names a range.
 let messages = [];
@@ -317,6 +358,16 @@ const BAR_TITLES = {
   threshold: "a threshold lowered or removed",
 };
 const BAR_SHOWN = 8;
+
+function printLinesNotRead() {
+  const files = r.linesNotRead;
+  if (!files.length) return;
+  const one = files.length === 1;
+  console.log(`\nLines not read in ${files.length} changed file${one ? "" : "s"}, which git shows as binary (often UTF-16, or marked so in .gitattributes):`);
+  for (const f of files.slice(0, 12)) console.log(`  ${f}`);
+  if (files.length > 12) console.log(`  ... and ${files.length - 12} more — --json lists every one`);
+  console.log(`Nothing below covers ${one ? "its" : "their"} lines. Read ${one ? "it" : "them"} whole.`);
+}
 
 function printLoweredBar() {
   const { read, citations } = r.loweredBar;
@@ -392,8 +443,15 @@ function printAddedLines() {
 }
 
 if (args.json) {
+  if (left) r.notRead = { edited: left.edited, untracked: left.untracked };
   console.log(JSON.stringify(r, null, 2));
   process.exit(0);
+}
+if (leftLines.length) console.log(`\n${leftLines.join("\n")}`);
+if (risk) console.log(`\n${riskLines(risk).join("\n")}`);
+if (r.prBody && !r.prBody.section) {
+  console.log(`\nThe pull request body has no "${PR_HEADING}" section, which ${r.prBody.template} asks for. It says`);
+  console.log("whether an agent wrote the change, and what a person ran themselves.");
 }
 
 if (!r.hasContextLayer) {
@@ -401,6 +459,7 @@ if (!r.hasContextLayer) {
   console.log(`\nThis repo has no context layer — no AGENTS.md, CONTEXT.md or ADRs.`);
   console.log(`There is nothing to review the change against. Run /setup-repo to add one.`);
   // The lines below are read from the diff and need no context layer.
+  printLinesNotRead();
   printLoweredBar();
   printAddedLines();
   process.exit(0);
@@ -443,5 +502,6 @@ if (r.stale.length) {
   console.log(`name. A rule described in prose, without naming a path, is invisible here.`);
 }
 
+printLinesNotRead();
 printLoweredBar();
 printAddedLines();

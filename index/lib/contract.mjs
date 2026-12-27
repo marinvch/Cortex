@@ -29,6 +29,8 @@
 // What it cannot read is reported in `unread`, never guessed.
 
 import { normalizeRoutePath } from "./routes.mjs";
+import { byText } from "./order.mjs";
+import { parseJson } from "../../core/read-text.js";
 
 export const CONTRACT_FORMAT = 1;
 
@@ -397,7 +399,7 @@ export function readSpecFile(file, text) {
   if (text === null || text === undefined) return { serves: [], events: [], unread: [{ what: file, why: "could not be read" }] };
   let doc;
   try {
-    doc = /\.json$/i.test(file) ? JSON.parse(text) : parseYaml(text);
+    doc = /\.json$/i.test(file) ? parseJson(text) : parseYaml(text);
   } catch (e) {
     const why = e instanceof YamlUnsupported ? `YAML this reader does not cover (${e.message})` : `not valid JSON (${String(e.message).split("\n")[0]})`;
     return { serves: [], events: [], unread: [{ what: file, why }] };
@@ -463,7 +465,7 @@ function merge(rows, key, order) {
   return out.sort(order);
 }
 
-const byEndpoint = (a, b) => a.path.localeCompare(b.path) || a.method.localeCompare(b.method) || String(a.host ?? "").localeCompare(String(b.host ?? ""));
+const byEndpoint = (a, b) => byText(a.path, b.path) || byText(a.method, b.method) || byText(String(a.host ?? ""), String(b.host ?? ""));
 
 /** A host with its credentials and port stripped; null when none. */
 function cleanHost(h) {
@@ -525,7 +527,7 @@ export function extractContract(index, read, { project = null } = {}) {
   const events = merge(
     [...specEvents, ...codeEvents(files, read)],
     (e) => `${e.kind} ${e.name}`,
-    (a, b) => a.name.localeCompare(b.name) || a.kind.localeCompare(b.kind),
+    (a, b) => byText(a.name, b.name) || byText(a.kind, b.kind),
   );
 
   const ru = routes.unread ?? { calls: 0, handlers: 0 };
@@ -537,10 +539,10 @@ export function extractContract(index, read, { project = null } = {}) {
     if (f.category !== "code" || READ_LANGS.has(f.lang)) continue;
     other.set(f.lang, (other.get(f.lang) ?? 0) + 1);
   }
-  for (const [lang, n] of [...other].sort((a, b) => a[0].localeCompare(b[0]))) {
+  for (const [lang, n] of [...other].sort((a, b) => byText(a[0], b[0]))) {
     unread.push({ what: `${lang} (${plural(n, "file")})`, why: `Cortex reads no route handlers or calls in ${lang}` });
   }
-  unread.sort((a, b) => a.what.localeCompare(b.what) || a.why.localeCompare(b.why));
+  unread.sort((a, b) => byText(a.what, b.what) || byText(a.why, b.why));
 
   const contract = {
     format: CONTRACT_FORMAT,

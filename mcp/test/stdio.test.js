@@ -192,3 +192,37 @@ test("tools/call applies the cap, so no tool can skip it", async () => {
   assert.ok(text.length <= 500);
   assert.equal(JSON.parse(text).truncated, true);
 });
+
+test("a line that is JSON and not a request object is answered, and the session goes on", async () => {
+  const h = harness();
+  for (const line of ["null", "1", '"x"', "true", "[]", '[{"jsonrpc":"2.0","id":1,"method":"ping"}]']) {
+    h.seen.length = 0;
+    await h.sendRaw(`${line}\n`);
+    assert.equal(h.seen.length, 1, line);
+    assert.equal(h.seen[0].id, null);
+    assert.equal(h.seen[0].error.code, -32600, line);
+    await h.send({ jsonrpc: "2.0", id: 7, method: "ping" });
+    assert.equal(h.seen[1].id, 7, `the next message after ${line} is answered`);
+  }
+});
+
+test("null params or arguments are a refused call, not a crash", async () => {
+  const h = harness();
+  await h.send({ jsonrpc: "2.0", id: 1, method: "tools/call", params: null });
+  await h.send({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "echo", arguments: null } });
+  assert.deepEqual(h.seen.map((m) => m.id), [1, 2]);
+  assert.deepEqual(JSON.parse(h.seen[1].result.content[0].text), { echoed: {} });
+});
+
+test("a message split inside a character arrives whole, wherever the read cuts it", async () => {
+  const text = "плащане 支付 😀";
+  const bytes = Buffer.from(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "echo", arguments: { text } } }) + "\n");
+  const got = [];
+  const h = harness({ call: async (name, args) => { got.push(args.text); return {}; } });
+  for (let cut = 1; cut < bytes.length; cut++) {
+    await h.sendRaw(bytes.subarray(0, cut));
+    await h.sendRaw(bytes.subarray(cut));
+  }
+  assert.equal(got.length, bytes.length - 1);
+  assert.deepEqual([...new Set(got)], [text]);
+});

@@ -1,10 +1,9 @@
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { execFileSync } from "node:child_process";
+import { gitReader, NAME_ARGS, zPaths } from "./changed.mjs";
 import { listFiles, MAX_INDEXED_BYTES } from "./walk.mjs";
 import { repoText } from "./repo-text.mjs";
-import { detectLanguage, categoryOf, isTestPath, isEntryPath, isEntrySource } from "./langs.mjs";
-import { extractImports, extractReexports } from "./imports.mjs";
+import { detectLanguage, categoryOf, isTestPath, isEntryPath, isEntrySource, languageOf, needsTextForLanguage } from "./langs.mjs";
+import { extractImports, extractReexports, plainImport } from "./imports.mjs";
 import { importResolver } from "./resolvers.mjs";
 import { inferAreas } from "./layers.mjs";
 import { detectStack } from "./stack.mjs";
@@ -14,19 +13,15 @@ import { clustersOf } from "./clusters.mjs";
 import { buildSymbols, callEdges } from "./symbols.mjs";
 import { vendoredPaths, vendoredStats } from "./vendored.mjs";
 import { INDEX_VERSION } from "./format.mjs";
+import { byText } from "./order.mjs";
+import { readTextFile } from "../../core/read-text.js";
 
 // The index format version. It is defined in format.mjs so a consumer can check what it is reading
 // without importing the builder, and re-exported here because this is where callers look for it.
 export { INDEX_VERSION } from "./format.mjs";
 
-function git(root, args) {
-  try {
-    // execFileSync with an argument array — never a shell string, so repo paths can't inject.
-    return execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
-  } catch {
-    return null;
-  }
-}
+/** git's answer, or null when it had none. Through the one runner, whose buffer holds a long history. */
+const git = (root, args) => gitReader(root)(args).out ?? null;
 
 /**
  * Commit counts per file, and the window they were counted over.
@@ -47,21 +42,17 @@ function git(root, args) {
  */
 export function hotspots(root, { since = "3 months ago" } = {}) {
   let window = since;
-  let out = git(root, ["log", `--since=${since}`, "--name-only", "--pretty=format:"]);
-  if (out !== null && !out.trim()) {
-    const all = git(root, ["log", "--name-only", "--pretty=format:"]);
-    if (all && all.trim()) {
+  let out = git(root, ["log", `--since=${since}`, ...NAME_ARGS, "--pretty=format:"]);
+  if (out !== null && !zPaths(out).length) {
+    const all = git(root, ["log", ...NAME_ARGS, "--pretty=format:"]);
+    if (all && zPaths(all).length) {
       out = all;
       window = "all history";
     }
   }
   const counts = new Map();
   if (!out) return { counts, window: out === null ? null : window };
-  for (const line of out.split("\n")) {
-    const p = line.trim();
-    if (!p) continue;
-    counts.set(p, (counts.get(p) || 0) + 1);
-  }
+  for (const p of zPaths(out)) counts.set(p, (counts.get(p) || 0) + 1);
   return { counts, window };
 }
 
@@ -70,7 +61,7 @@ export function hotspots(root, { since = "3 months ago" } = {}) {
  * output, which is what makes it safe to re-run in CI and cheap to run on every install.
  */
 export function buildIndex(root, opts = {}) {
-  const { files: raw, skipped } = listFiles(root, opts);
+  const { files: raw, skipped, unread } = listFiles(root, opts);
   const { counts: commits, window: churnWindow } = hotspots(root, opts);
   const head = (git(root, ["rev-parse", "HEAD"]) || "").trim() || null;
 
@@ -98,6 +89,14 @@ export function buildIndex(root, opts = {}) {
   // read less than the file list it is building from without saying so.
   const text = repoText(root, { index: { files }, cap: opts.maxBytes ?? MAX_INDEXED_BYTES });
 
+  // The few files whose extension does not settle the language are read for it (lib/langs.mjs).
+  for (const f of files) {
+    if (!needsTextForLanguage(f.path)) continue;
+    f.lang = languageOf(f.path, text.read(f.path));
+    f.category = categoryOf(f.lang);
+    f.isTest = isTestPath(f.path, f.lang);
+  }
+
   // One `git check-attr` for the whole tree. Per-file calls cost more than the rest of the index.
   const marked = vendoredPaths(root, files.map((f) => f.path));
   for (const f of files) f.vendored = marked.has(f.path);
@@ -113,7 +112,7 @@ export function buildIndex(root, opts = {}) {
   // against.
   const readText = (rel) => {
     try {
-      return readFileSync(join(root, rel), "utf8");
+      return readTextFile(join(root, rel));
     } catch {
       return null;
     }
@@ -121,6 +120,18 @@ export function buildIndex(root, opts = {}) {
   const resolver = importResolver(files, root, readText);
 
   const edges = [];
+  // Imports that name something in this repo and led to no file, per language — see
+  // lib/resolvers.mjs, `inRepo`. An edge that is missing reads as "nothing depends on this", so how
+  // many are missing has to be in the index.
+  const unresolved = new Map();
+  const missed = (f, spec) => {
+    const row = unresolved.get(f.lang) ?? { lang: f.lang, imports: 0, files: 0, resolved: 0, examples: [], last: null };
+    row.imports++;
+    if (row.last !== f.path) row.files++;
+    row.last = f.path;
+    if (row.examples.length < 3) row.examples.push(`${f.path}: ${plainImport(spec)}`);
+    unresolved.set(f.lang, row);
+  };
 
   for (const f of files) {
     if (f.category !== "code" && f.category !== "script") continue;
@@ -151,8 +162,10 @@ export function buildIndex(root, opts = {}) {
       if (names === null || wasAll) delete edge.names;
       else edge.names = [...new Set([...(edge.names ?? []), ...names])].sort();
     };
-    for (const spec of extractImports(body, f.lang)) {
-      for (const target of resolver.resolve(spec, f)) {
+    for (const spec of new Set(extractImports(body, f.lang))) {
+      const targets = resolver.resolve(spec, f);
+      if (!targets.length && resolver.inRepo(spec, f)) missed(f, spec);
+      for (const target of targets) {
         if (!target || target === f.path) continue;
         if (seen.has(target)) {
           mark(seen.get(target), spec);
@@ -166,6 +179,12 @@ export function buildIndex(root, opts = {}) {
       }
     }
     f.imports.sort();
+  }
+
+  const langOf = new Map(files.map((f) => [f.path, f.lang]));
+  for (const e of edges) {
+    const row = unresolved.get(langOf.get(e.from));
+    if (row) row.resolved++;
   }
 
   // Inbound counts let the findings pass distinguish a genuine orphan from a busy hub.
@@ -215,6 +234,13 @@ export function buildIndex(root, opts = {}) {
       // number here describes what was found; this is the only one that describes what was not,
       // and it belongs beside them so a reader cannot see the count without seeing the gap.
       skipped,
+      // The other half of what was not found: files that belong here and could not be read as text,
+      // by reason. Nothing after this line knows they exist, so no scan has looked at them.
+      unread,
+      // What the import graph could not follow: per language, the imports that name something in this
+      // repo and reached no file, beside the edges that were drawn. A language with `resolved: 0` is one
+      // Cortex is blind to HERE (`blindLanguages`, lib/imports.mjs), whatever it can do elsewhere.
+      unresolved: [...unresolved.values()].map(({ last, ...row }) => row).sort((a, b) => byText(a.lang, b.lang)),
       // Which window the `commits` numbers were counted over: the recent one, "all history" when
       // the repo is younger than it, or null when there is no git at all. Every consumer prints a
       // sentence about churn, and without this they all print the same sentence whether the number
@@ -225,8 +251,8 @@ export function buildIndex(root, opts = {}) {
       // vendored, or they will read a number about another team's code as a number about theirs.
       vendored: vendoredStats(files),
     },
-    files: files.sort((a, b) => a.path.localeCompare(b.path)),
-    edges: edges.sort((a, b) => a.from.localeCompare(b.from) || a.to.localeCompare(b.to)),
+    files: files.sort((a, b) => byText(a.path, b.path)),
+    edges: edges.sort((a, b) => byText(a.from, b.from) || byText(a.to, b.to)),
     // Directory groupings. Named `areas` because that is what they are — the CLI and the
     // findings report had said so for releases while the field still claimed to be layering.
     areas: inferAreas(files),

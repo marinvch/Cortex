@@ -1,0 +1,54 @@
+{
+  "setup-repo": {
+    "model": "claude-sonnet-5",
+    "claudeVersion": "2.1.358",
+    "recordedAt": "2026-12-26T10:40:06.959Z",
+    "descriptionSha256": "6ba99022ea7e25166ce6c5167e36252a8be0946696e66fb38a2d5dc01c7eed75",
+    "prompts": [
+      {
+        "kind": "reach",
+        "prompt": "set this repo up with cortex",
+        "runs": 3,
+        "fired": 3
+      },
+      {
+        "kind": "reach",
+        "prompt": "this is a legacy codebase with no AGENTS.md, onboard it",
+        "runs": 3,
+        "fired": 3
+      },
+      {
+        "kind": "reach",
+        "prompt": "install cortex here, the whole loop",
+        "runs": 3,
+        "fired": 3
+      },
+      {
+        "kind": "reach",
+        "prompt": "index this codebase and report what you find, nothing else",
+        "runs": 3,
+        "fired": 3
+      },
+      {
+        "kind": "reach",
+        "prompt": "show me the findings for this repo without setting anything up",
+        "runs": 3,
+        "fired": 3
+      },
+      {
+        "kind": "reach",
+        "prompt": "I only want the read-only report on this project",
+        "runs": 3,
+        "fired": 2
+      },
+      {
+        "kind": "elsewhere",
+        "prompt": "show me this repo's import graph as a page",
+        "runs": 3,
+        "owner": "repo-map",
+        "ownerFired": 3,
+        "fired": 0
+      }
+    ]
+  }
+}

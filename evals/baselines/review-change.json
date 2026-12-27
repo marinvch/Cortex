@@ -1,11 +1,11 @@
 {
   "skill": "review-change",
-  "bodySha256": "40515ac9a80ff562eb132b824ccb987b9eb91d211ca95d12ce2b118d80605e39",
+  "bodySha256": "52d038f2cb688f0710086d56f7aa23973570006943ab3913a62394aa29ec3193",
   "split": "test",
   "n": 14,
   "hard": 0.9286,
-  "soft": 0.9857,
+  "soft": 0.9921,
   "model": "claude-sonnet-5",
   "effort": "medium",
-  "recordedAt": "2026-10-25T17:57:44.255Z"
+  "recordedAt": "2026-12-27T07:52:06.176Z"
 }

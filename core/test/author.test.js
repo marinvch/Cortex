@@ -40,17 +40,47 @@ test("slug: runs of spaces and punctuation collapse, and the ends are trimmed", 
   assert.equal(authorSlug("  Dev   A. "), "dev-a");
 });
 
-test("slug: accents are removed, not dropped with their letter", () => {
-  assert.equal(authorSlug("Zoë Müller-Ångström"), "zoe-muller-angstrom");
+test("slug: an accented name keeps its letters, and a hash tells it from the name without them", () => {
+  assert.match(authorSlug("Zoë Müller-Ångström"), /^zoe-muller-angstrom-[0-9a-f]{8}$/);
 });
 
 test("slug: every character Windows forbids in a file name becomes a dash", () => {
   assert.equal(authorSlug('a/b\\c:d*e?f"g<h>i|j'), "a-b-c-d-e-f-g-h-i-j");
 });
 
-test("slug: a name with no ASCII letter or digit is unusable", () => {
-  assert.equal(authorSlug(CYRILLIC), null, "Cyrillic only");
-  assert.equal(authorSlug(CHINESE), null, "Chinese characters only");
+// One file per author is what keeps two people's entries from conflicting. A name outside ASCII gave
+// nothing, and shared the day file, or gave its last Latin initial, and shared that initial's.
+test("slug: a name with no ASCII letter is a hash of the name, and nothing of the name can be read in it", () => {
+  assert.match(authorSlug(CYRILLIC), /^author-[0-9a-f]{8}$/, "Cyrillic only");
+  assert.match(authorSlug(CHINESE), /^author-[0-9a-f]{8}$/, "Chinese characters only");
+});
+
+test("slug: two different names outside ASCII never share a file", () => {
+  const names = [
+    CYRILLIC, "Разработчик Б", CHINESE, "开发人", "개발자", "مطور", "डेवलपर", "डेवलपरी", "ผู้พัฒนา",
+    "Разработчик V.", "Тестер V.", "Dev Ж", "Dev Я", "Déva", "Dèva", "Deva", "Lukasz", "Łukasz", "Søren", "Sören", "Straße", "Strabe",
+    "🚀", "🎉", "Dev 🚀", `${"x".repeat(60)}ж`, `${"x".repeat(60)}я`,
+  ];
+  const slugs = names.map(authorSlug);
+  assert.ok(slugs.every((s) => /^[a-z0-9][a-z0-9-]{0,39}$/.test(s ?? "")), JSON.stringify(slugs));
+  assert.equal(new Set(slugs).size, names.length, JSON.stringify(slugs));
+});
+
+test("slug: one name spelled two ways is one author", () => {
+  const same = (a, b) => assert.equal(authorSlug(a), authorSlug(b), JSON.stringify([a, b]));
+  same(CYRILLIC, `  ${CYRILLIC.toUpperCase()}\n`); // git ends its answer with a newline
+  same("Zoé", "Zoe\u0301"); // composed on Windows and Linux, decomposed on macOS
+  same("Разработчик\u00a0А", CYRILLIC);
+  same("Разработчик-А", CYRILLIC);
+  same("\u200f" + CYRILLIC, CYRILLIC);
+});
+
+test("slug: punctuation outside ASCII is spelling, so such a name keeps the slug it had", () => {
+  assert.equal(authorSlug("Dev O’Neil"), "dev-o-neil");
+  assert.equal(authorSlug("Dev—A"), "dev-a");
+  assert.equal(authorSlug("Dev\u00a0A"), "dev-a");
+  assert.equal(authorSlug("Ｄｅｖ Ａ"), "dev-a", "full-width letters are the same letters");
+  assert.equal(authorSlug("«»"), null);
 });
 
 test("slug: dots alone are unusable, so a name can never be a path step", () => {
@@ -122,7 +152,7 @@ test("an empty CORTEX_AUTHOR is an unset one", () => {
 });
 
 test("a CORTEX_AUTHOR that is set and unusable throws invalid_author, and git is not asked instead", () => {
-  for (const bad of ["..", "CON", CYRILLIC, "***"]) {
+  for (const bad of ["..", "CON", "«»", "***"]) {
     assert.throws(
       () => resolveAuthor({ env: { CORTEX_AUTHOR: bad }, cwd: "/repo", git: gitSaying("Dev B") }),
       (e) => e instanceof InvalidAuthorError && e.code === "invalid_author" && /CORTEX_AUTHOR/.test(e.message),
@@ -153,17 +183,28 @@ test("a git that fails is no name, never an error", () => {
   assert.match(got.why, /CORTEX_AUTHOR/);
 });
 
-test("a git name with no ASCII letter or digit gives slug null, names the fix, and repeats no name", () => {
-  const got = resolveAuthor({ env: {}, cwd: "/repo", git: gitSaying(CYRILLIC) });
+test("a git name outside ASCII names an author, and the answer repeats no name", () => {
+  const got = resolveAuthor({ env: {}, cwd: "/repo", git: gitSaying(`${CYRILLIC}\n`) });
+  assert.deepEqual(got, { slug: authorSlug(CYRILLIC), source: "git" });
+  assert.deepEqual(resolveAuthor({ env: { CORTEX_AUTHOR: CYRILLIC }, cwd: "/repo", git: noGit }).slug, got.slug, "the same by either way");
+});
+
+test("a git name that gives no slug names the fix and repeats no name", () => {
+  const got = resolveAuthor({ env: {}, cwd: "/repo", git: gitSaying("*** «»") });
   assert.equal(got.slug, null);
   assert.match(got.why, /CORTEX_AUTHOR/);
-  assert.ok(!got.why.includes(CYRILLIC), "the raw name is never written anywhere");
-  assert.ok(!got.why.includes(CYRILLIC.split(" ")[0]));
+  assert.ok(!got.why.includes("*") && !got.why.includes("«"));
+});
+
+test("a name whose slug changed says what it was, so a roster can still place the person", () => {
+  assert.equal(resolveAuthor({ env: { CORTEX_AUTHOR: "Zoé" }, git: noGit }).was, "zoe");
+  assert.equal(resolveAuthor({ env: {}, cwd: "/repo", git: gitSaying("Разработчик V.") }).was, "v");
+  for (const n of ["Dev A", CYRILLIC, "CON Ж"]) assert.ok(!("was" in resolveAuthor({ env: {}, cwd: "/repo", git: gitSaying(n) })), n);
 });
 
 test("the two reasons for no author are told apart", () => {
   const none = resolveAuthor({ env: {}, cwd: "/repo", git: gitSaying(null) });
-  const unusable = resolveAuthor({ env: {}, cwd: "/repo", git: gitSaying(CHINESE) });
+  const unusable = resolveAuthor({ env: {}, cwd: "/repo", git: gitSaying("***") });
   assert.notEqual(none.why, unusable.why);
 });
 

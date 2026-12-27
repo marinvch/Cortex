@@ -15,13 +15,14 @@
 // generated directory, which `ensureGeneratedFileDir` keeps gitignored. An empty contract is a
 // valid answer: it says why in `reason`, and the exit is 0.
 
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import { buildIndex } from "./lib/build.mjs";
 import { extractContract, renderContractJson } from "./lib/contract.mjs";
 import { ensureGeneratedFileDir } from "./lib/generated.mjs";
 import { defaultIndexPath, generatedNotice, openTarget, readIndex } from "./lib/open.mjs";
 import { repoText } from "./lib/repo-text.mjs";
+import { readJson } from "../core/read-text.js";
 
 const usage = "usage: node index/cortex-contract.mjs [root] [--out FILE] [--project SLUG] [--index FILE]";
 const { root, args } = openTarget(process.argv.slice(2), {
@@ -46,7 +47,7 @@ function connectorProject() {
   const p = join(root, ".cortex", "connector.json");
   if (!existsSync(p)) return null;
   try {
-    const v = JSON.parse(readFileSync(p, "utf8"))?.project;
+    const v = readJson(p)?.project;
     return typeof v === "string" && v.trim() ? v.trim() : null;
   } catch {
     return null;

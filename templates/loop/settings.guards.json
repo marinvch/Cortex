@@ -1,5 +1,5 @@
 {
-  "//": "Written by /setup-repo, through index/cortex-guards.mjs, which merges this into .claude/settings.json and never replaces it. The deny rules stop the commands Claude usually writes for actions that cannot be undone, and reads of .env files; the three `!` rules after `Read(./.env.*)` carve the committed templates back out, and must stay after it. `rm -rf` is denied only for /, ~, ., .. and .git written plainly, so `rm -rf node_modules` still runs; the hook judges every other target. Claude Code evaluates deny rules first, so no allow rule can carve an exception out of them. Stack-specific rules (prisma migrate reset, terraform destroy, rails db:drop, manage.py flush) are added only where that stack is detected. A Bash rule matches the command as written, though, so `git -C . push --force` or `sh -c 'rm -rf build'` gets past it. The hooks block is written only when the developer says yes to it (--hook): guard-irreversible.sh reads every Bash command before it runs and refuses the same actions in any spelling, the stack ones everywhere. While it is there a /ship or /steward watch does not start in this repo, because Claude Code starts none where a project hook could approve shell commands. The command ends in `|| exit 2` because Claude Code lets the call through when a hook fails with any other code, so a crashing script would switch the guard off; a missing script then blocks every Bash call until it is restored.",
+  "//": "Written by /setup-repo, through index/cortex-guards.mjs, which merges this into .claude/settings.json and never replaces it. The deny rules stop the commands Claude usually writes for actions that cannot be undone, and reads of .env files; the three `!` rules after `Read(./.env.*)` carve the committed templates back out, and must stay after it. `rm -rf` is denied only for /, ~, ., .. and .git written plainly, so `rm -rf node_modules` still runs; the hook judges every other target. Claude Code evaluates deny rules first, so no allow rule can carve an exception out of them. Stack-specific rules (prisma migrate reset, terraform destroy, rails db:drop, manage.py flush) are added only where that stack is detected. A Bash rule matches the command as written, though, so `git -C . push --force` or `sh -c 'rm -rf build'` gets past it. Each Bash rule has a PowerShell rule beside it, because a Bash rule does not cover the PowerShell tool and, on Windows with Git Bash, Bash deny rules alone make Claude Code turn that tool off without a warning. The two mcp__ entries deny a repository or a file deleted through an MCP server, on any server, because no Bash rule or hook sees an MCP tool. The ask block is written only when the developer says yes to it (--ask-mcp): it makes a merge, a push, a file written to the remote and a workflow started through a GitHub MCP server ask a person, in every permission mode, so an unattended session waits there and a claude -p run is refused. The hooks block is written only when the developer says yes to it (--hook): guard-irreversible.sh reads every Bash and PowerShell command before it runs and refuses the same actions in any spelling, the stack ones everywhere. While it is there a /ship or /steward watch does not start in this repo, because Claude Code starts none where a project hook could approve shell commands. The command ends in `|| exit 2` because Claude Code lets the call through when a hook fails with any other code, so a crashing script would switch the guard off; a missing script then blocks every shell call until it is restored. `onFailure: block` covers the one failure `|| exit 2` cannot, a hook that times out (Claude Code 2.1.295 or later). On Windows the hook needs Git for Windows (Git Bash): without it Claude Code runs the command in PowerShell, where it fails, and every shell call is blocked. The comment at the end of the command puts that in the message Claude Code prints.",
   "permissions": {
     "deny": [
       "Read(./.env)",
@@ -18,17 +18,41 @@
       "Bash(rm -rf ~/*)",
       "Bash(rm -rf .)",
       "Bash(rm -rf ..)",
-      "Bash(rm -rf .git)"
+      "Bash(rm -rf .git)",
+      "PowerShell(git push --force *)",
+      "PowerShell(git push -f *)",
+      "PowerShell(git push --force-with-lease *)",
+      "PowerShell(git reset --hard *)",
+      "PowerShell(git clean -f*)",
+      "PowerShell(Remove-Item / *)",
+      "PowerShell(Remove-Item * /)",
+      "PowerShell(Remove-Item ~ *)",
+      "PowerShell(Remove-Item * ~)",
+      "PowerShell(Remove-Item . *)",
+      "PowerShell(Remove-Item * .)",
+      "PowerShell(Remove-Item .. *)",
+      "PowerShell(Remove-Item * ..)",
+      "PowerShell(Remove-Item .git *)",
+      "PowerShell(Remove-Item * .git)",
+      "mcp__*__delete_repository",
+      "mcp__*__delete_file"
+    ],
+    "ask": [
+      "mcp__*__merge_pull_request",
+      "mcp__*__push_files",
+      "mcp__*__create_or_update_file",
+      "mcp__*__actions_run_trigger"
     ]
   },
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Bash",
+        "matcher": "Bash|PowerShell",
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"${CLAUDE_PROJECT_DIR}/.claude/hooks/guard-irreversible.sh\" || exit 2"
+            "command": "bash \"${CLAUDE_PROJECT_DIR}/.claude/hooks/guard-irreversible.sh\" || exit 2 # on Windows this needs Git for Windows (Git Bash)",
+            "onFailure": "block"
           }
         ]
       }

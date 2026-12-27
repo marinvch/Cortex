@@ -16,8 +16,16 @@ in a queue nobody knows the order of. The second one is quieter and happens more
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/tools/cortex-preflight.mjs"
 git status --short
-node "${CLAUDE_PLUGIN_ROOT}/index/cortex-review.mjs" --staged
+for main in origin/HEAD origin/main origin/master main master; do
+  git rev-parse -q --verify "$main^{commit}" >/dev/null && break
+done
+node "${CLAUDE_PLUGIN_ROOT}/index/cortex-review.mjs" --since "$main" --staged
 ```
+
+`--since` compares with the merge base, so it covers every commit on this branch and nothing main
+gained meanwhile. `--staged` adds uncommitted work, but once anything is staged, unstaged changes are
+skipped: stage or commit the rest first. Files git status marks `??` are in neither, so add them too.
+If the work merges into another branch, or none of these exists, put that branch after `--since`.
 
 `/review-change` is the half no other check performs: it asks whether the change breaks a documented
 rule, **and whether it just made one of those documents wrong**. A rename that leaves `AGENTS.md`
@@ -27,6 +35,10 @@ twice. If the change touched behaviour a document describes, fix the document in
 Then run whatever the repo runs. Discover it rather than assuming: a `test` script, a CI workflow, a
 `tools/test/run.sh`. Do not open a PR on red — a reviewer's first job should not be re-running your
 tests.
+
+**Say how risky it is.** Where the root `AGENTS.md` has a `## Risk tiers` table, the review above prints the
+tier, the row that says so and who reviews it. Pass that on. Tier 3 needs its rollback written in the PR
+before you open it. Cortex asks for reviewers and enforces none.
 
 ## 2. One PR at a time
 
@@ -40,6 +52,12 @@ untangling it every time.
 
 Say what the PR does in the body, not just the title. The reader is deciding whether to merge, and
 "fix stuff" gives them nothing to decide with.
+
+**Where the repo's pull request template has "How this change was made", keep that section and fill what
+this session knows**: that an agent wrote it and with which model, the plan it followed, the criterion IDs
+whose tests passed, the new dependencies the review listed, and the rollback. **Leave "Verified by a
+person, and how" empty.** Never fill it for the person, not even when they say they looked: tell them the
+line is waiting. Anything you do not know stays empty too.
 
 ## 3. When several are already open
 

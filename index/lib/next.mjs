@@ -8,7 +8,7 @@
 // checked is reported `optional` and stays visible — claiming a step is finished when nothing on
 // disk says so is worse than admitting the sequence cannot tell.
 
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { defaultIndexPath } from "./format.mjs";
 import { ENRICHED_REL } from "./enrich.mjs";
@@ -20,6 +20,10 @@ import { listRepoSkills, skillDrift } from "./skill-drift.mjs";
 import { STAMPS_REL, stampReport } from "./stamps.mjs";
 import { sectionReport } from "./sections.mjs";
 import { leavesNotLoaded, leavesNote } from "./instructions.mjs";
+import { readTextFile } from "../../core/read-text.js";
+import { EXCEPTIONS_REL, expiredExceptions } from "../../core/exceptions.js";
+import { entryLine, openEntries } from "./impossible.mjs";
+import { staleLine, staleReport } from "./plans.mjs";
 
 // The templates this Cortex ships — what a stamped file is compared against. Next to this file in a
 // clone and in an installed plugin alike.
@@ -195,7 +199,7 @@ function standaloneAgentDocs(root) {
       const abs = join(root, d);
       const stat = statSync(abs);
       if (!stat.isFile()) return false;
-      return stat.size > POINTER_BYTES || !pointsAtRootBrief(readFileSync(abs, "utf8"));
+      return stat.size > POINTER_BYTES || !pointsAtRootBrief(readTextFile(abs));
     } catch {
       return false;
     }
@@ -576,6 +580,39 @@ export function nextSteps(root, index = null, overrides = {}) {
     complete: !next,
     perChange: PER_CHANGE,
   };
+}
+
+/**
+ * What waits on a person, beside the sequence: `{ stalePlans, impossible, exceptions, problems }`. Not
+ * steps, because no setup command clears one. It asks git and is told the date, so the CLI calls it and
+ * `nextSteps` does not. A store that does not read is a line under `problems`, never "nothing open".
+ */
+export function openMatters(root, { today } = {}) {
+  const problems = [];
+  const ask = (what, fn) => {
+    try {
+      return fn() ?? [];
+    } catch (e) {
+      problems.push(`${what} could not be read: ${e.message}`);
+      return [];
+    }
+  };
+  return {
+    stalePlans: ask("the specs and plans", () => staleReport(root).filter((r) => r.state === "stale")),
+    impossible: ask(".cortex/impossible/", () => openEntries(root)),
+    exceptions: ask(EXCEPTIONS_REL, () => expiredExceptions(root, { today })),
+    problems,
+  };
+}
+
+/** `openMatters` for a person: `[{ title, lines }]`, only the ones that hold something. */
+export function openMatterLines({ stalePlans, impossible, exceptions, problems }) {
+  return [
+    { title: "Specs and plans built on an older intent — ask before following one", lines: stalePlans.map(staleLine) },
+    { title: "What an agent could not do, still open", lines: impossible.map(entryLine) },
+    { title: "Exceptions past their review date", lines: exceptions.map((e) => `${e.review}  ${e.item} — ${e.reason} (${e.owner})`) },
+    { title: "Not read", lines: problems },
+  ].filter((g) => g.lines.length);
 }
 
 /**

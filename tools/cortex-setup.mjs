@@ -38,6 +38,7 @@
 //
 // Exit codes: 1 for a bad argument, 2 for a file Cortex will not write into.
 
+import "../core/stdout.js";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";

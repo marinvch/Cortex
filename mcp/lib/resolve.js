@@ -17,6 +17,7 @@ import { originUrl, teamCloneDir } from "./gitsync.js";
 import { slugify } from "./slug.js";
 import { openVault } from "./vault.js";
 import { rootFromEnv, ROOT_VAR } from "../../core/paths.js";
+import { parseJson } from "./text.js";
 
 export const SOLO = "solo";
 export const TEAM = "team";
@@ -75,12 +76,12 @@ export function resolveBrain({ cwd, env }) {
   const connectorPath = findConnector(cwd);
   if (connectorPath) {
     try {
-      const parsed = JSON.parse(readFileSync(connectorPath, "utf8"));
-      if (parsed?.team) {
+      const parsed = parseJson(readFileSync(connectorPath, "utf8"));
+      if (parsed?.team && slugify(parsed.team)) {
         team = String(parsed.team);
         project = parsed.project ? String(parsed.project) : null;
         detected = `connector:${connectorPath}`;
-      } else if (parsed?.slug) {
+      } else if (parsed?.slug && slugify(parsed.slug)) {
         ({ team, project } = legacyTeam(root, parsed));
         detected = `connector:${connectorPath} (old {slug} shape — re-run \`cortex team add\` to rewrite it)`;
       }

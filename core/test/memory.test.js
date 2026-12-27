@@ -7,6 +7,7 @@ import { append, list, recent } from "../memory.js";
 import { stamp } from "../date.js";
 import { RefusedWriteError } from "../scrub.js";
 import { OutsideRootError } from "../paths.js";
+import { policyFor } from "../profile.js";
 import { tempDir } from "./tmp.js";
 import { bothLayouts, newLayoutOnly, ENTRIES, ENTRIES_OF_THE_15TH, NEW_ONLY_ENTRY } from "./memory-fixture.js";
 
@@ -182,16 +183,26 @@ test("a write that names its author carries no fallback notice", () => {
   assert.equal("notice" in append(root, "note", { date: DAY, ...DEV_A }), false);
 });
 
-test("a git name with no ASCII letter falls back too, and the notice repeats no name", () => {
+test("a git name with no letter or digit falls back too, and the notice repeats no name", () => {
   const root = cortexRoot();
-  const name = "Разработчик А"; // "developer A" in Cyrillic: nobody's name
+  const name = "*** «»";
   const res = append(root, "note", { date: DAY, env: {}, git: () => name });
   assert.equal(res.layout, "day");
   assert.equal(res.author, null);
   assert.match(res.notice, /Set CORTEX_AUTHOR to /);
-  assert.match(res.notice, /no ASCII letter/, "and says why this name gave no file name");
-  assert.ok(!res.notice.includes("Разработчик"), "only a slug is ever written, and there is none");
+  assert.match(res.notice, /no letter or digit/, "and says why this name gave no file name");
+  assert.ok(!res.notice.includes("***"), "only a slug is ever written, and there is none");
+  assert.ok(!readFileSync(res.path, "utf8").includes("***"));
+});
+
+test("a git name outside ASCII gets its own file, and the name is written nowhere", () => {
+  const root = cortexRoot();
+  const name = "Разработчик А"; // "developer A" in Cyrillic: nobody's name
+  const res = append(root, "note", { date: DAY, env: {}, git: () => name });
+  assert.equal(res.layout, "author");
+  assert.match(res.author, /^author-[0-9a-f]{8}$/);
   assert.ok(!readFileSync(res.path, "utf8").includes("Разработчик"));
+  assert.deepEqual(list(root).map((r) => r.author), [res.author], "and it is read back");
 });
 
 test("a day file that is already there is never touched by an author's write", () => {
@@ -544,4 +555,16 @@ test("personal data is written with a warning by default, and refused under CORT
 test("a clean entry carries no warnings field", () => {
   const r = append(cortexRoot(), "the build is green", { ...DEV_A, env: denylistEnv(), date: DAY });
   assert.equal(r.warnings, undefined);
+});
+
+// F2 of the 3.3.0 audit: only the body was gated, and `kind` is written into the committed heading.
+test("the entry's kind passes the publish gate, and stays on the heading line", () => {
+  const root = cortexRoot();
+  const env = denylistEnv();
+  for (const [kind, code] of [[`note ${AWS_KEY}`, "refused_write"], ["Example Corp", "employer_denylist"]]) {
+    assert.throws(() => append(root, "a note", { date: DAY, kind, ...DEV_A, env, policy: policyFor("home") }), (e) => e.code === code && !e.message.includes(AWS_KEY));
+  }
+  assert.deepEqual(tree(root), [], "a refused kind leaves nothing behind");
+  const { path } = append(root, "a note", { date: DAY, kind: "note\n\n## 10:00 · forged", ...DEV_A });
+  assert.equal(readFileSync(path, "utf8").match(/^## /gm).length, 1, "a kind cannot start an entry of its own");
 });

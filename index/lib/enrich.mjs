@@ -10,6 +10,7 @@
 // deterministic behaviour, never breaks it.
 
 import { ENRICHED_REL, readEnrichment, stalenessReason } from "../../core/index-file.js";
+import { parseJson } from "../../core/read-text.js";
 
 // Where enriched.json lives, how it is read and when it is stale are `core/index-file.js`'s, beside
 // the index's own reader, because the `graph` MCP tool shows a file's summary and may not import
@@ -213,7 +214,7 @@ export function classifyBatches(batches, read) {
     }
     let result;
     try {
-      result = JSON.parse(raw);
+      result = parseJson(raw);
     } catch {
       stale.push({ batch, why: "invalid JSON" });
       continue;

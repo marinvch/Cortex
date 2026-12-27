@@ -20,6 +20,7 @@ import { authorSlug } from "../../core/author.js";
 import { JOBS, isJob, jobOf } from "../../core/job.js";
 import { openVault } from "./vault.js";
 import { TEAM_JSON } from "./team.js";
+import { parseJson } from "./text.js";
 
 export { TEAM_JSON, JOBS, jobOf };
 
@@ -94,7 +95,7 @@ export function checkMember(raw) {
 export function parseRoster(text) {
   let doc;
   try {
-    doc = JSON.parse(text);
+    doc = parseJson(text);
   } catch (e) {
     throw new RosterError(`${TEAM_JSON} in the team-brain is not valid JSON (${e.message}); fix it there and run again`);
   }

@@ -21,6 +21,18 @@ A finding is **Important** only if merging it would break behaviour, expose data
 written rule. Everything else — naming, formatting, taste — is a **Nit** at most. A bug the change
 did not introduce is **Pre-existing**: name it once and do not hold the change for it.
 
+## Who reviews
+
+A change has the highest risk tier it touches in the `## Risk tiers` table of `AGENTS.md`. A path in no row is
+tier 1. This table is shown and not enforced: branch protection is what requires an approval. With no risk
+table, it does not apply.
+
+| Tier                         | Who reviews                                              |
+| ---------------------------- | -------------------------------------------------------- |
+| 1: docs and copy             | no human, once every check passes                        |
+| 2: product code              | one human                                                |
+| 3: a mistake is hard to undo | two humans, and the pull request says how to roll it back |
+
 ## Volume
 
 At most **{{NIT_CAP}}** Nits per review; report any beyond that as a single count. A review

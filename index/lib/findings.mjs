@@ -13,6 +13,7 @@ import { claudeSetupFindings } from "./claude-setup.mjs";
 import { leavesNotLoaded, leavesNote, promptAuditNote } from "./instructions.mjs";
 import { glanceLine, graphReport } from "./graph-report.mjs";
 import { byText } from "./order.mjs";
+import { TIERS_AT, readTiers } from "./risk-tiers.mjs";
 import { unreadCount, unreadLines } from "./walk.mjs";
 
 // Findings are PROPOSALS. Nothing here edits a repository — this module returns data and the
@@ -260,6 +261,20 @@ export function analyse(index, root, { text = textSource(root, { index }) } = {}
         ),
       );
     }
+  }
+  // A risk row nothing can use lowers the tier of what it names, without a word (#732). No offer: only
+  // the team knows which tier it meant.
+  const badTiers = layer.rootBrief ? readTiers(text.read(TIERS_AT)).malformed : [];
+  if (badTiers.length) {
+    out.push(
+      finding(
+        "medium",
+        "context",
+        `${badTiers.length} risk tier row${badTiers.length === 1 ? "" : "s"} in ${TIERS_AT} cannot be used`,
+        "The table says how risky a change to a path is. A row that does not read is left out, so a change it names is shown a lower tier than the team set. Each row needs a glob, a tier of 1, 2 or 3, and a reason.",
+        badTiers.map((m) => `${TIERS_AT}:${m.line} — ${m.why}: ${m.text}`),
+      ),
+    );
   }
   if (!layer.glossary) {
     out.push(

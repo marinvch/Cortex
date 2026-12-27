@@ -216,3 +216,21 @@ out="$(run --rules)"; rc=$?
 assert_eq "0" "$rc" "a repo with no brief exits 0"
 assert_contains "$out" "This repo has no brief" "and says there is nothing to list"
 
+
+# --- the risk tier of the change (#732) -------------------------------------------------------------
+
+fixture
+out="$(run src/lib/coverage.mjs)"
+assert_not_contains "$out" "Risk tier" "a repo with no risk table reads as before"
+assert_not_contains "$(run src/lib/coverage.mjs --json)" '"risk"' "in --json too"
+printf '\n## Risk tiers\n\n| glob | tier | reason |\n|---|---|---|\n| `src/lib/**` | 3 | the kernel |\n| `x/**` | soon | r |\n' >> "$WORK/proj/AGENTS.md"
+printf '# Policy\n\n## Who reviews\n\n| Tier | Who reviews |\n|---|---|\n| 3 | the platform team |\n' > "$WORK/proj/REVIEW.md"
+out="$(run src/lib/coverage.mjs)"
+assert_contains "$out" "Risk tier: 3. Who reviews: the platform team (REVIEW.md:7)" "the tier and the repo's own answer to who reviews"
+assert_contains "$out" 'AGENTS.md:9  | src/lib/** | 3 | the kernel |' "with the row cited"
+assert_contains "$out" "AGENTS.md:10 was not used" "and a row that cannot be used is named"
+run src/lib/coverage.mjs >/dev/null
+assert_eq "0" "$?" "the tier never moves the exit code"
+printf 'export const coverage = 1;\n' > "$WORK/proj/src/lib/coverage.mjs"
+git -C "$WORK/proj" mv src/lib/coverage.mjs src/moved.mjs
+assert_contains "$(run --staged)" "Risk tier: 3" "a file moved out of a tier 3 directory is still a tier 3 change"

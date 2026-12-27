@@ -25,7 +25,6 @@ import { renderSyncWorkflow, WORKFLOW_REL } from "./lib/sync-workflow.js";
 import { graphFrom } from "./lib/graph-stories.js";
 import { publishStoryLinksFrom } from "./lib/story-links.js";
 import { applyRemoval, checkDelivery, planRemoval } from "../core/delivery.js";
-import { resolveProfile } from "../core/profile.js";
 import { FleetRefused, fleetDeliver, fleetStatus, readSetup } from "./lib/fleet.js";
 
 // The tracker flags `team init --integrations` and `integrations add` share (#624).
@@ -871,11 +870,10 @@ function cmdFleet(sub, positional, args) {
     console.error(`${unknown && allowed ? `unknown flag --${unknown}\n` : ""}${FLEET_USAGE}`);
     return 2;
   }
-  const { policy } = resolveProfile({ env: process.env });
   try {
     const setup = readSetup(resolve(args.source ?? process.cwd()), { tag: named ?? args.tag ?? null });
     if (sub === "status") {
-      const rows = fleetStatus(setup, { policy });
+      const rows = fleetStatus(setup);
       const failed = rows.some((r) => r.error);
       if (args.json) {
         console.log(JSON.stringify({ tag: setup.tag, commit: setup.commit, source: setup.name, repositories: rows }, null, 2));
@@ -893,7 +891,7 @@ function cmdFleet(sub, positional, args) {
       console.log("Nothing was changed.");
       return failed ? 1 : 0;
     }
-    const { warnings, repositories } = fleetDeliver(setup, { policy, dryRun: !!args["dry-run"] });
+    const { warnings, repositories } = fleetDeliver(setup, { dryRun: !!args["dry-run"] });
     const failed = repositories.some((r) => r.error);
     if (args.json) {
       console.log(JSON.stringify({ tag: setup.tag, commit: setup.commit, source: setup.name, warnings, repositories }, null, 2));

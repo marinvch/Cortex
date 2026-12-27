@@ -36,6 +36,7 @@ import { writeTracked, EDITS_REL } from "../../core/edit-record.js";
 import { EXCEPTIONS_REL, exceptionFor, overdue, readExceptions } from "../../core/exceptions.js";
 import { assertPublishedFields } from "../../core/gate.js";
 import { resolveInRoot } from "../../core/paths.js";
+import { resolveProfile } from "../../core/profile.js";
 import { carriesCredential } from "../../core/project-file.js";
 import { readJson } from "../../core/read-text.js";
 import { hashText, newer, readStamps, relPathProblem } from "../../core/stamp-record.js";
@@ -442,7 +443,7 @@ const nameOf = (url) => { const t = parseTarget(url); return t && !t.local ? des
  * `current`, `behind`, `ahead`, `none` (nothing delivered) or `unknown`, with `error` saying why.
  * `prs` is the open delivery pull requests, or null with the reason in `prsUnknown`. Writes nothing.
  */
-export function fleetStatus(setup, { policy, env = process.env, today } = {}) {
+export function fleetStatus(setup, { env = process.env, policy = resolveProfile({ env }).policy, today } = {}) {
   return setup.repositories.map((url) => {
     const row = { repository: nameOf(url), state: "unknown", version: null, cortex: null, items: [], expired: [], prs: null, prsUnknown: null, error: null };
     try {
@@ -506,7 +507,7 @@ function deliverOne(url, setup, { policy, env, today, dryRun }) {
  * `{ repository, result, version, items, expired, pr, error }`, `result` one of `opened`, `would-open`,
  * `already-open`, `declined`, `on-version`, `ahead` or `failed`. One failure does not stop the rest.
  */
-export function fleetDeliver(setup, { policy, env = process.env, today, dryRun = false } = {}) {
+export function fleetDeliver(setup, { env = process.env, policy = resolveProfile({ env }).policy, today, dryRun = false } = {}) {
   if (!policy?.outwardSync && !dryRun) refuse(`the ${policy?.label ?? "current"} profile sends nothing off this machine, so nothing is delivered`);
   // Checked before the first clone: the same text goes to every repository.
   const texts = Object.fromEntries([...setup.files].map(([path, f]) => [path, f.bytes.toString("utf8")]));

@@ -83,8 +83,8 @@ the line out. If the intent turns out to be wrong, do not edit it and do not qui
 tell the user the line it needs under its `## Not yet decided`, with the `path:line` that shows it, and stop.
 
 **A criterion is a behaviour somebody can observe**, and its ID, such as `AC-refund-1`, never changes or
-gets reused. The test that proves it names the ID, so `node "${CLAUDE_PLUGIN_ROOT}/index/cortex-trace.mjs" .`
-can list the criteria no test cites.
+gets reused. The test that proves it names the ID, so Cortex's `cortex-trace.mjs` can list the
+criteria no test cites.
 
 ## Step 4 — Write the plan
 Create `docs/plans/<YYYY-MM-DD>-<slug>.md`: small, ordered, independently testable steps; each

@@ -346,5 +346,6 @@ test("/design-spec gives each criterion an ID and names the intent it was built 
   assert.match(template, /^Built on: intent\/<name>\.md @ <commit>$/m);
   assert.match(template, /^## Acceptance criteria .*AC-<slug>-<n>/m);
   assert.match(flat(src), /do not edit it and do not quietly design something else/);
-  assert.match(flat(src), /cortex-trace\.mjs" \./);
+  assert.match(flat(src), /`cortex-trace\.mjs` can list the criteria no test cites/);
+  assert.doesNotMatch(src, /CLAUDE_PLUGIN_ROOT/, "the architect pack carries this skill outside Claude Code");
 });

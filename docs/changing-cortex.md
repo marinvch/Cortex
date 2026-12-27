@@ -207,7 +207,7 @@ before overturning one; the line here is the trigger, not the case.
   [ADR 0018](adr/0018-skill-quality-is-measured-by-evals-not-telemetry.md).
 - **A sentence added to an evaled skill because a model failed gets a label in `evals/crutches.json`**: the
   failure, and how to see whether it still happens. That is what lets it be retired when a newer model no
-  longer needs it. [`evals/README.md`](../evals/README.md#is-this-instruction-still-needed) has the re-check.
+  longer needs it. [`evals/README.md`](../evals/README.md) § Is this instruction still needed? has the re-check.
 - **A model-invocable description is paid for in every session, so it stays short and owns its
   triggers.** Claude Code drops descriptions once the whole skill listing, every plugin's together,
   passes its budget. A ritual listed by name alone cannot be reached from a request. Write the leading

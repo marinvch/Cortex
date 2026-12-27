@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 
 import { fileURLToPath } from "node:url";
-import { LEGACY_ENGINES, contextLayer, readState, nextSteps, nextLine, nextLineOf } from "../lib/next.mjs";
+import { LEGACY_ENGINES, contextLayer, readState, nextSteps, nextLine, nextLineOf, openMatterLines, openMatters } from "../lib/next.mjs";
 import { adoptStamp, recordStamp, runningCortex, writeStamps } from "../lib/stamps.mjs";
 import { SHIPPED_SECTIONS } from "../lib/shipped-sections.mjs";
 import { sectionKeep } from "../lib/sections.mjs";
@@ -456,6 +456,7 @@ function servedFirstPass({ put }) {
   put(".claude/hooks/run-tests.sh");
   putGuards(put, safe.settings);
   put(".github/workflows/ci.yml", "name: ci\n");
+  put(".github/pull_request_template.md", "## How this change was made\n");
   put(".github/workflows/cortex-review.yml", "name: cortex-review\njobs:\n  review:\n    steps:\n      - run: node \"$CORTEX/index/cortex-review.mjs\" --since \"$BASE\"\n");
 }
 
@@ -792,4 +793,38 @@ test("a command that holds its plan prints the last line from it, and findings r
   const loop = src("../cortex-loop.mjs");
   assert.equal((loop.match(/\bloopLine\(/g) ?? []).length, 1, "cortex-loop has one reading call, behind lastLine");
   assert.match(loop, /asOnDisk \? loopLineOf\(plan\) : loopLine\(root, index\)/);
+});
+
+// ---------------------------------------------------------------------------
+// what waits on a person, beside the sequence (#714, #722, #738)
+// ---------------------------------------------------------------------------
+
+test("an exception past its review date is listed, oldest first, and one still in date is not", () => {
+  const root = repo(({ put }) => put(".cortex/exceptions.json", JSON.stringify([
+    { item: "REVIEW.md", reason: "own cap", owner: "team-a", reviewDate: "2026-03-01" },
+    { item: "guards", reason: "own hook", owner: "team-b", review: "2026-01-01" },
+    { item: "verifier", reason: "r", owner: "o", reviewDate: "2026-06-01" },
+    { item: "no date", reason: "r", owner: "o" }, null,
+  ])));
+  const open = openMatters(root, { today: "2026-06-01" });
+  assert.deepEqual(open.exceptions.map((e) => [e.item, e.review]), [["guards", "2026-01-01"], ["REVIEW.md", "2026-03-01"]]);
+  assert.deepEqual(openMatterLines(open)[0].lines[0], "2026-01-01  guards — own hook (team-b)");
+  rmSync(root, { recursive: true, force: true });
+});
+
+test("what an agent could not do is listed as its reader returns it, and a store that does not read is said", () => {
+  const root = repo(({ put }) => put(".cortex/exceptions.json", "{ not json"));
+  const open = openMatters(root, { today: "2026-06-01", openEntries: () => [{ id: "e1", date: "2026-02-02", title: "the parser test" }] });
+  const groups = openMatterLines(open);
+  assert.deepEqual(groups[0].lines, ["2026-02-02  e1  the parser test"]);
+  assert.match(groups[1].lines[0], /^\.cortex\/exceptions\.json could not be read/);
+  const failing = openMatters(root, { today: "2026-06-01", openEntries: () => { throw new Error("bad entry"); } });
+  assert.match(failing.problems.join(), /impossible\/ could not be read: bad entry/);
+  rmSync(root, { recursive: true, force: true });
+});
+
+test("a repo with none of them prints no extra block", () => {
+  const root = repo(() => {});
+  assert.deepEqual(openMatterLines(openMatters(root, { today: "2026-06-01" })), []);
+  rmSync(root, { recursive: true, force: true });
 });

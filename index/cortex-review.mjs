@@ -8,6 +8,7 @@
 //   node index/cortex-review.mjs --citations
 //   node index/cortex-review.mjs --citations --since HEAD~20
 //   node index/cortex-review.mjs --rules
+//   node index/cortex-review.mjs --since origin/main --pr-body body.md
 //
 // With a change set it also cites the lines where the change may have lowered the bar it is judged
 // against: a suppression added, a test skipped or removed, an assertion stripped, a threshold edited
@@ -15,6 +16,10 @@
 // dependency added to a manifest (lib/new-dependency.mjs, no network), and text addressed to an AI
 // agent rather than a person (lib/instruction-text.mjs). Cited, never judged, and the exit code
 // does not move.
+//
+// Where AGENTS.md has a Risk tiers table, it opens with the tier of the change and who reviews it
+// (lib/risk-tiers.mjs). `--pr-body` takes the pull request's text in a file, and names a body without the
+// section the repo's own template asks for (lib/pr-template.mjs). A repo with neither sees no difference.
 //
 // Read-only in the strongest sense: it writes nothing, not even under .cortex/.
 //
@@ -31,6 +36,8 @@ import { instructionText } from "./lib/instruction-text.mjs";
 import { ruleLedger } from "./lib/rule-ledger.mjs";
 import { openTarget } from "./lib/open.mjs";
 import { byText } from "./lib/order.mjs";
+import { riskLines, riskOf } from "./lib/risk-tiers.mjs";
+import { PR_HEADING, hasPrSection, prTemplate } from "./lib/pr-template.mjs";
 import { isKnownType } from "./lib/langs.mjs";
 import { readTextFile } from "../core/read-text.js";
 
@@ -39,7 +46,7 @@ import { readTextFile } from "../core/read-text.js";
 const { root, args, paths, index } = openTarget(process.argv.slice(2), {
   usage:
     "usage: node index/cortex-review.mjs [paths...] [--staged] [--since REF] " +
-    "[--citations] [--fix] [--rules] [--root DIR] [--index FILE] [--json]",
+    "[--citations] [--fix] [--rules] [--pr-body FILE] [--root DIR] [--index FILE] [--json]",
   flags: {
     "--staged": "boolean",
     "--citations": "boolean",
@@ -47,6 +54,7 @@ const { root, args, paths, index } = openTarget(process.argv.slice(2), {
     "--rules": "boolean",
     "--json": "boolean",
     "--since": "value",
+    "--pr-body": "value",
     "--index": "value",
     "--root": "value",
   },
@@ -70,6 +78,10 @@ const readText = (p) => {
 // passed beside it is refused, never ignored. The exit code is 0 whatever it lists: a rule that
 // names no test is a place to look, and a check that fails a build over accurate prose is
 // switched off.
+if (args.prBody && (args.rules || args.citations || args.fix)) {
+  console.error("--pr-body goes with the review of a change, not with --rules, --citations or --fix.");
+  process.exit(2);
+}
 if (args.rules) {
   const mixed = ["--staged", "--since", "--citations", "--fix"].filter((f) => args[f.slice(2)]);
   if (paths.length) mixed.push("the file paths");
@@ -306,6 +318,22 @@ const wide = manifests.length
   : { diff: "", failures: [] };
 r.newDependencies = { read: wide.failures.length === 0 && bar.failures.length === 0, citations: newDependencies(wide.diff) };
 
+// A moved file counts at both of its paths: code moved out of a tier 3 directory is a tier 3 change.
+const risk = riskOf(root, [...changed, ...changed.map((p) => renamedFrom.get(p)).filter(Boolean)]);
+if (risk) r.risk = risk;
+
+if (args.prBody) {
+  let body;
+  try {
+    body = readTextFile(args.prBody);
+  } catch (e) {
+    console.error(`could not read the pull request body at ${args.prBody}: ${e.message}`);
+    process.exit(2);
+  }
+  const { path, section } = prTemplate(root);
+  if (section) r.prBody = { template: path, section: hasPrSection(body) };
+}
+
 // The commit messages of the range, which the diff does not hold. Only --since names a range.
 let messages = [];
 let messagesRead = false;
@@ -420,6 +448,11 @@ if (args.json) {
   process.exit(0);
 }
 if (leftLines.length) console.log(`\n${leftLines.join("\n")}`);
+if (risk) console.log(`\n${riskLines(risk).join("\n")}`);
+if (r.prBody && !r.prBody.section) {
+  console.log(`\nThe pull request body has no "${PR_HEADING}" section, which ${r.prBody.template} asks for. It says`);
+  console.log("whether an agent wrote the change, and what a person ran themselves.");
+}
 
 if (!r.hasContextLayer) {
   // The honest answer, and an actionable one: there is nothing to review against yet.

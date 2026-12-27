@@ -505,6 +505,33 @@ assert_contains "$out" "AGENTS.md  (1 mention)" "and the brief line naming the t
 assert_contains "$out" "exit=0" "a mention never fails the job, even when the repo opted in to blocking"
 assert_contains "$(cat "$WORK/review-summary.md" 2>/dev/null)" "## Cortex review" "and the report lands in the run's summary"
 
+# The PR's body, where the repo's own template asks how the change was made (#739), and the tier of the
+# change, where AGENTS.md has a table (#732). The body reaches the review as a file: it is untrusted text.
+assert_not_contains "$out" "pull request body" "a repo whose template does not ask is not told about the body"
+assert_not_contains "$out" "Risk tier" "nor about a tier it has no table for"
+git -C "$review_repo" checkout -q -b asks "$review_base"
+mkdir -p "$review_repo/.github"
+cp "$REPO_ROOT/templates/loop/pull_request_template.md" "$review_repo/.github/pull_request_template.md"
+printf '\n## Risk tiers\n\n| glob | tier | reason |\n|---|---|---|\n| `src/**` | 3 | the core |\n' >> "$review_repo/AGENTS.md"
+git -C "$review_repo" add -A && git -C "$review_repo" commit -q -m "ask"
+asks_base="$(git -C "$review_repo" rev-parse HEAD)"
+printf 'export const a = 3;\n' > "$review_repo/src/a.js"
+git -C "$review_repo" commit -q -am "edit a"
+printf '{"pull_request":{"body":"Fix. $(touch %s/pwned)"}}' "$WORK" > "$WORK/event.json"
+out="$(GITHUB_EVENT_PATH="$WORK/event.json" review "$asks_base" "true")"
+assert_contains "$out" 'The pull request body has no "How this change was made" section' "review workflow: a body without the section is named"
+assert_contains "$out" "Risk tier: 3. Who reviews: two humans" "review workflow: the tier of the change is shown"
+assert_contains "$out" "exit=0" "and neither fails the job"
+assert_eq "absent" "$([ -e "$WORK/pwned" ] && echo present || echo absent)" "the body is never run by the shell"
+printf '{"pull_request":{"body":"Fix.\\n\\n## How this change was made\\n\\n- none"}}' > "$WORK/event.json"
+out="$(GITHUB_EVENT_PATH="$WORK/event.json" review "$asks_base" "")"
+assert_not_contains "$out" "pull request body" "a body with the section is not named"
+printf '{"pull_request":{"body":null}}' > "$WORK/event.json"
+assert_contains "$(GITHUB_EVENT_PATH="$WORK/event.json" review "$asks_base" "")" "pull request body has no" "an empty body is named"
+out="$(GITHUB_EVENT_PATH="$WORK/nowhere.json" review "$asks_base" "")"
+assert_not_contains "$out" "pull request body" "a body that could not be read is not called empty"
+assert_contains "$out" "Documents governing this change" "and the review still runs"
+
 # A PR that moves a file the brief names: a provable broken citation.
 git -C "$review_repo" checkout -q -b move "$review_base"
 git -C "$review_repo" mv src/a.js src/b.js

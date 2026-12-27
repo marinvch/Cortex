@@ -2161,3 +2161,54 @@ test("verification.md points at the brief's commands instead of repeating them, 
   const row = LOOP_ARTIFACTS.find((r) => r.id === "verification");
   assert.match(row.brief, /AGENTS\.md/);
 });
+
+// ---------------------------------------------------------------------------
+// risk tiers and the pull request section (#732, #739)
+// ---------------------------------------------------------------------------
+
+const planOf = (build, files) => {
+  const root = repo(build);
+  const plan = loopPlan(root, indexOf(files));
+  rmSync(root, { recursive: true, force: true });
+  const bucketOf = (id) => ["present", "missing", "blocked"].find((b) => plan[b].some((e) => e.id === id)) ?? null;
+  return { bucketOf, row: (id) => [...plan.present, ...plan.missing, ...plan.blocked].find((e) => e.id === id) };
+};
+const TIERS_SECTION = "# p\n\n## Risk tiers\n\n| glob | tier | reason |\n|---|---|---|\n| a/** | 3 | r |\n";
+
+test("the risk-tiers row is offered only where a path earns it, and cites that path", () => {
+  assert.equal(planOf(({ put }) => put("AGENTS.md"), ["src/a.js"]).bucketOf("risk-tiers"), null, "nothing to scale review by");
+  const auth = planOf(({ put }) => put("AGENTS.md"), ["src/auth/login.js"]);
+  assert.equal(auth.bucketOf("risk-tiers"), "missing");
+  assert.match(auth.row("risk-tiers").why, /src\/auth\/\*\*: authentication or security code \(1 file, such as src\/auth\/login\.js\)/);
+  assert.equal(planOf(() => {}, ["src/auth/login.js"]).bucketOf("risk-tiers"), "blocked", "the table is a section of AGENTS.md");
+  assert.equal(planOf(({ put }) => put("AGENTS.md", TIERS_SECTION), ["src/a.js"]).bucketOf("risk-tiers"), "present");
+});
+
+test("the pr-template row names the template GitHub would use, and waits off GitHub", () => {
+  const gh = ({ put }) => put(".github/workflows/ci.yml");
+  assert.equal(planOf(() => {}, ["src/a.js"]).bucketOf("pr-template"), null, "not on GitHub");
+  const none = planOf(gh, ["src/a.js"]);
+  assert.equal(none.bucketOf("pr-template"), "missing");
+  assert.match(none.row("pr-template").command, /--append \.github\/pull_request_template\.md --from/);
+  const own = planOf(({ put }) => { gh({ put }); put("docs/PULL_REQUEST_TEMPLATE.md", "## What\n"); }, ["src/a.js"]);
+  assert.equal(own.bucketOf("pr-template"), "missing");
+  assert.match(own.row("pr-template").command, /--append docs\/PULL_REQUEST_TEMPLATE\.md --from/);
+  assert.equal(planOf(({ put }) => { gh({ put }); put(".github/pull_request_template.md", "## How this change was made\n"); }, ["src/a.js"]).bucketOf("pr-template"), "present");
+});
+
+test("the row's command creates the template, or adds to the team's own and changes none of it", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const { fileURLToPath } = await import("node:url");
+  const { readFileSync } = await import("node:fs");
+  const at = (p) => fileURLToPath(new URL(`../../${p}`, import.meta.url));
+  const append = (root, path) => spawnSync(process.execPath, [at("index/cortex-section.mjs"), root, "--append", path, "--from", at("templates/loop/pull_request_template.md")], { encoding: "utf8" });
+  const root = repo(({ put }) => put("docs/pull_request_template.md", "## What\r\n\r\nWhy.\r\n"));
+  assert.equal(append(root, "docs/pull_request_template.md").status, 0);
+  const text = readFileSync(`${root}/docs/pull_request_template.md`, "utf8");
+  assert.ok(text.startsWith("## What\r\n\r\nWhy.\r\n\r\n## How this change was made\r\n"));
+  assert.equal(append(root, "docs/pull_request_template.md").status, 2, "never a second time");
+  const fresh = append(root, ".github/pull_request_template.md");
+  assert.equal(fresh.status, 0, fresh.stderr);
+  assert.match(readFileSync(`${root}/.github/pull_request_template.md`, "utf8"), /Verified by a person, and how:\*\* <!--[^>]*An agent leaves it empty/);
+  rmSync(root, { recursive: true, force: true });
+});

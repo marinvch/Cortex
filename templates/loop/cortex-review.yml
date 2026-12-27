@@ -18,6 +18,9 @@
 # pinned Cortex release, which is plain Node with no dependencies to install. Deciding whether a
 # change breaks a documented rule needs a model; that is /review-change run by a person.
 #
+# Where the repo has them, two more things are printed: the risk tier of the change, from the table in
+# AGENTS.md, and a pull request body without the section the repo's own template asks for.
+#
 # Advisory by default: the findings land in the job log, the run's summary and as annotations, and
 # the check passes. To make a broken citation fail the PR, set the repository variable
 # CORTEX_REVIEW_BLOCKING to true (Settings → Secrets and variables → Actions → Variables). Only the
@@ -130,7 +133,10 @@ jobs:
             echo "::warning::Cortex could not index this repo, so the change was not reviewed."
             fail
           fi
-          node "$CORTEX/index/cortex-review.mjs" --since "$BASE" --index "$index" > "$RUNNER_TEMP/review.txt" 2>&1
+          # The body is somebody's text, so it goes from the event file to a file and never through the shell.
+          body=""
+          node -e 'process.stdout.write(JSON.parse(require("node:fs").readFileSync(process.env.GITHUB_EVENT_PATH, "utf8")).pull_request.body ?? "")' > "$RUNNER_TEMP/pr-body.md" && body="$RUNNER_TEMP/pr-body.md"
+          node "$CORTEX/index/cortex-review.mjs" --since "$BASE" --index "$index" ${body:+--pr-body "$body"} > "$RUNNER_TEMP/review.txt" 2>&1
           review=$?
           node "$CORTEX/index/cortex-review.mjs" --citations --since "$BASE" --index "$index" > "$RUNNER_TEMP/citations.txt" 2>&1
           cites=$?

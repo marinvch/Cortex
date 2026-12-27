@@ -34,6 +34,8 @@ import { readOtherAgents, setupPaths } from "./other-agents.mjs";
 import { sharedPluginStatus, teamServed } from "./shared-plugin.mjs";
 import { TEAM_STAMPS, teamState } from "./team.mjs";
 import { GUARD_SCRIPT, GUARD_SCRIPT_REL, gitBashMissing, guardsStatus } from "./guards.mjs";
+import { hasTiers, proposeTiers } from "./risk-tiers.mjs";
+import { PR_TEMPLATE_REL, prTemplate } from "./pr-template.mjs";
 import { LOG_REL, LOG_SCRIPT, LOG_SCRIPT_REL, safeToRunStatus } from "./safe-to-run.mjs";
 
 // Where the safe-to-run row writes its list: a subsection of the verification block (#715).
@@ -965,6 +967,11 @@ export function readLoopState(root, index = null, overrides = {}) {
     // exist for years without it. Checked by heading, which is what the template writes.
     verification: claudeMd !== null && /^##+\s+Verifying your work\s*$/m.test(claudeMd),
     review: has(root, "REVIEW.md"),
+    // The risk table (#732), and the tier 3 rows a path alone suggests. The full draft, with payment
+    // imports and coverage, is `cortex-tiers.mjs --propose`'s: it reads the code, and this does not.
+    riskTiers: { table: hasTiers(root), high: proposeTiers(index).filter((r) => r.tier === 3) },
+    // The pull request template GitHub would use, and whether it says how a change was made (#739).
+    prTemplate: prTemplate(root),
     // Any workflow that runs cortex-review counts, whatever it is called: a team that wired the
     // review into its own ci.yml is served, and stamping a second workflow would run it twice.
     reviewCi: workflowsRunning(root, "cortex-review"),
@@ -1203,6 +1210,33 @@ export const LOOP_ARTIFACTS = [
       "above under out-of-scope; a reviewer that flags generated code trains people to skim.",
   },
   {
+    id: "risk-tiers",
+    stage: "deploy",
+    title: "Risk tiers — which paths need a second reviewer, and which need none",
+    // A block in a file the team owns, like the verification block, so not a stamp.
+    paths: ["AGENTS.md#Risk tiers"],
+    rank: 42,
+    template: null,
+    // Only where a path says a mistake would be hard to undo. A library with none of these has nothing
+    // to scale review by, and the row would be noise.
+    applies: (s) => s.riskTiers.table || s.riskTiers.high.length > 0,
+    present: (s) => s.riskTiers.table,
+    when: (s) => s.rootBrief,
+    needs: ["AGENTS.md — the table is a section of it"],
+    why: (s) => {
+      if (s.riskTiers.table) return "AGENTS.md has a Risk tiers section";
+      if (!s.riskTiers.high.length) return "no path here names auth, migrations or infrastructure";
+      return s.riskTiers.high.slice(0, 3).map((r) => `${r.glob}: ${r.reason} (${r.evidence})`).join("; ") +
+        (s.riskTiers.high.length > 3 ? `; and ${s.riskTiers.high.length - 3} more` : "");
+    },
+    brief:
+      "Draft the rows with `node \"${CLAUDE_PLUGIN_ROOT}/index/cortex-tiers.mjs\" . --propose`, which cites what each one " +
+      "rests on and writes nothing. Show every row with its evidence; the user keeps, changes or drops each. Never add " +
+      "a row of your own. Save the confirmed section outside the repo and add it with " +
+      "`node \"${CLAUDE_PLUGIN_ROOT}/index/cortex-section.mjs\" . --append AGENTS.md --from <that file>`. Say that a path in " +
+      "no row is tier 1, and that the tier is shown and enforces nothing.",
+  },
+  {
     id: "review-ci",
     stage: "deploy",
     title: "cortex-review.yml — every PR read against the repo's own documents, in CI",
@@ -1243,6 +1277,30 @@ export const LOOP_ARTIFACTS = [
       "CORTEX_REVIEW_BLOCKING variable — then only a provable broken citation fails the PR. Say that the " +
       "CORTEX_REVIEW_MONTHLY variable, off until the repo sets it to true, adds a monthly check of every " +
       "citation in the repo's documents.",
+  },
+  {
+    id: "pr-template",
+    stage: "deploy",
+    title: "The pull request section — how AI was used, and what a person verified",
+    paths: (s) => [`${s.prTemplate.path ?? PR_TEMPLATE_REL}#How this change was made`],
+    rank: 47,
+    template: "pull_request_template.md",
+    // GitHub's file name and GitHub's lookup. On another host nothing reads it.
+    applies: (s) => s.prTemplate.section || onGitHubActions(s),
+    present: (s) => s.prTemplate.section,
+    when: (s) => !s.greenfield,
+    needs: ["code in the repo — there is nothing to open a pull request about yet"],
+    why: (s) => {
+      if (s.prTemplate.section) return `${s.prTemplate.path} has the section`;
+      return s.prTemplate.path
+        ? `${s.prTemplate.path} does not say whether an agent wrote the change or what a person ran; the section is added after what is there`
+        : "no pull request template, so nothing asks whether an agent wrote the change or what a person ran";
+    },
+    command: (s) => `node "\${CLAUDE_PLUGIN_ROOT}/index/cortex-section.mjs" . --append ${s.prTemplate.path ?? PR_TEMPLATE_REL} --from "\${CLAUDE_PLUGIN_ROOT}/templates/loop/pull_request_template.md"`,
+    brief:
+      "Run the row's `command` as it is. It adds one section to the end of the template the repo has, or creates the file, and " +
+      "refuses when the section is already there. Say that cortex-review then names a pull request whose body lacks the section, " +
+      "and that the line on what a person verified is for a person: an agent leaves it empty.",
   },
   {
     id: "hooks",

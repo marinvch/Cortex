@@ -10,7 +10,6 @@
 
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { byText } from "./order.mjs";
 import { defaultIndexPath } from "./format.mjs";
 import { ENRICHED_REL } from "./enrich.mjs";
 import { AGENT_DOC_NAMES, POINTER_BYTES, SHIMMED_DOC_NAMES, pointsAtRootBrief } from "./context-docs.mjs";
@@ -21,7 +20,9 @@ import { listRepoSkills, skillDrift } from "./skill-drift.mjs";
 import { STAMPS_REL, stampReport } from "./stamps.mjs";
 import { sectionReport } from "./sections.mjs";
 import { leavesNotLoaded, leavesNote } from "./instructions.mjs";
-import { readJson, readTextFile } from "../../core/read-text.js";
+import { readTextFile } from "../../core/read-text.js";
+import { EXCEPTIONS_REL, expiredExceptions } from "../../core/exceptions.js";
+import { entryLine, openEntries } from "./impossible.mjs";
 import { staleLine, staleReport } from "./plans.mjs";
 
 // The templates this Cortex ships — what a stamped file is compared against. Next to this file in a
@@ -581,31 +582,12 @@ export function nextSteps(root, index = null, overrides = {}) {
   };
 }
 
-export const EXCEPTIONS_REL = ".cortex/exceptions.json";
-
-/**
- * The exceptions in `.cortex/exceptions.json` (#714) whose review date is before `today` (YYYY-MM-DD):
- * `[{ item, reason, owner, review }]`, oldest first. The `cortex` CLI owns the file and validates it, so
- * an entry with no date is its to refuse and is left out here. A file that does not parse throws.
- */
-export function expiredExceptions(root, today) {
-  if (!has(root, EXCEPTIONS_REL)) return [];
-  const doc = readJson(join(root, EXCEPTIONS_REL));
-  const list = Array.isArray(doc) ? doc : Array.isArray(doc?.exceptions) ? doc.exceptions : [];
-  const dateOf = (e) => Object.entries(e).find(([k, v]) => /^review/i.test(k) && /^\d{4}-\d{2}-\d{2}/.test(v))?.[1].slice(0, 10);
-  return list
-    .filter((e) => e && typeof e === "object")
-    .map((e) => ({ item: e.item ?? null, reason: e.reason ?? null, owner: e.owner ?? null, review: dateOf(e) ?? null }))
-    .filter((e) => e.review && e.review < today)
-    .sort((a, b) => byText(a.review, b.review) || byText(String(a.item), String(b.item)));
-}
-
 /**
  * What waits on a person, beside the sequence: `{ stalePlans, impossible, exceptions, problems }`. Not
  * steps, because no setup command clears one. It asks git and is told the date, so the CLI calls it and
- * `nextSteps` does not. `impossible` is `openEntries` of `lib/impossible.mjs` (#722), handed in.
+ * `nextSteps` does not. A store that does not read is a line under `problems`, never "nothing open".
  */
-export function openMatters(root, { today, openEntries = null } = {}) {
+export function openMatters(root, { today } = {}) {
   const problems = [];
   const ask = (what, fn) => {
     try {
@@ -617,18 +599,17 @@ export function openMatters(root, { today, openEntries = null } = {}) {
   };
   return {
     stalePlans: ask("the specs and plans", () => staleReport(root).filter((r) => r.state === "stale")),
-    impossible: ask(".cortex/impossible/", () => openEntries?.(root)),
-    exceptions: ask(EXCEPTIONS_REL, () => expiredExceptions(root, today)),
+    impossible: ask(".cortex/impossible/", () => openEntries(root)),
+    exceptions: ask(EXCEPTIONS_REL, () => expiredExceptions(root, { today })),
     problems,
   };
 }
 
 /** `openMatters` for a person: `[{ title, lines }]`, only the ones that hold something. */
 export function openMatterLines({ stalePlans, impossible, exceptions, problems }) {
-  const entry = (e) => [e.date ?? e.opened ?? e.created, e.id, e.title ?? e.task].filter(Boolean).join("  ");
   return [
     { title: "Specs and plans built on an older intent — ask before following one", lines: stalePlans.map(staleLine) },
-    { title: "What an agent could not do, still open", lines: impossible.map(entry) },
+    { title: "What an agent could not do, still open", lines: impossible.map(entryLine) },
     { title: "Exceptions past their review date", lines: exceptions.map((e) => `${e.review}  ${e.item} — ${e.reason} (${e.owner})`) },
     { title: "Not read", lines: problems },
   ].filter((g) => g.lines.length);

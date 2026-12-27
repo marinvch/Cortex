@@ -68,6 +68,11 @@ holds the rules for that module alone — read it before editing the module.
   could not be read (`lib/walk.mjs`), `unknownTypes` the types with no name here (`lib/langs.mjs`), and
   `unreadChanges` what `--staged` left out and `binaryInDiff` the changed files whose lines a diff does
   not hold (`lib/changed.mjs`). A new way to drop a file gets a count.
+- **What waits on a person is beside the sequence, never a step in it.** `openMatters` (`lib/next.mjs`) lists
+  stale plans (`lib/plans.mjs`), open failures (`lib/impossible.mjs`) and overdue exceptions
+  (`core/exceptions.js`). A store that does not read is said, never shown as empty.
+- **A risk tier changes what is shown, never an exit code** (`lib/risk-tiers.mjs`), and a row that cannot be
+  used is named, because dropping it would lower a tier the team set.
 - **A command reads the repo once.** One that holds a plan prints its last line with `loopLineOf`
   or `nextLineOf`; `loopLine` and `nextLine` read the repo, and are for a command that has no plan
   (`cortex-index`, and `cortex-findings` after it wrote its report). `findings.mjs` takes

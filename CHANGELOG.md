@@ -7,6 +7,42 @@ this project now versions independently of any package manager (see `VERSION`).
 
 ### Added
 
+- **One setup for many repositories, by pull request** (#713). `cortex fleet status` says which version of your
+  shared rules, skills, agents and hooks each repository has. `cortex fleet deliver <tag>` opens a pull request
+  in each one that is behind, and never merges. It has been tested against local repositories and a stand-in
+  for GitHub. [The page](docs/reference/fleet.md) has the steps.
+- **A repository can keep its own version of a shared file** (#714), with a reason, an owner and a review date in
+  `.cortex/exceptions.json`. `fleet status` and `/resume-work` list the ones past their date.
+- **`cortex-tiers.mjs`, `cortex-trace.mjs` and `cortex-stale.mjs`** answer three questions without a model: the risk
+  tier of a change (#732), which acceptance criteria no test names (#737), and which specs and plans were built on
+  an intent that changed since (#738). `cortex-review` prints the tier too, and names a pull request body without
+  the section the repo's template asks for (#739).
+- **`cortex-impossible.mjs` keeps the recorded failures** (#722). The first one asks whether they are committed or
+  stay on your machine, and nothing holding a credential is written.
+- **`/change-impact --size` says when its recommendation is clear of the lines**, so a repo can act on it unasked (#735).
+- **A finding for instructions an agent loads twice** (#716), through a hook that prints them or through Gemini CLI.
+- **Instructions that cover a model's failure can be labelled and re-checked** (#723): `node evals/crutch.mjs`. Four are
+  labelled. The paid comparison has not been run.
+- **`/setup-repo` ends with a first big task** (#734). The closing step suggests one task bigger than usual, names the
+  install command your lockfile declares for a cloud session's setup script, and says which sessions read the deny
+  rules you committed. It writes nothing.
+- **A repo can stop asking "Single agent or team?" when the answer is clear** (#735). `/setup-repo` offers it as its
+  own unticked line and adds one section to `CLAUDE.md`. The session then takes a confident recommendation from
+  `/change-impact --size`, says which it chose and why, and still asks when the size is a close call. Without that
+  section every code task asks, as before (ADR 0019).
+- **What an agent could not do is kept, and tried again later** (#722). When the Implementer stops at its attempt
+  limit, the team offers to record the failure, once. `/resume-work` writes it on a yes, lists the open ones, and
+  runs one again when you ask. It never runs one on its own.
+- **Risk tiers reach the people who need them** (#732). `/merge-work`, `/change-impact`, `/review-change` and the team
+  pass on the tier of a change, the row of your table that says so, and who reviews it. `/setup-repo` shows
+  the rows it can cite evidence for and writes the table only on a yes of its own.
+- **Acceptance criteria carry an ID from the plan to the test** (#737). The Project manager and `/design-spec` write
+  `AC-<slug>-<n>`, the Tester puts it in the test's name, and the team's report lists each one with its test.
+- **A plan says which intent it was built on** (#738): `Built on: intent/<name>.md @ <commit>`. The team checks it
+  before building and asks when the intent has changed. An agent that finds the intent wrong stops and says what is
+  undecided. It never edits the intent.
+- **`/merge-work` fills the "How this change was made" section of a pull request** (#739) with what the session knows,
+  and always leaves the line about what a person verified to the person.
 - **The first measurement of what `/setup-repo` writes shows no benefit yet.** Sixty sessions on one small repo:
   a hand-written context layer passed 11 of 12 rule tasks, the layer `/setup-repo` wrote unattended 8, `/init`'s
   7, and no layer 8. `evals/harness/RESULTS.md` holds the run and `evals/README.md` says how to read it.
@@ -109,6 +145,9 @@ this project now versions independently of any package manager (see `VERSION`).
 
 ### Changed
 
+- **`/review-change` always reports new dependencies and text addressed to an AI agent** (#752), with what to check for
+  each, also in a repo with no context layer. It used to stop before them there.
+- **Every action in Cortex's own workflows is pinned to a commit**, and Dependabot proposes the updates (ADR 0022).
 - **Committed source under `build/`, `out/`, `target/`, `dist/` and `coverage/` is indexed.** It was
   dropped, and `skipped` was empty. A tracked file there is now left out only on evidence that a build
   wrote it: `linguist-generated`, a `package.json` that ships the directory and has a script to build
@@ -191,6 +230,8 @@ this project now versions independently of any package manager (see `VERSION`).
 
 ### Fixed
 
+- **An unattended `/setup-repo` cannot close with its five questions missing.** They were to be listed under *Open
+  questions* and were not. The closing step now runs a check that fails and prints the lines to add.
 - **The secret scan catches the credentials it used to miss.** It now reads fine-grained GitHub
   tokens, GitLab, npm, PyPI, SendGrid, Hugging Face, DigitalOcean, Shopify, Docker, Atlassian, Vault
   and Telegram tokens, Stripe webhook secrets, Slack app tokens and webhooks, encrypted and PGP key

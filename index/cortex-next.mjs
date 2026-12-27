@@ -39,14 +39,7 @@ if (args.line) {
 }
 // After --line, which is another tool's footer and asks git nothing.
 const facts = factsDrift(root);
-// The store of what an agent could not do has one reader (#722).
-let openEntries = null;
-try {
-  ({ openEntries } = await import("./lib/impossible.mjs"));
-} catch (e) {
-  if (e.code !== "ERR_MODULE_NOT_FOUND") throw e;
-}
-const open = openMatters(root, { today: stamp(), openEntries });
+const open = openMatters(root, { today: stamp() });
 if (args.json) {
   console.log(JSON.stringify({ ...plan, facts, open }, null, 2));
   process.exit(0);

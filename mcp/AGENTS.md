@@ -469,6 +469,9 @@ the repo by commit count, and — like every other part — **dependency-free**.
 - **`test/manifest-parity.test.js` guards a deliberate duplication**: `tools/cortex-init.sh`
   hardcodes `CORE_PLUGINS` to stay jq-free, and this test is the only thing preventing drift from
   `plugins/cortex-core-plugins.json`.
+- **`cortex fleet` proposes and never merges** (`lib/fleet.js`, #713). Its header holds the rules, and
+  [ADR 0035](../docs/adr/0035-a-shared-setup-arrives-by-pull-request.md) the reasons. A repository it cannot
+  decide about fails alone and nothing is pushed there. It opens no brain.
 - `lib/gitsync.js` uses `execFileSync` with an argument array, never a shell string, so slugged
   project and team names cannot inject. Keep it that way.
 - `lib/version.js` reads the repo-root `VERSION` file. It exists because `server.js`,

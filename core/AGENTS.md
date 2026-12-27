@@ -53,6 +53,9 @@ here, which is why the directory is small and stays small.
   remote host. A refusal is `DestinationRefusedError` (`unapproved_destination`) built from the
   normalised host and path, so no userinfo can reach the message. A missing policy, or one without
   `destinations`, throws a TypeError. [ADR 0030](../docs/adr/0030-on-a-work-profile-nothing-leaves-except-to-an-approved-destination.md).
+- **`exceptions.js` is the only reader of `.cortex/exceptions.json`** (#714): `mcp/` delivers around it and
+  `index/` lists the overdue ones. One invalid entry refuses the whole file, because read as "no exceptions"
+  it would let a delivery replace the file it protects. A passed review date reports and changes nothing.
 - **`policy.pii` is the personal-data mode when `CORTEX_PII` is unset** (`refuse` on work, `warn`
   elsewhere), and `gate.js` passes the policy to `gatePersonal` for it. `CORTEX_PII` still wins.
 - **The personal-data scan reports kind and line only** — not even a redacted value, since a

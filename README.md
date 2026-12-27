@@ -241,6 +241,7 @@ plan. [Who installs what](docs/reference/team.md#who-installs-what) lists each j
 |---|---|
 | [Installing and updating](docs/reference/install.md) | Keep it current, team-wide auto-update, running from your organisation's fork, a private copy |
 | [For administrators](docs/reference/administrators.md) | Deploying Cortex to an organisation: a reviewed copy, a pinned version, managed settings, and what still works when MCP servers are blocked |
+| [One setup in many repositories](docs/reference/fleet.md) | Delivering the same rules, skills, agents and hooks to several repositories by pull request |
 | [The setup sequence](docs/reference/sequence.md) | The order of the setup rituals, what to run per change, using Cortex on other projects, how the rituals are exposed |
 | [What lands in your repo](docs/reference/what-lands.md) | The tree `/setup-repo` writes, the agent team, and `cortex check` / `cortex remove` to compare a delivery and take it out |
 | [The repo map and the CLIs](docs/reference/repo-map.md) | `/repo-map`, the `index/` command-line tools, the `graph` tool, the parser add-on |

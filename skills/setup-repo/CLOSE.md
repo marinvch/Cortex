@@ -12,6 +12,23 @@ calls looked like. If it carries a non-empty `protectedWrites`, Claude Code refu
 [RUNS.md](RUNS.md#running-unattended). Then state what was marked **later**, by name — a
 deferred offer that goes unmentioned is a decision the user made and Cortex quietly dropped.
 
+## Check the open questions, then offer the first big task
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/skills/setup-repo/close.mjs" . --brief AGENTS.md   # --answered 1,3 for the ones answered
+```
+
+Leave out `--brief` when this pass wrote no root brief, and name `AGENTS.generated.md` when it wrote
+that. **Exit 1 means the install is not finished**: a question of [ASK.md](ASK.md) is neither answered nor
+under *Open questions*. Add the lines it prints and run it again. Count a question as answered only when
+the user, the prompt or a file of the repo you can cite answered it.
+
+It then prints *First big task*. Put that step near the end of your report, with the install command as
+printed, and suggest one real task for it: something from the findings or an intent, a size above what
+they would usually hand over. It is a suggestion. Start nothing and write nothing for it.
+
+## The last line
+
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/index/cortex-loop.mjs" . --line
 ```

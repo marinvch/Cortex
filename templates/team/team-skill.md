@@ -6,7 +6,8 @@ description: Runs one task through this repo's agents in .claude/agents/ — a p
 # Running a task as a team
 
 Load this only once the developer has answered "team" to "Single agent or team?". If they have
-not, ask it and stop.
+not, ask it and stop. The one exception is a `CLAUDE.md` with the section "Choosing single or team
+without asking", when that section had you choose team.
 
 You run the team. Each agent does one job; you pass work between them, carry the evidence, and put
 every question the evidence does not settle in front of the developer. Nothing merges, pushes or
@@ -20,11 +21,17 @@ that step yourself and say so.
 ## 1. Plan
 
 1. If the request has no clear definition of done and `project-manager` is on the team, have it
-   write the acceptance criteria, and show them to the developer.
+   write the acceptance criteria, and show them to the developer. Each has an ID such as
+   `AC-refund-1`, and it keeps that ID to the end.
 2. Run `/change-impact` on the files the task will touch and give its output to `architect` with
    the request. Call the Cortex skill by name: a file committed here cannot know where the plugin
-   is installed on each machine.
+   is installed on each machine. When its output names a risk tier, tell the developer the tier, the
+   row it cites and who reviews it. A tier 3 plan says how the change is rolled back.
 3. `architect` returns the plan: the files, their blast radius, and the rules each must keep.
+4. A plan or spec that opens with `Built on: intent/<name>.md @ <commit>` may be out of date. Before
+   building it, run `git log --oneline <commit>..HEAD -- intent/<name>.md`. If that prints a commit or
+   fails, show the developer the output and ask whether the plan still holds. Build nothing until they
+   answer. Nobody on the team edits an intent: see "When the intent is wrong" below.
 
 ## 2. Debate, to a round limit
 
@@ -50,10 +57,12 @@ before updating.
 
 ## 3. Build and check
 
-1. `tester` writes the failing test and shows it red.
+1. `tester` writes the failing test and shows it red. A test that proves a criterion names its ID.
 2. `implementer` makes the change inside the planned files until the test is green. When it
    stops at its attempt limit with the test still red, put its red output, diff and attempts to the
-   developer, and run nothing further until they decide.
+   developer, and run nothing further until they decide. Offer once to keep it: "Record this failure,
+   so it can be tried again later?" On a yes, load Cortex's `/resume-work` skill and have it record the
+   failure. On a no, write nothing.
 3. `reviewer` checks the change independently: it runs it, exercises what sits next to it, and
    reads the diff against the repo's documents. Run `/review-change` and give it the output. Hand
    it the diff, the plan and the acceptance criteria. Leave out the Implementer's account of the
@@ -61,8 +70,15 @@ before updating.
    given the plan looks for the gap.
 4. Put the Reviewer's findings to the developer. A change they call for goes back through
    `implementer` and `reviewer`, like the first one; so does a planned edit an agent declined.
-5. Report to the developer: what changed, the test output, and the Reviewer's findings. Commit,
-   push and merge happen when the developer asks for them.
+5. Report to the developer: what changed, the test output, the Reviewer's findings, and each criterion
+   ID with the test that proves it or "no test". Commit, push and merge happen when the developer asks
+   for them.
+
+## When the intent is wrong
+
+An agent that finds the intent does not fit the code never edits it and never builds its own reading
+of it. It stops and returns the line for `## Not yet decided`, with the `path:line` that shows the
+problem. Put that to the developer, who adds it to the intent or answers it.
 
 ## Agent teams
 

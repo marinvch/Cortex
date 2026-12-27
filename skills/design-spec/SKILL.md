@@ -62,21 +62,33 @@ If naming the destination surfaces **no fog at all**, the way is already clear a
 Create `docs/specs/<YYYY-MM-DD>-<slug>-design.md`:
 ```markdown
 # Design: <title>
+Built on: intent/<name>.md @ <commit>
 Date · Status: Draft for review · Area: <critical area / scoped brief it belongs to>
 
 ## Destination    — what reaching the end of this looks like; scope is judged against it
 ## Context        — what exists today (cite AGENTS.md + the scoped brief), why now
 ## Decisions locked — bullet the choices made in brainstorm
 ## Architecture   — data flow, components, the invariants this must NOT break
+## Acceptance criteria — one per line, each with an ID: AC-<slug>-<n>
 ## Risks & edges  — failure modes, security/data-boundary concerns, rollback
 ## Not yet specified — in scope, not yet sharp enough to decide. Revisit as the fog clears
 ## Out of scope   — beyond the destination. Ruled out, never graduates
 ```
 Tie every claim to the brain; if a fact is missing from the brain, that's a gap to capture.
 
+**`Built on` is what shows later that the spec is out of date.** Write it at the top of the spec and of
+the plan when the work comes from an intent file, with the commit `git log -1 --format=%h -- intent/<name>.md`
+prints. `/resume-work` lists a spec or plan whose intent has changed since. With no intent file, leave
+the line out. If the intent turns out to be wrong, do not edit it and do not quietly design something else:
+tell the user the line it needs under its `## Not yet decided`, with the `path:line` that shows it, and stop.
+
+**A criterion is a behaviour somebody can observe**, and its ID, such as `AC-refund-1`, never changes or
+gets reused. The test that proves it names the ID, so `node "${CLAUDE_PLUGIN_ROOT}/index/cortex-trace.mjs" .`
+can list the criteria no test cites.
+
 ## Step 4 — Write the plan
 Create `docs/plans/<YYYY-MM-DD>-<slug>.md`: small, ordered, independently testable steps; each
-names the files it touches and how it's verified (lint/test). Lowest autonomy that works.
+names the files it touches, how it's verified (lint/test) and the criterion IDs it meets. Lowest autonomy that works.
 
 **Untested code gets pinned first.** Run `/change-impact` on the files the plan touches. Where no
 test covers behaviour the plan changes, step one is a characterization test that asserts what the

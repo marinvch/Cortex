@@ -20,7 +20,10 @@ this repo, not about repos in general.
    when it did not. Either way the count is a floor, so write "at least".
 4. Search `{{ADR_DIR}}` for a decision the change runs into, and quote it.
 
-Return the plan: files, blast radius, and every rule it must keep. Every claim you make about this
+Return the plan: files, blast radius, and every rule it must keep. When it comes from an intent file,
+its first line is `Built on: intent/<name>.md @ <commit>`, with the commit that
+`git log -1 --format=%h -- intent/<name>.md` prints. An intent that does not fit the code is not yours
+to reinterpret: return the line it needs under `## Not yet decided`, with the evidence, and stop. Every claim you make about this
 repo cites a `path:line`, an ADR, or the output of a command you ran. A claim you cannot cite is a
 guess; leave it out.
 

@@ -46,7 +46,11 @@ and their placeholders are in `${CLAUDE_PLUGIN_ROOT}/templates/team/README.md`.
    that diff first: the upgrade replaces the team's edits. On a first pass that offers both the
    verifier row and the Reviewer, write the Reviewer only — two agents doing one check is what T9
    rejects.
-4. **Each agent's proposals** are asked per agent and never covered by `[a]ll`: the file is the
+4. **The question itself, off by default.** "Every code task will stop at *Single agent or team?*. Skip
+   the question when `/change-impact --size` is confident, and say which was chosen? It still asks when
+   the evidence is unclear." Ask it once, as its own unticked line, and not when `CLAUDE.md` already has
+   the section "Choosing single or team without asking".
+5. **Each agent's proposals** are asked per agent and never covered by `[a]ll`: the file is the
    team's, not Cortex's. Show each proposal as a diff — its `line`, `current`, and the `text` that
    replaces it (`replace`), goes before it (`insert-before`), ends the sentence on it (`extend`) or
    follows it (`append`) — with its `why`. Apply only what they accept, by hand, and keep every other
@@ -91,9 +95,11 @@ itself is in no record and is still refused.
    - `append` — render `team/playbook.md` to a file outside the repo and append it with
      `cortex-section.mjs . --append CLAUDE.md --from <that file>`, like the verification block.
    - `roster` — the block is already there: replace its roster line with the new `ROSTER`, nothing else.
-4. When `upgrade` is set, delete `upgrade.remove` and drop it from the record:
+4. On a yes to question 4, append `team/team-choice.md` the same way, after the playbook. It has nothing
+   to fill, and deleting the section takes it back.
+5. When `upgrade` is set, delete `upgrade.remove` and drop it from the record:
    `node "${CLAUDE_PLUGIN_ROOT}/index/cortex-stamps.mjs" forget . .claude/agents/verifier.md`.
-5. Format, then `record` again any `write` file the formatter changed ([APPLY.md](APPLY.md#record-what-the-formatter-changed-and-apply-the-updates)). The playbook
+6. Format, then `record` again any `write` file the formatter changed ([APPLY.md](APPLY.md#record-what-the-formatter-changed-and-apply-the-updates)). The playbook
    is not recorded.
 
 Everything here lands under `.claude/`, so an unattended run needs `--permission-mode auto`

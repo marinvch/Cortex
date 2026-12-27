@@ -36,6 +36,12 @@ node "${CLAUDE_PLUGIN_ROOT}/index/cortex-impact.mjs" --staged --json      # mach
 ```
 
 `--size` answers "one agent or a team?" for the files a task will touch: `single`, `team` or no recommendation, with one numbered reason per signal. The lines are provisional and the developer chooses, so relay it as a recommendation, never a decision.
+It also says whether that is **confident** ("Clear of the lines") or a close call, and why (`--json`: `confident`, `why`). Relay that too. A repo whose `CLAUDE.md` has the
+section "Choosing single or team without asking" lets a confident answer stand; everywhere else it is still a question.
+
+Where the root `AGENTS.md` has a `## Risk tiers` table, the output names the highest tier these files touch, the row that says
+so, and who reviews such a change. Tell the user all three. The tier changes what a person is asked to look at, never an exit
+code. With no table nothing is printed about risk, and you do not infer a tier yourself.
 
 `--symbol path#name` asks about one function instead of a file: the calls that reach it, which
 calling files no test covers, and the tests worth running. It needs the parser add-on; without it,

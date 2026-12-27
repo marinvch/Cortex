@@ -36,6 +36,10 @@ Then run whatever the repo runs. Discover it rather than assuming: a `test` scri
 `tools/test/run.sh`. Do not open a PR on red — a reviewer's first job should not be re-running your
 tests.
 
+**Say how risky it is.** Where the root `AGENTS.md` has a `## Risk tiers` table, the review above prints the
+tier, the row that says so and who reviews it. Pass that on. Tier 3 needs its rollback written in the PR
+before you open it. Cortex asks for reviewers and enforces none.
+
 ## 2. One PR at a time
 
 Push to a branch and open one PR against the main branch. Not a stack.
@@ -48,6 +52,12 @@ untangling it every time.
 
 Say what the PR does in the body, not just the title. The reader is deciding whether to merge, and
 "fix stuff" gives them nothing to decide with.
+
+**Where the repo's pull request template has "How this change was made", keep that section and fill what
+this session knows**: that an agent wrote it and with which model, the plan it followed, the criterion IDs
+whose tests passed, the new dependencies the review listed, and the rollback. **Leave "Verified by a
+person, and how" empty.** Never fill it for the person, not even when they say they looked: tell them the
+line is waiting. Anything you do not know stays empty too.
 
 ## 3. When several are already open
 

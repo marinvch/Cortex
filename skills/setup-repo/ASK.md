@@ -25,11 +25,12 @@ question the repo already answers in writing, and cite where.
    feed, a VPN, a licence, a running service, an old tool version? Where it is found, never its value.
 3. **Tried before.** Which upgrade, rewrite or fix was attempted and given up, and what stopped it?
 4. **Easy to break.** What must stay true that no test checks?
-5. **May I run these once now?** List the exact test and build commands from above and what each may
+5. **May I run these once now?** The test and build commands. List them exactly, with what each may
    touch, such as a build folder or a test database. The default is no.
 
-**Unattended, ask none of them.** Run neither test nor build, and record all as open and every command as
-`not verified`, unless the prompt itself answered one.
+**Unattended, ask none of them.** Run neither test nor build, and record all five as open and every
+command as `not verified`, unless the prompt itself answered one. What you worked out from the code is not
+an answer: the question stays open beside it. Step 8 checks the list with `close.mjs`.
 
 ## Run test and build, only on a yes to question 5
 

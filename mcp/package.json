@@ -1,6 +1,6 @@
 {
   "name": "cortex-mcp",
-  "version": "3.5.1",
+  "version": "3.5.2",
   "description": "Cortex brain — local MCP server (recall/capture over the vault).",
   "type": "module",
   "bin": {

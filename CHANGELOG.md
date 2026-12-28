@@ -5,6 +5,8 @@ this project now versions independently of any package manager (see `VERSION`).
 
 ## [Unreleased]
 
+## [3.5.2] — 2026-12-28
+
 ### Security
 
 - **The guard no longer lets a deletion leave the repository through `cd`** (#778). `cd / && rm -rf home` passed, because a relative
@@ -6674,6 +6676,7 @@ bash — no Node, no Python, no engine. **Breaking:** the Node installer is reti
 - Demonstrated end-to-end on a real repo: brain installed, old engine migrated (10 verified
   memory facts harvested), nested briefs created for auth / webhooks / RAG.
 
+[3.5.2]: https://github.com/marinvch/Cortex/releases/tag/v3.5.2
 [3.5.1]: https://github.com/marinvch/Cortex/releases/tag/v3.5.1
 [3.5.0]: https://github.com/marinvch/Cortex/releases/tag/v3.5.0
 [3.4.0]: https://github.com/marinvch/Cortex/releases/tag/v3.4.0

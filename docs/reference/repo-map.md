@@ -67,6 +67,7 @@ node index/cortex-contract.mjs .   # what this repo serves, calls and emits, as 
 node index/cortex-stamps.mjs .     # which files /setup-repo stamped are out of date; writes nothing
 node index/cortex-section.mjs .    # whether CLAUDE.md's team section is an older release's text; writes nothing
 node index/cortex-loop.mjs . --team architect,tester  # the team files, values and roster for those picks; writes nothing
+node index/cortex-impact.mjs src/a.ts   # what depends on it, what was fixed in it before, and what usually changes with it
 node index/cortex-impact.mjs src/a.ts --size  # one agent or the team for a task on these files, and why
 node index/cortex-tiers.mjs . --since origin/main  # the risk tier of a change, and the AGENTS.md row that says so
 node index/cortex-area-rules.mjs . # which scoped briefs Claude Code does not load by itself; --write adds a rule for each

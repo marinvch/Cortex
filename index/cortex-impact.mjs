@@ -13,6 +13,9 @@
 //   node index/cortex-impact.mjs src/a.ts src/b.ts --size          # single or team, and why
 //   node index/cortex-impact.mjs --staged --size --json             # for a ritual to walk
 //
+// Below the change set it prints what git knows about those files (#769): the commits whose subject says they fixed
+// something there, and the files that usually change with them and are not in the set. See lib/file-history.mjs.
+//
 // Read-only in the strongest sense: it writes nothing, not even under .cortex/.
 //
 // Every count is a FLOOR. Import resolution is regex-based, so dynamic and computed imports are
@@ -39,8 +42,9 @@
 //      read one.
 
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { impactOf, groupUnknown } from "./lib/impact.mjs";
+import { MAX_COMMIT_FILES, historyOf } from "./lib/file-history.mjs";
 import { overlapOf, parseChangeList } from "./lib/overlap.mjs";
 import { sizeTask } from "./lib/sizing.mjs";
 import { blindLanguages, unfollowedLine } from "./lib/imports.mjs";
@@ -184,6 +188,14 @@ if (args.size) {
 }
 
 const r = impactOf(index, changed, { root, maxDepth: depth });
+r.history = historyOf(root, [...r.changed, ...r.unknown], { since: args.since, exists: (p) => existsSync(join(root, p)) });
+if (r.history.companions) {
+  // Whether the import graph already leads there. Where it does not, the log is the only thing that knows.
+  const near = new Set(r.affected.map((a) => a.path));
+  const mine = new Set(r.changed);
+  for (const e of index.edges) if (mine.has(e.from)) near.add(e.to);
+  for (const c of r.history.companions) c.imported = near.has(c.path);
+}
 
 if (args.json) {
   printJson(r);
@@ -219,6 +231,8 @@ if (r.unknown.length) {
     console.log(`  (nothing here is source; assets are expected to be absent from the index)`);
   }
 }
+
+reportHistory(r.history);
 
 if (!r.affected.length) {
   // "Nothing imports this" and "I cannot read this language" are different answers, and only one
@@ -279,6 +293,31 @@ if (failures.length) {
   // the reader who acts on this number is at the BOTTOM of the output, and a warning printed before
   // sixty lines of radius has already scrolled off the top of the terminal.
   console.log(`\nAnd this radius was computed from an incomplete change set — see the git error above.`);
+}
+
+// --- what git knows about these files (#769) ----------------------------------------------------------
+
+function reportHistory(h) {
+  if (h.error) {
+    console.log(`\nPast fixes and usual companions were not read: ${h.error}`);
+    return;
+  }
+  if (h.fixes.length) {
+    const n = h.fixes.length;
+    console.log(`\nFixed here before — at least ${n} commit${n === 1 ? " says" : "s say"} so, newest first:`);
+    for (const f of h.fixes.slice(0, 5)) console.log(`  ${f.hash}  ${f.date}  ${f.subject.slice(0, 100)}`);
+    if (n > 5) console.log(`  ... and ${n - 5} more (--json for all)`);
+  }
+  if (h.companions.length) {
+    console.log("\nUsually changed in the same commit, and not in this change:");
+    for (const c of h.companions.slice(0, 8)) {
+      console.log(`  ${c.path}  — in ${c.together} of the last ${c.of} commits to ${c.with}${c.imported ? "" : "; no import leads there"}`);
+    }
+    if (h.companions.length > 8) console.log(`  ... and ${h.companions.length - 8} more (--json for all)`);
+    console.log("Look at each. A habit is not a rule, and this change may not need them.");
+    if (h.tooWide) console.log(`(${h.tooWide} commit${h.tooWide === 1 ? "" : "s"} of more than ${MAX_COMMIT_FILES} files left out of this count.)`);
+  }
+  if (h.shallow) console.log("\nThis clone is shallow, so older fixes and companions are missing. `git fetch --unshallow` brings them.");
 }
 
 // --- --against: where two change sets collide (#408) ------------------------------------------------

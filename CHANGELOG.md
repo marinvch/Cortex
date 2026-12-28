@@ -7,6 +7,9 @@ this project now versions independently of any package manager (see `VERSION`).
 
 ### Added
 
+- **`/change-impact` shows what git knows about a file** (#769): the commits that fixed something in it, and the files that
+  usually change with it but are not in your change, marked where no import leads to them. In a replay of past commits
+  in nine public repositories, 69 to 96% of the files it named were really in the commit. On Cortex itself it was 37%.
 - **A map across repositories** (#719): which screen calls which endpoint, and which service and handler serves it.
   `cortex-cross-map.mjs refresh` builds it from the repositories in `fleet.json` and opens one pull request when an edge
   changed. It never merges. `/ask-another-repo` reads the map before it searches any code. Tested against local

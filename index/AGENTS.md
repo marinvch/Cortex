@@ -291,6 +291,13 @@ holds the rules for that module alone — read it before editing the module.
   every count it returns is a floor, named `atLeast` so a caller cannot print it as a total.
   `--symbol path#name` asks the same of one function, from `index.symbols` through
   `core/symbol-calls.js`. Without symbols it exits 2 and names the parser add-on, never "no callers".
+- **Past fixes and usual companions come from the log, when asked** (`lib/file-history.mjs`, #769), never from the index: it
+  would be stale one commit later. A fix is read off the subject, so its count is a floor. The `COMPANION` limits were
+  chosen by a replay: for the latest 120 commits of a repo, name companions from the older ones and count how many were
+  really in the commit. Seven were used to choose: express 79%, flask 69%, gin 83%, laravel/framework 75%, click 74%, cobra 80%, sinatra 96%.
+  Two were not: requests 89%, axios 77%. It answers for 15 to 65% of files and is silent for the rest. On this
+  repo it is right 37% of the time, because the docs and stamped files that go with a change differ each time. That is why
+  the output says to look, and no exit code moves.
 - **`--size` recommends and never decides** (`lib/sizing.mjs`). A finer sizing-local area key was
   tried and rejected: zustand's `vanilla.ts`, `react.ts` and `traditional.ts` share one directory,
   so no directory key sees that refactor as spread.

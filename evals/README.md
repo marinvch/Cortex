@@ -564,3 +564,31 @@ Add `scenarios/<skill>.mjs` exporting `generate`, `render`, `truth` and `score`;
 fails on a registered skill with no baseline. Also run it once with no skill at all, which is the
 control in the table above, so you know whether its alarm can fire. A skill earns a row only if its correct answer is known by
 construction — a task judged by a model is a task that can drift.
+
+## On repositories nobody built for the purpose
+
+`node evals/harness/real.mjs --work <dir>` asks the harness's question on two public repositories: twelve bug fixes that
+hono and h3 merged in December 2026 (#770). A session starts from the code before the fix, and the project's own tests for
+that fix judge it. Without an action it prints what a run would cost and starts nothing. `--prepare` clones and proves each
+task, `--capture` lets `/setup-repo` write the layers, `--run` starts the sessions, and `--report` prints the table.
+
+The result of 2026-12-28 (Claude Sonnet 5.6, medium effort, 60 sessions, $12.66, and $2.49 to write the two layers):
+
+| Repository | Arm | Passed | Cost a session | Turns |
+|---|---|---|---|---|
+| hono | no instruction file | 12 of 12 | $0.18 | 14.1 |
+| hono | what `/setup-repo` wrote | 12 of 12 | $0.20 | 15.3 |
+| h3 | no instruction file | 8 of 12 | $0.21 | 14.7 |
+| h3 | the project's own `AGENTS.md` | 8 of 12 | $0.24 | 17.3 |
+| h3 | what `/setup-repo` wrote | 8 of 12 | $0.23 | 16.3 |
+
+**No benefit is shown.** With the layer 20 of 24 passed, without it 20 of 24, and a session cost 12% more. The project's own
+file did no better: 8 of 12 against 8, for 13% more.
+
+What this can and cannot say:
+
+- Ten of the twelve tasks passed in every session, so they could not tell the arms apart. They were too easy for this model.
+- The other two failed in every session, and the fault is in the task. `h3-chunks` has a hidden test for the exact order of the
+  cookies, which the prompt does not state. The prompt of `h3-multipart` can be read to cover the `text` option too, and was.
+- The tasks are small, and each prompt says precisely what is wanted. A layer is meant to hold what a prompt leaves out, and
+  nothing here measures that. The shop does, and there the written layer also passed as often as none (RESULTS.md, 2026-12-26).

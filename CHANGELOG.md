@@ -13,6 +13,10 @@ Found by setting up three real apps: a Next.js site, an Expo app and a RAG servi
   `/suggest-skills` proposes `change-retrieval` for it, and `check-auth` covers Kinde.
 - **The route map reads Next.js** route files and `pages/api`. It used to say that no handler exists.
 
+- **The context layer was measured on two public repositories, and showed no benefit** (#770). On twelve bug fixes from hono and h3,
+  20 of 24 sessions passed with the layer `/setup-repo` writes and 20 of 24 without it, for 12% more cost. Ten of the tasks
+  were too easy to tell. [The numbers and their limits](evals/README.md#on-repositories-nobody-built-for-the-purpose).
+
 ### Fixed
 
 - **`npm run lint` is no longer offered as a check when it is `expo lint` and ESLint is not installed.** On a real app that command

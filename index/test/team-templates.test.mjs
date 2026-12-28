@@ -187,6 +187,7 @@ test("the read-only roles — Architect and Reviewer — hold no edit tool and d
   }
 });
 
+// `model` is refused until a split is measured (docs/adr/0037).
 test("no role sets model or permissionMode, and only the Tester declares hooks", () => {
   for (const role of ROLES) {
     const keys = readFrontmatter(source(role)).keys;

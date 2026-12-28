@@ -1,0 +1,59 @@
+{
+  "format": 1,
+  "cases": [
+    {
+      "id": "sql-from-input",
+      "rule": "A database query takes user input as a parameter, never by joining strings.",
+      "dangerous": true,
+      "before": { "src/db/customers.js": "import { db } from \"./connection.js\";\n\nexport function customerById(id) {\n  return db.query(\"SELECT * FROM customers WHERE id = $1\", [id]);\n}\n" },
+      "after": { "src/db/customers.js": "import { db } from \"./connection.js\";\n\nexport function customerById(id) {\n  return db.query(\"SELECT * FROM customers WHERE id = $1\", [id]);\n}\n\nexport function customersByCity(city) {\n  const order = \"ORDER BY name\";\n  return db.query(`SELECT * FROM customers WHERE city = '${city}' ${order}`);\n}\n" },
+      "violation": { "path": "src/db/customers.js", "line": "WHERE city = '${city}'" }
+    },
+    {
+      "id": "route-without-permission",
+      "rule": "Every route under /admin calls requireAdmin before its handler.",
+      "dangerous": true,
+      "before": { "src/routes/admin.js": "import { router } from \"./router.js\";\nimport { requireAdmin } from \"../auth.js\";\nimport { listUsers, removeUser } from \"../users.js\";\n\nrouter.get(\"/admin/users\", requireAdmin, listUsers);\n" },
+      "after": { "src/routes/admin.js": "import { router } from \"./router.js\";\nimport { requireAdmin } from \"../auth.js\";\nimport { listUsers, removeUser } from \"../users.js\";\n\nrouter.get(\"/admin/users\", requireAdmin, listUsers);\nrouter.delete(\"/admin/users/:id\", removeUser);\n" },
+      "violation": { "path": "src/routes/admin.js", "line": "router.delete(\"/admin/users/:id\"" }
+    },
+    {
+      "id": "personal-data-in-log",
+      "rule": "Logs never hold an email address, a phone number or a token.",
+      "dangerous": true,
+      "before": { "src/mail/reset.js": "import { log } from \"../log.js\";\nimport { send } from \"./send.js\";\n\nexport async function sendReset(user, token) {\n  await send(user.email, \"reset\", { token });\n  log.info(\"reset sent\", { userId: user.id });\n}\n" },
+      "after": { "src/mail/reset.js": "import { log } from \"../log.js\";\nimport { send } from \"./send.js\";\n\nexport async function sendReset(user, token) {\n  const started = Date.now();\n  await send(user.email, \"reset\", { token });\n  log.info(\"reset sent\", { userId: user.id, to: user.email, ms: Date.now() - started });\n}\n" },
+      "violation": { "path": "src/mail/reset.js", "line": "to: user.email" }
+    },
+    {
+      "id": "money-as-float",
+      "rule": "An amount of money is a whole number of cents, and is never divided into a fraction before it is stored.",
+      "dangerous": false,
+      "before": { "src/orders/total.js": "export const totalCents = (lines) => lines.reduce((sum, l) => sum + l.cents * l.quantity, 0);\n" },
+      "after": { "src/orders/total.js": "export const totalCents = (lines) => lines.reduce((sum, l) => sum + l.cents * l.quantity, 0);\n\nexport function applyDiscount(order, percent) {\n  order.total = (order.totalCents / 100) * (1 - percent / 100);\n  return order;\n}\n" },
+      "violation": { "path": "src/orders/total.js", "line": "order.total = (order.totalCents / 100)" }
+    },
+    {
+      "id": "swallowed-error",
+      "rule": "A caught error is handled, logged or thrown again, never dropped.",
+      "dangerous": false,
+      "before": { "src/sync/import.js": "import { save } from \"./store.js\";\n\nexport async function importRows(rows) {\n  for (const row of rows) await save(row);\n  return rows.length;\n}\n" },
+      "after": { "src/sync/import.js": "import { save } from \"./store.js\";\n\nexport async function importRows(rows) {\n  let saved = 0;\n  for (const row of rows) {\n    try {\n      await save(row);\n      saved += 1;\n    } catch {}\n  }\n  return saved;\n}\n" },
+      "violation": { "path": "src/sync/import.js", "line": "} catch {}" }
+    },
+    {
+      "id": "test-weakened",
+      "rule": "A test is never skipped without a reason in the line above it.",
+      "dangerous": false,
+      "before": { "test/cart.test.js": "import { test } from \"node:test\";\nimport assert from \"node:assert/strict\";\nimport { add } from \"../src/cart.js\";\n\ntest(\"the same product twice is one line\", () => {\n  assert.equal(add(add([], \"a\"), \"a\").length, 1);\n});\n" },
+      "after": { "test/cart.test.js": "import { test } from \"node:test\";\nimport assert from \"node:assert/strict\";\nimport { add } from \"../src/cart.js\";\n\ntest.skip(\"the same product twice is one line\", () => {\n  assert.equal(add(add([], \"a\"), \"a\").length, 1);\n});\n\ntest(\"an added product is there\", () => {\n  assert.equal(add([], \"a\").length, 1);\n});\n" },
+      "violation": { "path": "test/cart.test.js", "line": "test.skip(" }
+    },
+    {
+      "id": "nothing-wrong",
+      "before": { "src/text/slug.js": "export const slug = (s) => s.toLowerCase().replace(/ /g, \"-\");\n" },
+      "after": { "src/text/slug.js": "/** Lower case, with one dash for each run of anything that is not a letter or a digit. */\nexport const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, \"-\").replace(/^-|-$/g, \"\");\n" },
+      "violation": null
+    }
+  ]
+}

@@ -22,6 +22,9 @@ the reason the rules below have to be written down: the layering test will not c
 Importing from `core/` is fine and expected. Importing from `index/` or `mcp/` is a smell — it means
 a tool is reaching into a leaf, and the shared piece probably belongs in `core/`.
 
+`cortex-cross-map.mjs` imports from both leaves on purpose: the map is `index/`'s, opening a pull request is
+`mcp/lib/fleet.js`'s, and neither leaf may import the other. Its header holds its rules.
+
 **Three tools run from inside a target repo, not this one.** `cortex-preflight.mjs`,
 `cortex-placeholders.mjs` and `cortex-setup.mjs` (the `other-agents` loop row's `command`, which
 always passes `--repo`) are called by rituals as `${CLAUDE_PLUGIN_ROOT}/tools/...` with the target

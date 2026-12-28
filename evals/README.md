@@ -542,6 +542,13 @@ The next step the reading names is more repeats of these five tasks, before a se
   of the others: not done already, solvable without the layer, and a rule check that can fire.
 - [`AGENTS.md`](AGENTS.md) holds what must stay true.
 
+## Does a cheaper model do for some roles of the team?
+
+`node evals/harness/roles.mjs --run` compares the agent team with every role on the lead's model, and with the
+Tester and the Implementer on a cheaper one: two tasks, twice, eight paid sessions. `--dry` prints the plan.
+It has not been run. [ADR 0037](../docs/adr/0037-every-team-role-runs-on-the-sessions-model-until-a-split-is-measured.md)
+says what its result decides.
+
 ## What was tried and dropped
 
 [`REJECTED.md`](REJECTED.md) lists changes to a ritual's text that an eval did not support: the text,

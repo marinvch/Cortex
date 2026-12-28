@@ -134,7 +134,8 @@ agent reaches it, from the vendors' own docs as read on 2026-10-26
 **What has been tested is Claude Code.** The rituals (`/setup-repo` and the rest) are a Claude Code
 plugin and run nowhere else; other agents get the files, and the `cortex` server if you configure it.
 No Cortex test starts Copilot, Gemini CLI, Codex or Cursor, so the rest of the table is what their
-docs say. To check yours, ask it a question only `AGENTS.md` answers.
+docs say. To check yours, ask it a question only `AGENTS.md` answers. Whether each one enforces hooks, approved
+commands and protected files is in [What each agent guarantees](agent-guarantees.md).
 
 Copilot is several products, and they do not all read the same file. This is
 [GitHub's support table](https://docs.github.com/en/copilot/reference/custom-instructions-support)

@@ -40,6 +40,7 @@ none.
 | `cortex-skill-graph.mjs` | Which ritual reaches which; `--check` fails on one stranded in both directions |
 | `cortex-skill-links.mjs` | Whether every link from a ritual to a file or a heading resolves; `--check` fails on a dead one |
 | `cortex-skill-usage.mjs` | Which rituals your sessions have actually reached |
+| `cortex-cross-map.mjs` | The map across repositories: `build <dir>` prints it from checkouts, `refresh` clones the ones in `fleet.json` and opens one pull request when an edge changed, `ask "<endpoint>"` answers from it |
 | `cortex-placeholders.mjs` | Did a file Cortex stamped keep a placeholder from its template; exit 1 if so |
 | `cortex-claude-docs.mjs` | Are the Claude Code rules Cortex ships still stated on Anthropic's pages, and has Anthropic published a page Cortex has not seen (the Claude Code docs, the blog, and the watched sections of the platform and claude.com docs); `--check` exits 1 on a stale rule, 3 on a new page |
 | `cortex-site-facts.mjs` | The facts the public site states, read from source; `--check` names each one that drifted |

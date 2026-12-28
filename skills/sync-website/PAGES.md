@@ -33,6 +33,9 @@ regenerated on every sync.
 | `/contributing` | prose | `docs/changing-cortex.md`; `tools/test/run.sh` |
 | `/migrate` | prose | `skills/migrate-legacy-engine/SKILL.md` |
 
+**Not on the site yet.** `docs/reference/fleet.md`, `administrators.md`, `cross-repo-map.md`,
+`agent-guarantees.md` and `review-quality.md` have no route. A change to one touches no page.
+
 **Never on the site.** `docs/specs/` and `docs/plans/` are design records. They say what was decided
 and in what order, for whoever builds it, and no route is written from them. Once a spec ships, the
 page is drafted from the README, reference page, skill or ADR that the shipped work changed, not from the spec.

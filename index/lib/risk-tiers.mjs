@@ -89,6 +89,12 @@ function compileGlob(glob) {
 
 const matches = (patterns, path) => patterns.some((p) => wild(p, path.split("/"), (s) => s === "**", segment));
 
+/** `(path) => boolean` for one glob, or null for a glob this cannot read (a bracket expression, unpaired braces). */
+export function globMatcher(glob) {
+  const patterns = glob.includes("[") ? null : compileGlob(glob);
+  return patterns && ((path) => matches(patterns, path));
+}
+
 // --- the table -------------------------------------------------------------------------------------
 
 /** The cells of one table line, `\|` kept as a character, or null for a line that is not a table row. */

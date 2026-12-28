@@ -770,6 +770,13 @@ export const RULES = Object.freeze([
     evidence: "CLAUDE.md files can import additional files using `@path/to/import` syntax.",
   },
   {
+    id: "rules.paths",
+    value: "paths",
+    source: MEMORY,
+    evidence:
+      "Rules can be scoped to specific files using YAML frontmatter with the `paths` field. These conditional rules only apply when Claude is working with files matching the specified patterns.",
+  },
+  {
     id: "claude-md.broad-only",
     value: true,
     source: BEST,

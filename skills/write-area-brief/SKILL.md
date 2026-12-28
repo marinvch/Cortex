@@ -101,6 +101,16 @@ Then **move, don't duplicate**: a fact that now lives in a leaf comes *out* of t
 routing row as its pointer. Root holds the global, leaves hold the local, and no fact lives in two
 places — that is where drift starts. The root gets shorter as leaves appear.
 
+**Load it in Claude Code.** A `CLAUDE.md` at the root, the usual shim included, keeps Claude Code from reading a
+leaf by itself. This lists the leaves no rule loads yet, and writes nothing:
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/index/cortex-area-rules.mjs" .
+```
+
+Offer the missing ones by path. On a yes, run it again with `--write`: each file in `.claude/rules/areas/` imports
+one leaf and says nothing else. Never copy a line of the leaf into it. On a no, the routing table is what leads there.
+
 **Format what you wrote.** Write LF line endings. Run the repo's declared formatter
 (`state.formatters` in `cortex-loop.mjs . --json`) on exactly the files you wrote: each leaf and
 the root you edited. Never run it on `.`. Then run the repo's own lint/format check. A leaf that

@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 import { briefCandidates } from "./layers.mjs";
 import { scan } from "../../core/scrub.js";
 import { MAX_TEXT_BYTES, scannedForSecrets, textSource } from "./repo-text.mjs";
@@ -11,6 +11,7 @@ import { ENRICHED_REL } from "./enrich.mjs";
 import { contextLayer } from "./next.mjs";
 import { claudeSetupFindings } from "./claude-setup.mjs";
 import { leavesNotLoaded, leavesNote, promptAuditNote } from "./instructions.mjs";
+import { rulePath } from "./area-rules.mjs";
 import { glanceLine, graphReport } from "./graph-report.mjs";
 import { byText } from "./order.mjs";
 import { TIERS_AT, readTiers } from "./risk-tiers.mjs";
@@ -666,6 +667,8 @@ export function render(index, findings, { day }) {
   const leaves = leavesNotLoaded({
     briefs: [...paths].filter((p) => p.endsWith("/AGENTS.md")),
     exists: (p) => paths.has(p),
+    // The index holds paths and not text, so only a rule at Cortex's own path is seen here.
+    ruled: new Set([...paths].filter((p) => p.endsWith("/AGENTS.md") && paths.has(rulePath(posix.dirname(p))))),
   });
   // Information, never a finding: it carries no offer and moves nothing in the ranking (ADR 0006).
   const graph = glanceLine(graphReport(index));
@@ -689,7 +692,7 @@ export function render(index, findings, { day }) {
     `- ${index.areas.length} structural areas`,
     ...(graph ? [graph] : []),
     index.commit ? `- indexed at \`${index.commit.slice(0, 7)}\`` : "- not a git repository",
-    // A fact, not a finding: nothing in the repo can change it. See instructions.mjs.
+    // A fact, not a finding: the offer is /setup-repo's area-rules row. See instructions.mjs.
     ...(leaves ? [`- ${leavesNote(leaves)}`] : []),
     ...(audit ? [`- ${audit}`] : []),
     "",

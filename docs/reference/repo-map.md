@@ -69,6 +69,7 @@ node index/cortex-section.mjs .    # whether CLAUDE.md's team section is an olde
 node index/cortex-loop.mjs . --team architect,tester  # the team files, values and roster for those picks; writes nothing
 node index/cortex-impact.mjs src/a.ts --size  # one agent or the team for a task on these files, and why
 node index/cortex-tiers.mjs . --since origin/main  # the risk tier of a change, and the AGENTS.md row that says so
+node index/cortex-area-rules.mjs . # which scoped briefs Claude Code does not load by itself; --write adds a rule for each
 node index/cortex-trace.mjs .      # acceptance criteria that no test names
 node index/cortex-stale.mjs .      # specs and plans built on an intent that changed since
 node index/cortex-impossible.mjs . # what an agent could not do, still open

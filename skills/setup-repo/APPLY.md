@@ -22,6 +22,7 @@ what drifts.
 |---|---|
 | root brief, shims, `CONTEXT.md`, `docs/adr/` or `adr/` | `/write-context-docs` — it owns the templates, the never-clobber rules and the ADR location |
 | scoped `AGENTS.md` leaves | `/write-area-brief`, once per area they picked |
+| `area-rules` | the row's `command`, after the scoped leaves are written. Each file imports one leaf and holds no rule of its own; it is recorded, and a file that is not Cortex's is refused |
 | `.claude/skills/` | `/suggest-skills`, from `index.stack` |
 | a drifted skill | `/suggest-skills` § Refreshing a skill that drifted — the flagged lines only. The playback row carried its `editedNote`, so the one confirmation covers a skill someone edited: do not ask again |
 | the plugin bundle | `node "${CLAUDE_PLUGIN_ROOT}/mcp/ai-os.js" setup-plugins --tier <tier> --scope user`, once per tier they picked. `/connect-mcp` is the same step typed by a person |

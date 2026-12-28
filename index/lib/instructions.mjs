@@ -6,8 +6,8 @@
 // it the scoped briefs are reached through the root's routing table and no other way.
 //
 // That is a fact about the repo and not a finding: the setting that loads both files is read from
-// user or managed settings and ignored in a project's, so no change to the repo fixes it. It is
-// reported as one sentence in the findings report and in cortex-next, and both read it from here so
+// user or managed settings and ignored in a project's. What a repo can do is import the brief from a
+// path-scoped rule (`area-rules.mjs`, #767), which `/setup-repo` offers. It is reported as one sentence in the findings report and in cortex-next, and both read it from here so
 // they cannot say different things. The rules and their sentences are in core/claude-code.js.
 //
 // The second sentence here is the pointer to Claude Code's `/doctor prompt-audit`, printed in the
@@ -24,13 +24,13 @@ const COUNTING = ["CLAUDE.md", ".claude/CLAUDE.md", "CLAUDE.local.md"];
  * repo-relative path. Returns `{ counting, leaves }` when a root CLAUDE.md counts and at least one
  * brief is left to the routing table, else null. A brief whose own directory holds a CLAUDE.md is
  * not listed: Claude reads that CLAUDE.md there, and whether it imports the brief is the repo's
- * business.
+ * business. Nor is one in `ruled`: a rule in `.claude/rules/` imports it (`area-rules.mjs`).
  */
-export function leavesNotLoaded({ briefs, exists }) {
+export function leavesNotLoaded({ briefs, exists, ruled = new Set() }) {
   const counting = COUNTING.filter((p) => exists(p));
   if (!counting.length) return null;
   const leaves = briefs
-    .filter((p) => !COUNTING.some((c) => exists(posix.join(posix.dirname(p), c))))
+    .filter((p) => !ruled.has(p) && !COUNTING.some((c) => exists(posix.join(posix.dirname(p), c))))
     .sort();
   return leaves.length ? { counting, leaves } : null;
 }
@@ -43,7 +43,7 @@ export function leavesNote(fact) {
     `${n} scoped brief${n === 1 ? "" : "s"} load${n === 1 ? "s" : ""} through the routing table only: ` +
     `${fact.counting[0]} at the root keeps Claude Code from reading ${n === 1 ? "it" : "them"} on its own. ` +
     `A developer can set Project instructions to \`${limit("agents-md.setting-loads-both")}\` in /config to load both; ` +
-    `a repo's own settings cannot. Rule \`${r.id}\` (${r.source}).`
+    `a repo's own settings cannot, and a rule that imports the brief can: \`cortex-area-rules.mjs\` lists the missing ones. Rule \`${r.id}\` (${r.source}).`
   );
 }
 

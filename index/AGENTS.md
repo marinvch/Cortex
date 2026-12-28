@@ -414,9 +414,9 @@ description) has a test.
 ### How the scoped briefs load — `lib/instructions.mjs`
 
 - **A fact, not a finding.** Under a root `CLAUDE.md`, Claude Code does not read a subdirectory's
-  `AGENTS.md` on its own. The setting that changes it is ignored in project settings, so no edit to
-  the repo fixes it, and `tools/test/cortex-follows-its-own-rules.test.sh` fails on anything a repo
-  could fix. It is therefore one sentence in the findings report's glance and on `cortex-next`'s
+  `AGENTS.md` on its own. The setting that changes it is ignored in project settings. What a repo can
+  do is import the brief from a path-scoped rule, and that is an offer, not a defect: the `area-rules` row
+  (`lib/area-rules.mjs`, ADR 0038). A brief a rule imports is not named here. It is one sentence in the findings report's glance and on `cortex-next`'s
   brief step, both read from `leavesNote`. Do not move it into `claude-setup.mjs`.
 - Validated on anthropics/claude-code and claude-code-playground (a `CLAUDE.md` and no scoped
   brief: silent), openai/codex (a scoped brief and no `CLAUDE.md`: silent) and this repo (four

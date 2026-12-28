@@ -20,6 +20,8 @@ import { join, posix } from "node:path";
 import { rule, limit, triggerPhrasing } from "../../core/claude-code.js";
 import { parseJson } from "../../core/read-text.js";
 import { textSource } from "./repo-text.mjs";
+import { RULES_DIR, importsOf } from "./area-rules.mjs";
+import { globMatcher } from "./risk-tiers.mjs";
 
 const PREFIX = "claude-setup/";
 const MAX_EVIDENCE = 25;
@@ -413,6 +415,9 @@ function loadedMemory(r) {
   return { files: [...seen.keys()].sort(), missing };
 }
 
+/** Every file under the root's .claude/rules/, with its text. */
+const ruleTexts = (r) => r.paths.filter((p) => p.startsWith(`${RULES_DIR}/`) && p.endsWith(".md")).map((p) => ({ p, src: r.read(p) })).filter((x) => typeof x.src === "string");
+
 function frontmatterOf(r, p) {
   const src = r.read(p);
   if (typeof src !== "string") return null;
@@ -529,6 +534,29 @@ const CHECKS = [
     title: (n) => `${n} @import${n === 1 ? "" : "s"} to a file that does not exist`,
     what: "An @path import loads the file at launch; one that names no file loads nothing and says nothing about it.",
     run: (r, mem) => mem.missing.map((m) => `${m.at} — @${m.target}`),
+  },
+
+  {
+    kind: "rule-import-missing",
+    rule: "claude-md.imports",
+    severity: "medium",
+    title: (n) => `${n} rule import${n === 1 ? "" : "s"} of a file that does not exist`,
+    what: "A file in .claude/rules/ imports a file that is not in the repo, usually a brief that moved or was removed. The rule loads without it and nothing says so.",
+    run: (r) => ruleTexts(r).flatMap(({ p, src }) => importsOf(src, p).filter((t) => !r.exists(t)).map((t) => `${p} — ${t}`)),
+  },
+  {
+    kind: "rule-paths-match-nothing",
+    rule: "rules.paths",
+    severity: "medium",
+    title: (n) => `${n} path-scoped rule${n === 1 ? "" : "s"} no file matches`,
+    what: "Every pattern under paths: matches no file in the repo, so the rule never loads.",
+    run: (r) => ruleTexts(r).flatMap(({ p, src }) => {
+      const paths = readFrontmatter(src)?.data?.paths;
+      const globs = (Array.isArray(paths) ? paths : typeof paths === "string" ? paths.split(",") : []).map((g) => String(g).trim()).filter(Boolean);
+      const seen = globs.map((g) => globMatcher(g));
+      if (!globs.length || seen.includes(null) || r.paths.some((f) => seen.some((m) => m(f)))) return [];
+      return [`${p} — ${globs.join(", ")}`];
+    }),
   },
 
   // --- skills ---------------------------------------------------------------------------------

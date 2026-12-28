@@ -292,6 +292,7 @@ test("a finished repo reports complete and names the per-change rituals", () => 
     put("REVIEW.md");
     put("intent/README.md");
     put("src/auth/AGENTS.md");
+  put(".claude/rules/areas/src/auth.md", "@../../../../src/auth/AGENTS.md\n");
     put(".claude/skills/plan-feature/SKILL.md");
     putGuards(put);
   });
@@ -450,6 +451,7 @@ function servedFirstPass({ put }) {
   put("REVIEW.md");
   put("intent/README.md");
   put("src/auth/AGENTS.md");
+  put(".claude/rules/areas/src/auth.md", "@../../../../src/auth/AGENTS.md\n");
   put(".claude/skills/add-test/SKILL.md");
   put(".claude/agents/verifier.md");
   // The task-tests row (ADR 0034): the repo declares a one-shot test script, so a served pass stamped it.

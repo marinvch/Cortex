@@ -15,6 +15,11 @@ this project now versions independently of any package manager (see `VERSION`).
   repositories, each alone and hidden in a larger change, runs your review over them and counts what it found,
   missed, and missed though dangerous. It is opt-in and never runs in CI. It was tested with a stand-in review;
   no model has been scored with it yet.
+- **Scoped briefs load by themselves in Claude Code** (#767). A `CLAUDE.md` at the root keeps Claude Code from reading
+  `<area>/AGENTS.md` until it follows the routing table. `/setup-repo` and `/write-area-brief` now offer a small file in
+  `.claude/rules/areas/` that imports the brief, and `cortex-next` names the missing ones. `AGENTS.md` stays the only place a
+  rule is written (ADR 0038). In 21 trial sessions the import always worked, and no session missed the brief without it.
+- The findings report names a rules file whose import is gone or whose `paths` match no file.
 - **What each agent guarantees** (#716): Claude Code, Copilot, Cursor, Codex and Gemini CLI against loading instructions
   once, hooks, approved commands and protected files. [Each cell](docs/reference/agent-guarantees.md) cites the vendor's page.
 - **A proposed decision, with no code behind it**: ADR 0036 says how a shared MCP server over HTTP would sit behind an

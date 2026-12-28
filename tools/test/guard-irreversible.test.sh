@@ -226,6 +226,50 @@ assert_eq "0" "$(in_proj /work/app 'rm -rf /work/app/dist/*')" "guard: everythin
 assert_eq "2" "$(in_proj /work/app 'rm -rf /work/other/dist')" "guard: nor a path beside it"
 assert_eq "0" "$(in_proj 'C:\Work\App' 'rm -rf /c/work/app/build')" "guard: a drive-letter project and a /c/ path compare equal"
 assert_eq "2" "$(in_proj '' 'rm -rf /work/app/dist')" "guard: with no project directory, an absolute path cannot be placed"
+# A relative target is inside the repo only while the command still is (#778).
+for mode in default nojq; do
+  at() { printf '%s' "$(bash_json "$1")" | CLAUDE_PROJECT_DIR=/work/app bash "$G/hook-$mode.sh" >/dev/null 2>&1; echo "$?"; }
+  for c in 'cd / && rm -rf home' 'cd .. && rm -rf other' 'cd && rm -rf x' 'cd ~ && rm -rf x' 'cd - && rm -rf x' 'cd "$DIR" && rm -rf x' \
+    'pushd /tmp; rm -rf x' 'cd /work/other && rm -rf dist' 'cd src/../.. && rm -rf app' 'cd /tmp && cd x && rm -rf y' "sh -c 'cd / && rm -rf home'" \
+    'cd -P / && rm -rf home' 'cd /work/app-old && rm -rf dist' 'cd /work/app/.. && rm -rf app'; do
+    assert_eq "2" "$(at "$c")" "guard ($mode): refuses after leaving the repo: $c"
+  done
+  for c in 'cd src && rm -rf dist' 'cd packages/web && npm ci && cd ../.. && rm -rf dist' 'cd /work/app && rm -rf dist' 'cd /work/app/src && rm -rf dist' \
+    'cd "$CLAUDE_PROJECT_DIR" && rm -rf dist' 'cd "$CLAUDE_PROJECT_DIR/src" && rm -rf dist' 'cd "$(git rev-parse --show-toplevel)" && rm -rf dist' 'cd /tmp && ls' \
+    'cd /tmp && rm -rf /work/app/dist' 'cd /tmp; cd /work/app; rm -rf dist' 'cd / && rm -f x'; do
+    assert_eq "0" "$(at "$c")" "guard ($mode): allows: $c"
+  done
+done
+ps_at() { printf '%s' "$(ps_json "$1")" | CLAUDE_PROJECT_DIR='C:\Work\App' bash "$G/hook-default.sh" >/dev/null 2>&1; echo "$?"; }
+assert_eq "2" "$(ps_at 'Set-Location C:\; Remove-Item -Recurse -Force Users')" "guard (PowerShell): refuses after Set-Location out of the repo"
+assert_eq "2" "$(ps_at 'Set-Location -Path:C:\; Remove-Item -Recurse -Force Users')" "guard (PowerShell): and with -Path:"
+assert_eq "0" "$(ps_at 'Set-Location C:\Work\App\src; Remove-Item -Recurse -Force dist')" "guard (PowerShell): allows inside the repo"
+
+# Letter case tells two folders apart on Linux, and one folder nowhere else. bash keeps an OSTYPE it is given.
+on() { printf '%s' "$(bash_json "$3")" | OSTYPE="$1" CLAUDE_PROJECT_DIR="$2" bash "$G/hook-default.sh" >/dev/null 2>&1; echo "$?"; }
+assert_eq "2" "$(on linux-gnu /work/app 'rm -rf /work/APP/x')" "guard: on Linux another letter case is another folder"
+assert_eq "0" "$(on linux-gnu /work/App 'rm -rf /work/App/dist')" "guard: on Linux the repo's own spelling passes"
+assert_eq "2" "$(on linux-gnu /work/App 'cd /work/app && rm -rf dist')" "guard: on Linux a cd is compared the same way"
+assert_eq "0" "$(on msys /work/app 'rm -rf /work/APP/x')" "guard: on Windows it is the same folder"
+assert_eq "2" "$(on linux-gnu /work/app 'cmd /c rd /S /Q .git')" "guard: cmd's switches are read in any case on Linux too"
+assert_eq "2" "$(on linux-gnu /work/app 'GIT push --force')" "guard: a verb is read in any case on Linux too"
+
+# A repo whose path has a space in it.
+for mode in default nojq; do
+  sp() { printf '%s' "$(bash_json "$1")" | CLAUDE_PROJECT_DIR='/work/my app' bash "$G/hook-$mode.sh" >/dev/null 2>&1; echo "$?"; }
+  for c in 'rm -rf "/work/my app/build"' "rm -rf '/work/my app/build'" 'rm -rf /work/my\ app/build' 'cd "/work/my app/src" && rm -rf dist'; do
+    assert_eq "0" "$(sp "$c")" "guard ($mode): a space in the repo's path: allows $c"
+  done
+  for c in 'rm -rf "/work/my app"' 'rm -rf /work/my app/build' 'rm -rf "/work/my other/build"' 'rm -rf "/work/my app/../x"'; do
+    assert_eq "2" "$(sp "$c")" "guard ($mode): a space in the repo's path: refuses $c"
+  done
+done
+
+# What sed cannot read without jq is refused, not guessed.
+assert_eq "2" "$(guard_exit nojq '{"tool_name":"Bash","tool_input":{"command":"git push \u002d\u002dforce"}}')" "guard (nojq): a \\u escape is refused"
+assert_eq "2" "$(guard_exit nojq '{"tool_name":"Bash","tool_input":{"command":"ls"')" "guard (nojq): input cut short is refused"
+assert_eq "0" "$(guard_exit nojq "$(bash_json 'printf "a\u0041"')")" "guard (nojq): a backslash and a u in the command itself pass"
+
 rmsg="$(bash_json 'rm -rf ~' | bash "$G/hook-default.sh" 2>&1 >/dev/null)"
 assert_contains "$rmsg" "home directory" "guard: an rm block names why the target is refused"
 

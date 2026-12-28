@@ -1,34 +1,35 @@
 #!/usr/bin/env bash
 # Refuses shell commands that cannot be undone: a force push, `git reset --hard`, `git clean -f`, a
-# recursive forced `rm` of /, ~, ., .., .git, a variable or a path outside the repo (a named build
-# directory such as node_modules passes), a recursive `Remove-Item` of the same targets, and the
-# database and infrastructure resets of common stacks (`prisma migrate reset`, `terraform destroy`,
-# `rails db:drop`, `manage.py flush`). `git rm` is git's subcommand and is not judged as `rm`. It runs
-# before every Bash and PowerShell call,
-# from the PreToolUse hook /setup-repo merged into .claude/settings.json when the developer said yes
-# to it. While that hook is there, a /ship or /steward watch does not start in this repo: Claude Code
-# starts none where a project hook could approve shell commands. Removing the hook entry undoes that.
+# recursive forced `rm` of /, ~, ., .., .git, a variable or a path outside the repo (a named build directory
+# such as node_modules passes) or a relative path after a `cd` that may have left the repo, a recursive
+# `Remove-Item` of the same targets, and the database and infrastructure resets of common stacks (`prisma
+# migrate reset`, `terraform destroy`, `rails db:drop`, `manage.py flush`). `git rm` is git's subcommand and
+# is not judged as `rm`. It runs before every Bash and PowerShell call, from the PreToolUse hook /setup-repo
+# merged into .claude/settings.json when the developer said yes to it. While that hook is there, a /ship or
+# /steward watch does not start in this repo: Claude Code starts none where a project hook could approve
+# shell commands. Removing the hook entry undoes that.
 #
-# The deny rules beside it in settings.json stop the spelling Claude usually writes. They match the
-# command text, so `git -C . push --force`, `/bin/rm -rf build` or `sh -c 'git push -f'` gets past
-# them (https://code.claude.com/docs/en/permissions, "What a Bash rule doesn't match"). This script
-# reads the whole command instead: every word in it, quotes and all, wherever the verb sits. So a
-# command that only MENTIONS one of these actions, in an echo or a commit message, is refused too.
-# That is the price of not parsing shell, and the message says how to go ahead.
+# The deny rules beside it in settings.json stop the spelling Claude usually writes. They match the command
+# text, so `git -C . push --force`, `/bin/rm -rf build` or `sh -c 'git push -f'` gets past them
+# (https://code.claude.com/docs/en/permissions, "What a Bash rule doesn't match"). This script reads the
+# whole command instead: every word in it, quotes and all, wherever the verb sits. So a command that only
+# MENTIONS one of these actions, in an echo or a commit message, is refused too. That is the price of not
+# parsing shell, and the message says how to go ahead.
 #
-# A block explains itself. Exit 2 refuses the call and sends stderr to Claude, so the reason and the
-# way past it are in the message.
+# A block explains itself. Exit 2 refuses the call and sends stderr to Claude, so the reason and the way
+# past it are in the message.
 #
-# Fail CLOSED. Claude Code treats any exit other than 2 as a non-blocking error, so input this script
-# cannot read is refused rather than waved on. jq is preferred; without it the command is read with
-# sed -E, which follows escaped quotes, and nothing cut short by an odd escape can widen what passes,
-# because every word that survives is still checked.
+# Fail CLOSED. Claude Code treats any exit other than 2 as a non-blocking error, so input this script cannot
+# read is refused rather than waved on. jq is preferred; without it the command is read with sed -E, which
+# follows escaped quotes. A \u escape, or input that does not end like an object, is refused there, because
+# sed cannot read the one and cannot tell what the other lost.
 #
-# Not covered: a script that runs one of these commands from a file Claude wrote first, a delete that
-# walks the tree another way (`find . -delete`, `gci -Recurse | Remove-Item`), and a delete
-# made without a delete command, such as .NET's `[IO.Directory]::Delete` or an encoded command. The
-# sandbox is the boundary for those on macOS, Linux and WSL2. It does not run on native Windows, where
-# a container, a VM or WSL2 is the boundary. On Windows this script needs Git Bash.
+# Not covered: a script that runs one of these commands from a file Claude wrote first, a delete that walks
+# the tree another way (`find . -delete`, `gci -Recurse | Remove-Item`), a delete made while the
+# session's own directory is outside the repo from an earlier call, and a delete made without a delete
+# command, such as .NET's `[IO.Directory]::Delete` or an encoded command. The sandbox is the boundary for
+# those on macOS, Linux and WSL2. It does not run on native Windows, where a container, a VM or WSL2 is the
+# boundary. On Windows this script needs Git Bash.
 set -uo pipefail
 # Bytes, not characters. macOS's tr and sed can stop at a byte that is not valid UTF-8 and drop the rest of
 # the line, so a command holding one would be judged by its first half. [a-z] is also only a to z here.
@@ -58,7 +59,12 @@ else
   cmd=${cmd//\\n/$'\n'}
   cmd=${cmd//\\t/ }
   cmd=${cmd//\\\"/\"}
+  case "$cmd" in *\\u*) refuse "the command holds a \\u escape, which cannot be read without jq." ;; esac
   cmd=${cmd//$'\002'/\\}
+  case "$(printf '%s' "$input" | tr -d ' \t\r\n')" in
+    '{'*'}') ;;
+    *) refuse "the hook input is cut short, so the command could not be read and is blocked." ;;
+  esac
   case "$input" in
     *'"tool_name"'*'"PowerShell"'*) tool=PowerShell ;;
     *) tool=Bash ;;
@@ -73,6 +79,34 @@ cmd=${cmd//$'\r\n'/$'\n'}
 # Elsewhere in PowerShell a backtick escapes the next letter and is no part of the word.
 if [ "$tool" = PowerShell ]; then cmd=${cmd//\`$'\n'/ }; cmd=${cmd//\`/}; else cmd=${cmd//\\$'\n'/}; fi
 
+# A space in the repo's own path would cut that path in two, so inside a quoted or escaped mention of it the
+# space becomes a byte no command holds. An unquoted mention is left alone: the shell cuts it there too.
+root=${CLAUDE_PROJECT_DIR:-}
+root=${root%/}
+case "$root" in
+  *' '*)
+    # Each side is a variable: bash 3.2 keeps a backslash written in the replacement itself.
+    joined=${root// /$'\003'}
+    esc='\ '
+    esc=${root// /$esc}
+    for q in '"' "'"; do
+      from=$q$root to=$q$joined
+      cmd=${cmd//"$from"/$to}
+    done
+    cmd=${cmd//"$esc"/$joined}
+    root=$joined
+    ;;
+esac
+
+# On Linux `/work/App` and `/work/app` are two folders, so there a word keeps its case from its first slash
+# on. Elsewhere, and for a drive-letter path, they are one. cmd's switches, as in `rd /S /Q`, start with a
+# slash and are no path.
+fold() { tr '[:upper:]' '[:lower:]'; }
+case "${OSTYPE:-}:$root" in
+  linux*:[A-Za-z]:*) ;;
+  linux*) fold() { awk '{ i = index($0, "/"); if (i && $0 !~ /^\/\/?[A-Za-z](\/[A-Za-z])*$/) print tolower(substr($0, 1, i - 1)) substr($0, i); else print tolower($0) }'; } ;;
+esac
+
 # One word per line, lowercased once. Quotes, backslashes, brackets and backticks go, so
 # `sh -c 'rm -rf x'`, `C:\Git\bin\git.exe` and `"$(git rev-parse --show-toplevel)"` are read as their
 # words, and `${DIR}` or a `$(...)` inside an argument list does not cut it short. Only a line break,
@@ -80,8 +114,8 @@ if [ "$tool" = PowerShell ]; then cmd=${cmd//\`$'\n'/ }; cmd=${cmd//\`/}; else c
 # costs nothing: `-R` and `-r` both recurse, and every verb below is lowercase. One pipeline rather
 # than a subshell per word, because a fork costs tens of milliseconds on Windows and this runs before
 # every Bash call. Known gap: a separator inside quotes, as in `rm -r "a;b" -f`, splits the command.
-words=$(printf '%s' "$cmd" | tr '\\\r\n' '/;;' | tr "\"'(){}\`" '       ' | tr '[:upper:]' '[:lower:]' \
-  | sed -E 's/(&&|\|\||[;&|])/ ; /g' | tr -s ' \t' '\n\n')
+words=$(printf '%s' "$cmd" | tr '\\\r\n' '/;;' | tr "\"'(){}\`" '       ' \
+  | sed -E 's/(&&|\|\||[;&|])/ ; /g' | tr -s ' \t' '\n\n' | fold)
 
 [ -n "$words" ] || refuse "the command could not be split into words, so it is blocked."
 
@@ -119,8 +153,55 @@ drive() { # c:/x -> /c/x
     *) printf '%s' "$1" ;;
   esac
 }
-project=$(printf '%s' "${CLAUDE_PROJECT_DIR:-}" | tr '\\' '/' | tr '[:upper:]' '[:lower:]')
+project=$(printf '%s\n' "$root" | tr '\\' '/' | fold)
 project=$(drive "${project%/}")
+
+# Where a `cd` leaves the command: how many folders below the repo's root it is, and whether it may have left
+# the repo. The directory it starts in is taken to be the root, so `cd ..` alone counts as leaving. A
+# subshell's `cd` counts too, though it ends with the subshell: refusing one delete too many is the safe side.
+depth=0 moved=0
+step_through() { # walks a relative path, one part at a time
+  local rest=$1/ part
+  while [ -n "$rest" ]; do
+    part=${rest%%/*}
+    rest=${rest#*/}
+    case "$part" in
+      '' | .) ;;
+      ..) depth=$((depth - 1)); [ "$depth" -lt 0 ] && moved=1 ;;
+      *) depth=$((depth + 1)) ;;
+    esac
+  done
+}
+follow_cd() { # the arguments are in ARGS
+  local a to= seen=0
+  case " ${ARGS[*]-} " in
+    ' $ git rev-parse --show-toplevel '*) depth=0 moved=0; return ;;
+  esac
+  for a in ${ARGS[@]+"${ARGS[@]}"}; do
+    case "$a" in
+      -) moved=1; return ;;
+      -*:?*) a=${a#*:} ;;
+      -*) continue ;;
+    esac
+    to=$a seen=1
+    break
+  done
+  to=$(drive "$to")
+  case "$to" in
+    '$claude_project_dir' | '$env:claude_project_dir') depth=0 moved=0; return ;;
+    '$claude_project_dir/'* | '$env:claude_project_dir/'*) to=${to#*/}; depth=0 moved=0 ;;
+    /*)
+      [ -n "$project" ] || { moved=1; return; }
+      case "$to/" in
+        "$project"/*) to=${to#"$project"}; depth=0 moved=0 ;;
+        *) moved=1; return ;;
+      esac
+      ;;
+  esac
+  case "$to" in *'$'* | '~'*) moved=1; return ;; esac
+  [ "$seen" = 1 ] || { moved=1; return; }
+  step_through "$to"
+}
 
 # Why a recursive forced delete of this target cannot be allowed, or nothing. A named directory in
 # the repo — node_modules, dist, build — is the everyday case and passes. What is refused is a target
@@ -162,6 +243,7 @@ rm_target_risk() {
         *) echo "that is outside the repo." ;;
       esac
       ;;
+    *) [ "$moved" = 1 ] && echo "a \`cd\` before it may have left the repo, so this path cannot be placed. Give the full path." ;;
   esac
 }
 
@@ -292,6 +374,10 @@ while [ "$i" -lt "$n" ]; do
           [ -n "$why" ] && refuse "\`rm\` with recursive and force flags on $t: $why"
         done
       fi
+      ;;
+    cd | chdir | pushd | set-location | push-location | sl)
+      args_from $((i + 1))
+      follow_cd
       ;;
     remove-item | ri | rd | rmdir | del | erase)
       args_from $((i + 1))

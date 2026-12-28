@@ -816,7 +816,7 @@ test("blocked artifacts do not hold complete open", () => {
     putGuards(put);
   });
   const plan = loopPlan(root, indexOf(["src/a.js"]));
-  assert.equal(plan.complete, true, `still missing: ${plan.missing.map((e) => e.id).join(", ")}`);
+  assert.deepEqual(plan.missing.map((e) => e.id), ["memory-prompt"], "only the opt-in reminder is left to offer");
   assert.ok(plan.blocked.length > 0, "and some rows really were blocked");
   rmSync(root, { recursive: true, force: true });
 });
@@ -841,8 +841,8 @@ test("rows that write under .claude/ say so, and only those", () => {
   }
   assert.deepEqual(
     plan.missing.filter((e) => e.protectedWrites.length).map((e) => e.id).sort(),
-    ["guards", "hooks", "safe-to-run", "task-tests", "team", "verifier"],
-    "the six .claude/ rows are what is left (no linter or typecheck, so no stop-check)",
+    ["guards", "hooks", "memory-prompt", "safe-to-run", "task-tests", "team", "verifier"],
+    "the seven .claude/ rows are what is left (no linter or typecheck, so no stop-check)",
   );
   assert.ok(plan.missing.every((e) => e.protectedWrites.length), "and nothing else is missing");
   rmSync(root, { recursive: true, force: true });
@@ -1086,6 +1086,23 @@ test("each checks settings block runs only its own script, through bash, and blo
     const commands = settings.hooks[event].flatMap((m) => m.hooks.map((h) => h.command));
     assert.deepEqual(commands, [`bash "\${CLAUDE_PROJECT_DIR}/.claude/hooks/${script}" || exit 2`], file);
   }
+});
+
+test("the memory-prompt row needs both events, and its hook does not serve the hooks row (#771)", () => {
+  const block = JSON.parse(fsRead(new URL("../../templates/loop/settings.propose-memory.json", import.meta.url), "utf8"));
+  assert.deepEqual(Object.keys(block.hooks), ["SessionStart", "Stop"]);
+  const build = (hooks) => ({ put }) => {
+    put("AGENTS.md");
+    put("package-lock.json", "{}");
+    put("package.json", "{}");
+    put(".claude/hooks/propose-memory.sh");
+    if (hooks) put(".claude/settings.json", JSON.stringify({ hooks }));
+  };
+  assert.equal(rowIn("memory-prompt", build(null)).bucket, "missing");
+  assert.equal(rowIn("memory-prompt", build({ Stop: block.hooks.Stop })).bucket, "missing", "Stop alone never asks");
+  assert.equal(rowIn("memory-prompt", build(block.hooks)).bucket, "present");
+  assert.equal(rowIn("hooks", build(block.hooks)).bucket, "missing");
+  assert.match(rowIn("memory-prompt", build(null)).effect, /only on a yes/);
 });
 
 test("reading the plan writes nothing", () => {
@@ -1652,11 +1669,11 @@ test("the team row says what it changes for every later session, not only which 
     assert.ok(team.effect.includes(said), `the row names ${said}`);
     assert.ok(playbook.includes(said), `and the playbook still says ${said}`);
   }
-  // Rows that only add files say nothing, so the ones that change behaviour stand out: the team, and
-  // the guards row, whose deny rules and hook refuse commands in every later session.
+  // Rows that only add files say nothing, so the ones that change behaviour stand out: the team, the
+  // guards row, whose deny rules and hook refuse commands in every later session, and the reminder.
   const all = [...plan.missing, ...plan.present, ...plan.blocked];
   assert.match(all.find((e) => e.id === "guards").effect, /every later session/);
-  const others = all.filter((e) => e.id !== "team" && e.id !== "guards");
+  const others = all.filter((e) => !["team", "guards", "memory-prompt"].includes(e.id));
   assert.ok(others.length > 5 && others.every((e) => e.effect === null));
 });
 
@@ -1957,18 +1974,18 @@ test("other agents: the sequence holds the loop step open while the row is missi
     const seq = nextSteps(root, null);
     return { missing: seq.state.loopMissing, loop: seq.steps.find((s) => s.id === "loop") };
   };
-  assert.deepEqual(look().missing, [], "the fixture's loop is closed before any other agent shows");
+  assert.deepEqual(look().missing, ["memory-prompt"], "only the optional reminder is left before any other agent shows");
 
   mkdirSync(join(root, ".github"), { recursive: true });
   writeFileSync(join(root, ".github/copilot-instructions.md"), "# team rules\n");
-  assert.deepEqual(look().missing, ["other-agents"]);
-  assert.deepEqual(planAgents(root).missing.map((m) => m.id), ["other-agents"]);
+  assert.deepEqual(look().missing, ["memory-prompt", "other-agents"]);
+  assert.deepEqual(planAgents(root).missing.map((m) => m.id), ["memory-prompt", "other-agents"]);
   assert.equal(look().loop.done, false);
   assert.equal(look().loop.cmd, "/setup-repo");
 
   mkdirSync(join(root, ".vscode"), { recursive: true });
   writeFileSync(join(root, ".vscode/mcp.json"), SERVED_VSCODE);
-  assert.deepEqual(look().missing, []);
+  assert.deepEqual(look().missing, ["memory-prompt"]);
   assert.equal(look().loop.done, true);
   assert.equal(agentsRow(planAgents(root))?.bucket, "present");
   rmSync(root, { recursive: true, force: true });

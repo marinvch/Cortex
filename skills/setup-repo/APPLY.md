@@ -51,6 +51,8 @@ The loop artifacts are written here, from `${CLAUDE_PLUGIN_ROOT}/templates/loop/
 | `protected-paths.sh` | `.claude/hooks/` | the detected paths, as shell glob patterns |
 | `format-changed.sh` | `.claude/hooks/` | one `<glob>) <command> "$path" >/dev/null 2>&1 ;;` line per entry in `state.formatters`; none if it is empty |
 | `settings.task-tests.json`, `settings.stop-check.json` | merged into `.claude/settings.json` | **merge, never replace**; each only with its own script below |
+| `settings.propose-memory.json` | merged into `.claude/settings.json` | **merge, never replace**: add to the `Stop` list that is there. Only on a yes of its own, never under `[a]ll` |
+| `propose-memory.sh` | `.claude/hooks/` | nothing to fill |
 | `run-tests.sh`, `check-on-stop.sh` | `.claude/hooks/` | `TEST` with `state.commands.test`, never a watcher; `FAST_CHECK` with `state.fastCheck.command`, never the suite |
 | `intent-README.md`, `intent.md` | `intent/README.md`, `intent/TEMPLATE.md` | who accepts an intent |
 | `agent-evals.yml` | `.github/workflows/` | `{{TEST_CMD}}` with the detected test command; replace the `{{SETUP_STEPS}}` line with the toolchain and install steps from the repo's own CI, at that indentation, or delete it if there are none; keep checkout pinned by SHA with `persist-credentials: false`, and use the SHA the repo's own CI pins if it has one; cases live in `evals/cases/<name>/` |
@@ -95,8 +97,8 @@ values reproduce. That is what lets a later release update it safely.
    not record it, or the team edited it since. That is the rule above, kept by the command. Show
    the user the diff and ask. On a yes, run it again with `--force`; on a no, leave the file.
 
-`verification.md`, `playbook.md`, `settings.hooks.json` and the two checks blocks are **not recorded**:
-two are appended to `CLAUDE.md` and three merged into `settings.json`. Each is a block inside a file the team also writes.
+`verification.md`, `playbook.md`, `settings.hooks.json`, `settings.propose-memory.json` and the two checks blocks are **not recorded**:
+two are appended to `CLAUDE.md` and four merged into `settings.json`. Each is a block inside a file the team also writes.
 Append a block with the CLI, never by hand: save the filled block to a file outside the repo and run
 `node "${CLAUDE_PLUGIN_ROOT}/index/cortex-section.mjs" . --append CLAUDE.md --from <that file>`. It
 gives the block the line endings `CLAUDE.md` already has, so a CRLF checkout is not left with both

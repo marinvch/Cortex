@@ -48,6 +48,7 @@ const SOURCES = [
   { match: (p) => /^REVIEW(\.generated)?\.md$/.test(basename(p)), template: "loop/REVIEW.md" },
   { match: (p) => /(^|\/)\.claude\/agents\/verifier\.md$/.test(p), template: "loop/verifier.md" },
   { match: (p) => /(^|\/)\.claude\/hooks\/format-changed\.sh$/.test(p), template: "loop/format-changed.sh" },
+  { match: (p) => /(^|\/)\.claude\/hooks\/propose-memory\.sh$/.test(p), template: "loop/propose-memory.sh" },
   { match: (p) => /(^|\/)\.claude\/hooks\/protected-paths\.sh$/.test(p), template: "loop/protected-paths.sh" },
   // The agent team (`index/lib/team.mjs` names the same paths). These rows were missing, so the check
   // called every team file "untemplated" on the pass that had just stamped them (#548).

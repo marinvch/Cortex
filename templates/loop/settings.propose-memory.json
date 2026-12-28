@@ -1,0 +1,25 @@
+{
+  "//": "Written by /setup-repo (ADR 0039). propose-memory.sh notes when a session starts, and when a turn ends it asks once for a memory entry if work was committed and .cortex/memory/ has nothing new. It never writes an entry, and a failure of its own never holds a session up.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PROJECT_DIR}/.claude/hooks/propose-memory.sh\""
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PROJECT_DIR}/.claude/hooks/propose-memory.sh\""
+          }
+        ]
+      }
+    ]
+  }
+}

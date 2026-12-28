@@ -704,8 +704,9 @@ function runsHook(root, settings, event, script) {
 }
 
 // The hooks a row other than the hooks row writes, each its own yes/no: the guards row's (#729) and the
-// safe-to-run row's refusal log (#715).
-const OPT_IN_HOOKS = [GUARD_SCRIPT, LOG_SCRIPT];
+// safe-to-run row's refusal log (#715), and the memory-prompt row's (#771).
+const MEMORY_SCRIPT = "propose-memory.sh";
+const OPT_IN_HOOKS = [GUARD_SCRIPT, LOG_SCRIPT, MEMORY_SCRIPT];
 
 // Whether every hook command in settings.json is the guard's or the refusal log's. Stamping the guards row writes a hooks
 // block, and the hooks row read any block as served — so a repo with protected paths would have been
@@ -988,6 +989,8 @@ export function readLoopState(root, index = null, overrides = {}) {
     hooks: /"hooks"\s*:/.test(settings) && !onlyGuardHook(settings),
     taskTests: runsHook(root, settings, "TaskCompleted", "run-tests.sh"),
     stopCheck: runsHook(root, settings, "Stop", "check-on-stop.sh"),
+    // Both events, because Stop asks nothing in a session whose start was never noted.
+    memoryPrompt: ["SessionStart", "Stop"].every((event) => runsHook(root, settings, event, MEMORY_SCRIPT)),
     evals: nonEmptyDir(root, "evals"),
     bands: has(root, "bands.yaml") || has(root, ".cortex/bands.yaml"),
     memory: memoryFiles(root),
@@ -1596,6 +1599,26 @@ export const LOOP_ARTIFACTS = [
     brief:
       "Seed it with real tasks from recent work, each with the checks that define acceptable. " +
       "Gate on the pass rate. Every production incident becomes an eval and stays one.",
+  },
+  {
+    id: "memory-prompt",
+    stage: "maintain",
+    title: "A reminder to keep what a session learned",
+    paths: [".claude/settings.json", ".claude/hooks/propose-memory.sh"],
+    rank: 75,
+    template: "settings.propose-memory.json",
+    stamps: [{ path: ".claude/hooks/propose-memory.sh", template: "loop/propose-memory.sh" }],
+    present: (s) => s.memoryPrompt,
+    when: (s) => s.rootBrief && !s.gitBashMissing,
+    needs: (s) => [
+      !s.rootBrief && "AGENTS.md — the brief comes before the memory beside it",
+      s.gitBashMissing && NEEDS_GIT_BASH,
+    ],
+    why: (s) => `.cortex/memory/ holds ${s.memory.length ? `${s.memory.length} day${s.memory.length === 1 ? "" : "s"}` : "nothing yet"}, and an entry is written only when somebody remembers to`,
+    effect: "Once in a session that committed work and wrote no entry, Claude proposes one and saves it only on a yes. It costs one extra turn then.",
+    brief:
+      "ADR 0039. A yes of its own, unticked, never under `[a]ll`. Stamp propose-memory.sh, which has nothing to fill, then merge " +
+      "settings.propose-memory.json into .claude/settings.json — merge, never replace: add to a Stop or SessionStart list that is there.",
   },
   {
     id: "bands",

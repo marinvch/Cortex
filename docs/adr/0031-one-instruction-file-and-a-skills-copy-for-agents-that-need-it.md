@@ -1,7 +1,7 @@
 # 0031. One instruction file for every agent, and a skills copy only for the agents that need it
 
 **Date:** 2026-10-26
-**Status:** accepted
+**Status:** accepted · amended by [ADR 0038](0038-a-path-scoped-rule-may-import-a-scoped-brief.md): `.claude/rules/` may import a brief, never hold one
 
 ## Context
 

@@ -20,6 +20,7 @@ import { listRepoSkills, skillDrift } from "./skill-drift.mjs";
 import { STAMPS_REL, stampReport } from "./stamps.mjs";
 import { sectionReport } from "./sections.mjs";
 import { leavesNotLoaded, leavesNote } from "./instructions.mjs";
+import { briefsWithRule, scopedBriefs } from "./area-rules.mjs";
 import { readTextFile } from "../../core/read-text.js";
 import { EXCEPTIONS_REL, expiredExceptions } from "../../core/exceptions.js";
 import { entryLine, openEntries } from "./impossible.mjs";
@@ -95,33 +96,6 @@ export const LEGACY_ENGINES = [".ai-os", ".github/ai-os"];
 // the fact and the caller owns the policy.
 function latestDigest(root) {
   return listMemory(join(root, ".cortex"))[0]?.day ?? null;
-}
-
-// Scoped briefs are <dir>/AGENTS.md anywhere but the root. Prefer the index over the filesystem so
-// a brief under an ignored directory is not counted as coverage that agents will never load.
-function scopedBriefs(root, index) {
-  const fromIndex = (index?.files ?? [])
-    .map((f) => f.path)
-    .filter((p) => p.endsWith("/AGENTS.md"));
-  if (fromIndex.length) return fromIndex.sort();
-  const out = [];
-  const walk = (rel, depth) => {
-    if (depth > 3) return;
-    let entries;
-    try {
-      entries = readdirSync(join(root, rel || "."), { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const e of entries) {
-      if (e.name.startsWith(".") || e.name === "node_modules") continue;
-      const child = rel ? rel + "/" + e.name : e.name;
-      if (e.isDirectory()) walk(child, depth + 1);
-      else if (e.name === "AGENTS.md" && rel) out.push(child);
-    }
-  };
-  walk("", 0);
-  return out.sort();
 }
 
 // skill-drift.mjs lists them too, and one listing keeps "which skills exist" and "which of them
@@ -231,7 +205,7 @@ export function readState(root, index = null, overrides = {}) {
     enriched: has(root, ENRICHED_REL),
     ...layer,
     briefs,
-    leaves: leavesNotLoaded({ briefs, exists: (p) => has(root, p) }),
+    leaves: leavesNotLoaded({ briefs, exists: (p) => has(root, p), ruled: briefsWithRule(root) }),
     skills: repoSkills(root),
     skillDrift: driftedSkills(root, index),
     memory,
@@ -419,7 +393,7 @@ function steps(s) {
     title: "Give critical areas their own scoped brief",
     cmd: "/write-area-brief <dir>",
     done: s.briefs.length > 0,
-    // The note is a fact about how they load, not a step: nothing in the repo changes it.
+    // The note is a fact about how they load, not a step: the step is the loop's area-rules row.
     why: s.briefs.length
       ? plural(s.briefs.length, "scoped brief") + ": " + s.briefs.join(", ") + (s.leaves ? ". " + leavesNote(s.leaves) : "")
       : "one leaf per area that earns one — never a blanket pass",

@@ -34,6 +34,7 @@ import { readOtherAgents, setupPaths } from "./other-agents.mjs";
 import { sharedPluginStatus, teamServed } from "./shared-plugin.mjs";
 import { TEAM_STAMPS, teamState } from "./team.mjs";
 import { GUARD_SCRIPT, GUARD_SCRIPT_REL, gitBashMissing, guardsStatus } from "./guards.mjs";
+import { areaRules, scopedBriefs } from "./area-rules.mjs";
 import { hasTiers, proposeTiers } from "./risk-tiers.mjs";
 import { PR_TEMPLATE_REL, prTemplate } from "./pr-template.mjs";
 import { LOG_REL, LOG_SCRIPT, LOG_SCRIPT_REL, safeToRunStatus } from "./safe-to-run.mjs";
@@ -970,6 +971,8 @@ export function readLoopState(root, index = null, overrides = {}) {
     // The risk table (#732), and the tier 3 rows a path alone suggests. The full draft, with payment
     // imports and coverage, is `cortex-tiers.mjs --propose`'s: it reads the code, and this does not.
     riskTiers: { table: hasTiers(root), high: proposeTiers(index).filter((r) => r.tier === 3) },
+    // Which scoped briefs Claude Code does not load on its own, and which a rule already loads (#767).
+    areaRules: areaRules(root, { briefs: scopedBriefs(root, index), exists: (rel) => has(root, rel) }),
     // The pull request template GitHub would use, and whether it says how a change was made (#739).
     prTemplate: prTemplate(root),
     // Any workflow that runs cortex-review counts, whatever it is called: a team that wired the
@@ -1099,6 +1102,27 @@ export const LOOP_ARTIFACTS = [
     brief:
       "Under ~120 lines. Commands, conventions, and the mistakes this repo actually sees; nothing a " +
       "manifest or a directory listing already shows. Detail belongs in scoped leaves. CLAUDE.md and GEMINI.md are one-line shims.",
+  },
+  {
+    id: "area-rules",
+    stage: "build",
+    title: "Path-scoped rules — Claude Code loads an area's brief when it opens a file there",
+    paths: (s) => (s.areaRules.missing.length ? s.areaRules.missing : s.areaRules.served).map((r) => r.path),
+    rank: 15,
+    template: "area-rule.md",
+    // Only where a scoped brief exists and a root CLAUDE.md keeps Claude Code from reading it.
+    applies: (s) => s.areaRules.missing.length + s.areaRules.served.length > 0,
+    present: (s) => s.areaRules.missing.length === 0,
+    when: () => true,
+    why: (s) => {
+      const { missing, served } = s.areaRules;
+      if (!missing.length) return served.length ? `a rule imports ${served.map((r) => r.brief).join(", ")}` : "no scoped brief needs one";
+      return `CLAUDE.md at the root keeps Claude Code from reading ${missing.map((r) => r.brief).join(", ")} by itself, and no rule imports ${missing.length === 1 ? "it" : "them"}`;
+    },
+    command: () => 'node "${CLAUDE_PLUGIN_ROOT}/index/cortex-area-rules.mjs" . --write',
+    brief:
+      "Run the row's `command` after the briefs of this pass are written. Each file imports the area's AGENTS.md and holds " +
+      "no rule of its own: never copy a line of the brief into it. It records what it writes and refuses a file that is not Cortex's.",
   },
   {
     id: "verification",

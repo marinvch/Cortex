@@ -251,6 +251,7 @@ assert_eq "2" "$(on linux-gnu /work/app 'rm -rf /work/APP/x')" "guard: on Linux 
 assert_eq "0" "$(on linux-gnu /work/App 'rm -rf /work/App/dist')" "guard: on Linux the repo's own spelling passes"
 assert_eq "2" "$(on linux-gnu /work/App 'cd /work/app && rm -rf dist')" "guard: on Linux a cd is compared the same way"
 assert_eq "0" "$(on msys /work/app 'rm -rf /work/APP/x')" "guard: on Windows it is the same folder"
+assert_eq "2" "$(on linux-gnu /work/app 'cmd /c rd /S /Q .git')" "guard: cmd's switches are read in any case on Linux too"
 assert_eq "2" "$(on linux-gnu /work/app 'GIT push --force')" "guard: a verb is read in any case on Linux too"
 
 # A repo whose path has a space in it.

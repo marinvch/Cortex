@@ -85,20 +85,26 @@ root=${CLAUDE_PROJECT_DIR:-}
 root=${root%/}
 case "$root" in
   *' '*)
-    sp=' ' esc='\ ' joined=${root// /$'\003'}
-    cmd=${cmd//\"$root/\"$joined}
-    cmd=${cmd//\'$root/\'$joined}
-    cmd=${cmd//"${root//$sp/$esc}"/$joined}
+    # Each side is a variable: bash 3.2 keeps a backslash written in the replacement itself.
+    joined=${root// /$'\003'}
+    esc='\ '
+    esc=${root// /$esc}
+    for q in '"' "'"; do
+      from=$q$root to=$q$joined
+      cmd=${cmd//"$from"/$to}
+    done
+    cmd=${cmd//"$esc"/$joined}
     root=$joined
     ;;
 esac
 
 # On Linux `/work/App` and `/work/app` are two folders, so there a word keeps its case from its first slash
-# on. Elsewhere, and for a drive-letter path, they are one. No verb or flag below has a slash before it ends.
+# on. Elsewhere, and for a drive-letter path, they are one. cmd's switches, as in `rd /S /Q`, start with a
+# slash and are no path.
 fold() { tr '[:upper:]' '[:lower:]'; }
 case "${OSTYPE:-}:$root" in
   linux*:[A-Za-z]:*) ;;
-  linux*) fold() { awk '{ i = index($0, "/"); if (i) print tolower(substr($0, 1, i - 1)) substr($0, i); else print tolower($0) }'; } ;;
+  linux*) fold() { awk '{ i = index($0, "/"); if (i && $0 !~ /^\/\/?[A-Za-z](\/[A-Za-z])*$/) print tolower(substr($0, 1, i - 1)) substr($0, i); else print tolower($0) }'; } ;;
 esac
 
 # One word per line, lowercased once. Quotes, backslashes, brackets and backticks go, so

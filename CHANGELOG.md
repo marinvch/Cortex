@@ -7,6 +7,8 @@ this project now versions independently of any package manager (see `VERSION`).
 
 ### Added
 
+- **A reminder to keep what a session learned** (#771). `/setup-repo` offers a hook that asks once, in a session that committed work
+  and wrote nothing to `.cortex/memory/`. Claude proposes the entry and saves it only on a yes (ADR 0039).
 - **`/change-impact` shows what git knows about a file** (#769): the commits that fixed something in it, and the files that
   usually change with it but are not in your change, marked where no import leads to them. In a replay of past commits
   in nine public repositories, 69 to 96% of the files it named were really in the commit. On Cortex itself it was 37%.

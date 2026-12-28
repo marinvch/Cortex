@@ -349,6 +349,9 @@ Both are deterministic, with no model and no API key. On another CI, or by hand,
 
 ## The committed memory
 
+An entry is written by `/end-of-day-summary`, or when you ask for one. With the opt-in `memory-prompt` row of `/setup-repo`, Claude
+also asks once in a session that committed work and wrote nothing down. It saves only on your yes.
+
 `.cortex/memory/` is shared once it is committed. An entry is written to the working tree and stays there until
 someone commits it, so **commit it before a worktree is removed**. A new entry is an untracked file, and when a
 pull request Claude opened in that session merges, Claude Desktop can delete the worktree and such files

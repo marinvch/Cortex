@@ -50,7 +50,7 @@ function loopFacts(root, index) {
   }
 }
 
-// The two loop rows one pass of `/setup-repo` cannot close, because each waits on something only time
+// The loop rows one pass of `/setup-repo` cannot close, because each waits on something only time
 // produces. Both are blocked until that pass writes their prerequisite (CLAUDE.md, REVIEW.md), so
 // they surface as missing only AFTER it — and the loop row used to answer that with "Next → /setup-repo"
 // again, forever, on a repo whose owner had rightly deferred bands for want of a metric. Each gets
@@ -65,6 +65,13 @@ const SECOND_ROUND = {
     cmd: "/setup-repo evals",
     optional: false,
     why: "evals/ has no cases yet — each is a real task the team already did, so this waits for task history; invented cases prove nothing",
+  },
+  // Offered on its own yes, so a no must not leave the sequence open.
+  "memory-prompt": {
+    title: "Let Claude ask for a memory entry when work was committed",
+    cmd: "/setup-repo memory-prompt",
+    optional: true,
+    why: "an entry in .cortex/memory/ is written only when somebody remembers to; this hook asks once a session and never writes by itself",
   },
   bands: {
     title: "Put a control band on one production metric",

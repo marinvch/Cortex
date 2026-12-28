@@ -28,6 +28,7 @@ const names = (text) => SHARED.test(text) || GITIGNORE.test(text);
 const NOT_SHARED_WRITERS = {
   "core/edit-record.js": "it is writeTracked",
   "core/delivery.js": "removal: it reverts shared files to bytes the edit record proves, and is what reads the record",
+  "index/lib/review-bench.mjs": "it writes throwaway repositories in the temp folder and copies the target's AGENTS.md into them; the target is only read",
   "index/lib/stamps.mjs": "it writes whole stamped files and the stamp record; it names .gitignore only to ask git check-ignore",
   "mcp/lib/team.js": "it writes the connector and the team-brain's own files; its .gitignore line goes through ensureGitignored",
   "tools/cortex-pack.mjs": "it writes role packs outside any target; .gitignore appears in a comment",

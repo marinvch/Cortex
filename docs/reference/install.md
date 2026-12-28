@@ -16,8 +16,8 @@ then, and how to get out of it. If Git Bash is installed where Claude Code does 
 
 ## macOS
 
-Not yet verified by a run. The shell scripts were read for `bash` 3.2 and the BSD tools macOS ships, and the
-test workflows include macOS, but nobody has reported a full pass on a Mac.
+The test workflows run on macOS for every change. Nobody has reported using Cortex on a Mac day to day, so if
+something fails there, please [open an issue](https://github.com/marinvch/Cortex/issues).
 
 ## Behind a company proxy
 

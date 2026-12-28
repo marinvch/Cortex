@@ -63,6 +63,8 @@ must both be signed in as it.
 On the `work` profile only [approved destinations](privacy.md#approved-destinations-on-work) are reached, so list
 your git host and `api.github.com`. `lab` delivers nothing.
 
+The same `fleet.json` can feed [a map across the repositories](cross-repo-map.md).
+
 ## 4. Keep one repository's own version
 
 In that repository, commit `.cortex/exceptions.json`:

@@ -72,7 +72,7 @@ const refuse = (message) => { throw new FleetRefused(message); };
 
 // --- processes -----------------------------------------------------------------------------------
 
-const errorText = (e) => String(e?.stderr?.toString().trim() || e?.message || e);
+export const errorText = (e) => String(e?.stderr?.toString().trim() || e?.message || e);
 
 function gitBytes(cwd, args, { env = process.env, input } = {}) {
   return execFileSync("git", args, {
@@ -81,13 +81,13 @@ function gitBytes(cwd, args, { env = process.env, input } = {}) {
     env: { ...env, GIT_TERMINAL_PROMPT: "0", GIT_LITERAL_PATHSPECS: "1" },
   });
 }
-const git = (cwd, args, opts) => gitBytes(cwd, args, opts).toString("utf8");
+export const git = (cwd, args, opts) => gitBytes(cwd, args, opts).toString("utf8");
 
 /**
  * Run `gh`. `GH_PATH` is gh's own variable for where its executable is; one naming a `.mjs` or `.js`
  * file is run by this Node, which is how a test stands in for GitHub on every platform.
  */
-function runGh(args, { env = process.env, input } = {}) {
+export function runGh(args, { env = process.env, input } = {}) {
   const bin = String(env.GH_PATH ?? "").trim() || "gh";
   const [cmd, argv] = /\.m?js$/.test(bin) ? [process.execPath, [bin, ...args]] : [bin, args];
   try {
@@ -231,7 +231,7 @@ const sorted = (o) => Object.fromEntries(Object.entries(o).sort(([a], [b]) => by
 // --- one repository ------------------------------------------------------------------------------
 
 /** Clone `url` into a directory of its own, run `fn(dir)`, and delete it. Nothing else is written. */
-function withClone(url, { policy, env }, fn) {
+export function withClone(url, { policy, env }, fn) {
   assertDestination(url, { kind: "git", policy, env, inbound: true });
   const tmp = mkdtempSync(join(tmpdir(), "cortex-fleet-"));
   try {
@@ -396,7 +396,7 @@ function branchHoldsDelivery(dir, branch, setup, env) {
 // --- pull requests -------------------------------------------------------------------------------
 
 /** `{ repo, api }` for an address `gh` can open a pull request at, or null. */
-function forgeOf(url) {
+export function forgeOf(url) {
   const t = parseTarget(url);
   if (!t || t.local || t.scheme === "unc" || t.segments.length !== 2) return null;
   const path = t.segments.join("/");
@@ -407,7 +407,7 @@ function forgeOf(url) {
 }
 
 /** Pull requests from this repository's own branches; a fork's branch can carry any name. */
-function listPrs(forge, { policy, env }, filter) {
+export function listPrs(forge, { policy, env }, filter) {
   assertDestination(forge.api, { kind: "https", policy, env, inbound: true });
   const out = runGh(["pr", "list", "--repo", forge.repo, ...filter, "--limit", "200",
     "--json", "number,url,state,headRefName,isCrossRepository"], { env });
@@ -435,7 +435,7 @@ function prBody(setup, plan) {
 
 // --- the two commands ----------------------------------------------------------------------------
 
-const nameOf = (url) => { const t = parseTarget(url); return t && !t.local ? describeTarget(t) : url; };
+export const nameOf = (url) => { const t = parseTarget(url); return t && !t.local ? describeTarget(t) : url; };
 
 /**
  * What each repository has, against `setup`'s tag. One row per repository:

@@ -62,6 +62,7 @@ Names from before 3.0.0 are in [`docs/renamed-rituals.md`](docs/renamed-rituals.
 | `/write-area-brief` | per critical area | write scoped `AGENTS.md` leaves + wire the root routing table |
 | `/suggest-skills` | after scaffold | propose + write skills that fit the detected stack |
 | `/change-impact` | before a change | who depends on these files, and what no test covers; `--against` another session; `--size` |
+| `/ask-another-repo` | a question leaves this repo | answer from the team's cross-repository map: screen, endpoint, service, handler |
 | `/review-change` | before committing | judge a change against the repo's docs, and spot the ones it made wrong |
 | `/debug-issue` | on a hard bug | a loop that goes red first, then causes ranked against the repo's invariants |
 | `/set-profile` | per machine | show or set which world this install serves — home · work · lab |

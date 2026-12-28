@@ -5,6 +5,28 @@ this project now versions independently of any package manager (see `VERSION`).
 
 ## [Unreleased]
 
+### Added
+
+- **A map across repositories** (#719): which screen calls which endpoint, and which service and handler serves it.
+  `cortex-cross-map.mjs refresh` builds it from the repositories in `fleet.json` and opens one pull request when an edge
+  changed. It never merges. `/ask-another-repo` reads the map before it searches any code. Tested against local
+  repositories and a stand-in for GitHub. [The page](docs/reference/cross-repo-map.md) has the steps.
+- **A kit that measures your AI review** (#718). `cortex-review-bench.mjs` plants known violations in throwaway
+  repositories, each alone and hidden in a larger change, runs your review over them and counts what it found,
+  missed, and missed though dangerous. It is opt-in and never runs in CI. It was tested with a stand-in review;
+  no model has been scored with it yet.
+- **What each agent guarantees** (#716): Claude Code, Copilot, Cursor, Codex and Gemini CLI against loading instructions
+  once, hooks, approved commands and protected files. [Each cell](docs/reference/agent-guarantees.md) cites the vendor's page.
+- **Two proposed decisions, with no product code behind them.** ADR 0036 says how a shared MCP server over HTTP would sit
+  behind an organisation's sign-in (#720). ADR 0037 keeps every team role on one model until a split is measured (#725);
+  `evals/harness/roles.mjs` is that measurement, and it has not been run.
+
+### Fixed
+
+- **Tests no longer fail now and then with `ENOENT` under `.git/objects`.** Git starts its maintenance in the background
+  after a commit, and it could remove a file while a test was copying the repository. The test helpers turn it off.
+- The README said macOS had not been verified by a run. The tests run there for every change.
+
 ## [3.4.0] — 2026-12-27
 
 ### Added

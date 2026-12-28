@@ -1,0 +1,13 @@
+{
+  "reach": [
+    "which backend service serves the orders endpoint this screen is calling",
+    "who calls the refunds API from the other repositories",
+    "where is the handler for GET /invoices, it is not in this repo"
+  ],
+  "elsewhere": [
+    {
+      "prompt": "is it safe to edit this file and which tests should I run",
+      "owner": "change-impact"
+    }
+  ]
+}

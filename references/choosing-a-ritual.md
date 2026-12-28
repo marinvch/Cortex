@@ -31,6 +31,8 @@ When you do not know which one you want, that is `/resume-work`.
   `/retrospective` and `/register-projects` carry `disable-model-invocation`, beside the once-only
   ones. A ritual that hands off to one tells the user to type it.
   [ADR 0025](../docs/adr/0025-the-collection-is-sized-by-use.md) has the measurement.
+- `/change-impact` and `/ask-another-repo` both answer "who uses this". The first reads this repo's imports; the
+  second reads a committed map of calls between repositories, and needs a team that keeps one.
 - `/migrate-legacy-engine` **harvests the old memory store into `AGENTS.md` before deleting anything.**
   Harvest first, delete second — otherwise knowledge is lost across the breaking change.
 - `/design-spec` is the heavyweight path; `/plan-feature` (written by `/suggest-skills`) stays the

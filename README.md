@@ -33,8 +33,8 @@ Linux. **On Windows, install [Git for Windows](https://git-scm.com/downloads/win
 repo on Windows needs it too. Without it Claude Code cannot run a Bash hook, and the ones that guard
 [block every edit or shell command](docs/reference/what-lands.md#hooks-on-windows).
 
-**What has been run where:** Cortex is developed on Windows, and its tests run on Windows and Linux for every change. macOS is **not yet verified by a run**: the scripts were read for the older `bash` and the BSD tools a Mac has, and
-the test workflows now include macOS. If something fails there, please
+**What has been run where:** Cortex is developed on Windows, and its tests run on Windows, macOS and Linux for
+every change. Nobody has reported using it on a Mac day to day. If something fails there, please
 [open an issue](https://github.com/marinvch/Cortex/issues).
 
 Start Claude Code in your repository by running `claude`, then type these at its prompt, one at a time:
@@ -182,7 +182,7 @@ has the full tree.
 | `/review-change` | before committing | Checks a change against the repo's own docs, and finds the docs it made wrong |
 | `/merge-work` | work is finished | Judges it against the repo's docs, merges pull requests in an order that strands none, cleans up |
 
-**That is 5 of 37.** The complete table — every ritual and when to run it — lives in
+**That is 5 of 38.** The complete table — every ritual and when to run it — lives in
 [`AGENTS.md`](AGENTS.md#the-rituals) and is the single source of truth. Which pairs are *not*
 interchangeable is in [`references/choosing-a-ritual.md`](references/choosing-a-ritual.md). When you do not know which ritual you want, that is `/resume-work`.
 
@@ -216,7 +216,7 @@ If the repo already has an `AGENTS.md` or `CLAUDE.md`, run `/trim-agent-docs` be
 **A team with mixed agents — Claude, Copilot, Gemini CLI, Codex.** The context layer is plain
 `AGENTS.md`, with a one-line pointer for the agents that look for another name. Most agents read it;
 some Copilot chat and in-editor review surfaces do not, and Cortex is tested with Claude Code only, so
-check [what each agent reads](docs/reference/team.md#which-agent-reads-what) before you rely on it.
+check [what each agent reads](docs/reference/team.md#which-agent-reads-what) and [what each one guarantees](docs/reference/agent-guarantees.md) before you rely on it.
 The lead runs `/create-team` once; each product repo runs `/join-team`. When `/setup-repo` sees Copilot or Gemini CLI in a repo, it offers
 its `other-agents` row, which registers the Cortex server in each agent's own config
 ([how it decides](docs/reference/team.md#using-cortex-with-copilot-gemini-cli-or-codex)).
@@ -242,10 +242,13 @@ plan. [Who installs what](docs/reference/team.md#who-installs-what) lists each j
 | [Installing and updating](docs/reference/install.md) | Keep it current, team-wide auto-update, running from your organisation's fork, a private copy |
 | [For administrators](docs/reference/administrators.md) | Deploying Cortex to an organisation: a reviewed copy, a pinned version, managed settings, and what still works when MCP servers are blocked |
 | [One setup in many repositories](docs/reference/fleet.md) | Delivering the same rules, skills, agents and hooks to several repositories by pull request |
+| [A map across repositories](docs/reference/cross-repo-map.md) | Which screen calls which endpoint in which service, refreshed by pull request |
 | [The setup sequence](docs/reference/sequence.md) | The order of the setup rituals, what to run per change, using Cortex on other projects, how the rituals are exposed |
 | [What lands in your repo](docs/reference/what-lands.md) | The tree `/setup-repo` writes, the agent team, and `cortex check` / `cortex remove` to compare a delivery and take it out |
 | [The repo map and the CLIs](docs/reference/repo-map.md) | `/repo-map`, the `index/` command-line tools, the `graph` tool, the parser add-on |
 | [Cortex on a team](docs/reference/team.md) | Asking another role, asks in GitHub, ServiceNow or Jira, endpoint contracts, Copilot, Gemini CLI and Codex, who installs what |
+| [What each agent guarantees](docs/reference/agent-guarantees.md) | Claude Code, Copilot, Cursor, Codex and Gemini CLI: hooks, approved commands, protected files, each with its source |
+| [Measure your AI review](docs/reference/review-quality.md) | An opt-in kit of planted violations, and a score of what your review found |
 | [Privacy](docs/reference/privacy.md) | What Cortex runs, sends and fetches, the vault firewall, approved destinations on `work` |
 | [The personal vault](docs/reference/vault.md) | The optional notes vault, its quick start, and connecting the live brain over MCP |
 | [Scripts](docs/reference/tools.md) | Every script in `tools/` |

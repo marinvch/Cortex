@@ -104,6 +104,10 @@ const INTRODUCES = /\b(?:create|creates|creating|add|adds|adding|write|writes|wr
 // Prose that states an absence is correct BECAUSE the thing is gone — review.mjs's rule.
 const ABSENCE = /\b(?:deleted|removed|retired|no longer|used to|does not exist|doesn't exist|do not exist|not yet|once|until|missing)\b/i;
 
+// "There is no `prisma/migrations/`" is about the path that follows it, and only that one: "There are no
+// tests here. Start at `src/gone.ts`" still names a file that is gone.
+const ABSENT_NEXT = /\b(?:there (?:is|are) no|(?:has|have) no)\s+(?:[\w-]+\s+){0,2}$/i;
+
 // Directories nobody commits. `git check-ignore` is the real answer; this is the floor for a repo
 // that is not a git checkout, so `node_modules/.tmp/…` is never reported as a moved file.
 const NEVER_COMMITTED = new Set(["node_modules", ".git", ".next", ".nuxt", ".turbo", ".cache", "coverage"]);
@@ -390,7 +394,8 @@ export function skillDrift(root, index, { isIgnored = defaultIsIgnored(root), hi
           const c = candidatePath(m[1]);
           if (!c || seen.has(c.path)) continue;
           seen.add(c.path);
-          if (INTRODUCES.test(line.slice(0, m.index)) || ABSENCE.test(line)) continue;
+          const before = line.slice(0, m.index);
+          if (INTRODUCES.test(before) || ABSENT_NEXT.test(before) || ABSENCE.test(line)) continue;
           if (c.path.split("/").some((s) => NEVER_COMMITTED.has(s))) continue;
           if (onDisk(c.path) || onDisk(`${home}/${c.path}`) || suffixOf(c.path)) continue;
           pendingPaths.push({ findings, finding: { line: n, kind: "path", cited: m[1], path: c.path, dir: c.dir, text: line } });

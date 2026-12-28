@@ -328,3 +328,16 @@ test("a genuinely dangling relative link is still caught", () => {
   });
   assert.deepEqual(r.findings.map((f) => f.cited), ["../docs/adr/0099-never-written.md"]);
 });
+
+test("a path with a routing folder is a citation: `[id]`, `(group)` and `@slot`", () => {
+  // On a real Next.js app the brief named a page that had been renamed, and the check said every path exists.
+  const text = "`src/app/blog/[id]/page.jsx` `src/app/(shop)/cart/page.tsx` `src/app/@modal/page.tsx`\n";
+  const cited = (paths) => citationDrift(ix(["AGENTS.md", ...paths]), { readText: reader({ "AGENTS.md": text }) }).findings.map((f) => f.cited).sort();
+  assert.deepEqual(cited([]), ["src/app/(shop)/cart/page.tsx", "src/app/@modal/page.tsx", "src/app/blog/[id]/page.jsx"]);
+  assert.deepEqual(cited(["src/app/blog/[id]/page.jsx", "src/app/(shop)/cart/page.tsx", "src/app/@modal/page.tsx"]), []);
+});
+
+test("a package or an import alias is not a path in the repo", () => {
+  const r = citationDrift(ix(["AGENTS.md"]), { readText: reader({ "AGENTS.md": "`@scope/pkg/dist/index.js` and `@/lib/db.ts`\n" }) });
+  assert.deepEqual(r.findings, []);
+});

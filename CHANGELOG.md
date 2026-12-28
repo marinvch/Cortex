@@ -5,6 +5,28 @@ this project now versions independently of any package manager (see `VERSION`).
 
 ## [Unreleased]
 
+Found by setting up three real apps: a Next.js site, an Expo app and a RAG service.
+
+### Added
+
+- **An app that retrieves text into a prompt is recognised**: LangChain, Pinecone, OpenAI, the AI SDK, tRPC, Kinde and UploadThing.
+  `/suggest-skills` proposes `change-retrieval` for it, and `check-auth` covers Kinde.
+- **The route map reads Next.js** route files and `pages/api`. It used to say that no handler exists.
+
+### Fixed
+
+- **`npm run lint` is no longer offered as a check when it is `expo lint` and ESLint is not installed.** On a real app that command
+  added 212 packages and rewrote the lockfile. The check is now `npx tsc --noEmit` for a TypeScript repo with no script of its own.
+- **A directory's commits are counted once each.** They were the sum of its files' counts, so two commits read as 62.
+- **A dead path with `[id]`, `(group)` or `@slot` in it is reported.** The check said every path existed.
+- `cortex-tiers.mjs --propose` puts `schema.prisma` and sign-in screens at tier 3.
+- Files a framework loads by name, such as `next.config.mjs`, `middleware.ts` and routes, are no longer called unreferenced.
+- A skill that says "there is no `<path>`" is no longer drift.
+- `/setup-repo` merges the hook settings before the guards, so `cortex.js check` passes on a fresh install.
+- A command whose output is cut short, as by `head`, no longer crashes. `cortex-impact.mjs . <file>` no longer counts `.` as a file.
+- The verification block asked for a lint with no warnings, which a repo that already has some can never reach. It now asks for
+  nothing new. A repo that has the block keeps its text.
+
 ## [3.5.0] — 2026-12-28
 
 ### Added

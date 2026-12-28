@@ -362,3 +362,11 @@ test("the boundary is 'not an identifier character', which is what makes a struc
     "phoenix_live_view is not phoenix",
   );
 });
+
+test("an app that retrieves text into a prompt is seen as one", () => {
+  const [files, read] = repo({ "package.json": PKG({ next: "15", "@trpc/server": "10", "@kinde-oss/kinde-auth-nextjs": "1", uploadthing: "5", openai: "4", ai: "2", langchain: "0", "@pinecone-database/pinecone": "1" }) });
+  const s = detectStack(files, read);
+  assert.deepEqual(s.ai, ["aiSdk", "langchain", "openai", "pinecone"]);
+  assert.deepEqual(s.services, ["kinde", "uploadthing"]);
+  assert.deepEqual(s.frameworks, ["next", "trpc"]);
+});

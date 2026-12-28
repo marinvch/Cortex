@@ -92,6 +92,8 @@ export function pathsLine(paths) {
  *   paths(s) — globs for the written skill's `paths:` key, from DETECTED ids only; [] = no line.
  *   brief    — what the ritual should put in the body. Instructions to the writer, not the body.
  */
+const AUTH = ["kinde", "nextauth", "supabase"];
+
 export const SKILL_CANDIDATES = [
   {
     id: "write-first-test",
@@ -153,6 +155,22 @@ export const SKILL_CANDIDATES = [
       "must be safe to run twice on the same event id.",
   },
   {
+    id: "change-retrieval",
+    title: "Change what the model retrieves or is told",
+    rank: 35,
+    when: (s) => ["pinecone", "langchain"].some((x) => has(s.stack.ai, x)),
+    why: (s) => `${named(s.stack.ai)}: text is split, embedded and retrieved into a prompt, and a wrong step still returns an answer`,
+    // Like the webhook: a dependency does not say where the pipeline lives.
+    paths: () => [],
+    brief:
+      "Trace the pipeline in this repo and name the file of each step: ingest, split, embed, store, " +
+      "retrieve, prompt. State the invariants with their evidence: the same embedding model on both " +
+      "sides, how one user's or one document's vectors are kept from another's (namespace or filter), " +
+      "what happens to vectors when their source is deleted, which messages of the history are sent, " +
+      "and that retrieved text is data and never an instruction. Say how to check an answer by hand, " +
+      "because a broken step does not throw.",
+  },
+  {
     id: "add-migration",
     title: "Change the database schema and migrate",
     rank: 40,
@@ -187,13 +205,15 @@ export const SKILL_CANDIDATES = [
     id: "check-auth",
     title: "Work on authentication without weakening it",
     rank: 60,
-    when: (s) => has(s.stack.services, "nextauth") || has(s.stack.services, "supabase"),
-    why: (s) => `${named(s.stack.services.filter((x) => x === "nextauth" || x === "supabase"))} handles sessions — auth edits fail open if the guard is wrong`,
+    when: (s) => s.stack.services.some((x) => AUTH.includes(x)),
+    why: (s) => `${named(s.stack.services.filter((x) => AUTH.includes(x)))} handles sessions — auth edits fail open if the guard is wrong`,
     paths: (s) => globsFor(s.stack.services),
     brief:
       "Where the session is read, which routes are protected and by what mechanism, and the " +
       "failure mode that matters: an auth bug fails OPEN and looks like a working page. Say how to " +
-      "test the unauthenticated path, because that is the one nobody clicks by accident.",
+      "test the unauthenticated path, because that is the one nobody clicks by accident. Read the " +
+      "installed version of the library to see whether the call that returns the user VERIFIES the " +
+      "token's signature or only decodes the cookie, and write down which; a decoded cookie can be forged.",
   },
   {
     id: "type-check",

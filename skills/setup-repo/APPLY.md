@@ -69,6 +69,10 @@ workflow file is GitHub Actions syntax and is left exactly as written. A `CLAUDE
 agent to run `npm test` in a repo with no test script fails the first time it runs, and a context
 file that is wrong once is not trusted on the parts the reader cannot check.
 
+**Merge every settings block above before you run a command that writes `settings.json`** (`guards`,
+`safe-to-run`, `team-plugin`). Those commands record the file as they leave it. A block merged by hand
+afterwards makes `cortex.js check` report the file as changed on a fresh install.
+
 **Never clobber a curated file.** If `AGENTS.md` or `REVIEW.md` exists with real content, write
 `<name>.generated.md` beside it and say to diff. `.claude/settings.json` is merged into, key by
 key — replacing it takes out hooks and permissions somebody else depends on.

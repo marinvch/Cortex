@@ -20,6 +20,13 @@ import { readTextFile } from "../../core/read-text.js";
 // without importing the builder, and re-exported here because this is where callers look for it.
 export { INDEX_VERSION } from "./format.mjs";
 
+/** `a/b/c.js` → `["a/b", "a"]`. */
+const parentDirs = (path) => {
+  const out = [];
+  for (let at = path.lastIndexOf("/"); at > 0; at = path.lastIndexOf("/", at - 1)) out.push(path.slice(0, at));
+  return out;
+};
+
 /** git's answer, or null when it had none. Through the one runner, whose buffer holds a long history. */
 const git = (root, args) => gitReader(root)(args).out ?? null;
 
@@ -37,24 +44,38 @@ const git = (root, args) => gitReader(root)(args).out ?? null;
  * every file scores 0 and `window` is null — the caller can tell "no churn" from "no git", which
  * is the same distinction UNRESOLVED_LANGUAGES exists to preserve for imports.
  *
- * Returns `{ counts, window }`. The window is not decoration: it is printed, so a reader knows
+ * `dirs` counts commits per directory, each commit once however many of its files are inside. A
+ * directory's number is never the sum of its files': one commit over 60 files read as 60 commits.
+ *
+ * Returns `{ counts, dirs, window }`. The window is not decoration: it is printed, so a reader knows
  * whether "12 commits" means twelve this quarter or twelve ever.
  */
 export function hotspots(root, { since = "3 months ago" } = {}) {
   let window = since;
-  let out = git(root, ["log", `--since=${since}`, ...NAME_ARGS, "--pretty=format:"]);
-  if (out !== null && !zPaths(out).length) {
-    const all = git(root, ["log", ...NAME_ARGS, "--pretty=format:"]);
-    if (all && zPaths(all).length) {
+  let out = git(root, ["log", `--since=${since}`, ...NAME_ARGS, "--pretty=format:%x01"]);
+  if (out !== null && !commitPaths(out).length) {
+    const all = git(root, ["log", ...NAME_ARGS, "--pretty=format:%x01"]);
+    if (all && commitPaths(all).length) {
       out = all;
       window = "all history";
     }
   }
   const counts = new Map();
-  if (!out) return { counts, window: out === null ? null : window };
-  for (const p of zPaths(out)) counts.set(p, (counts.get(p) || 0) + 1);
-  return { counts, window };
+  const dirs = new Map();
+  if (!out) return { counts, dirs, window: out === null ? null : window };
+  for (const paths of commitPaths(out)) {
+    const touched = new Set();
+    for (const p of paths) {
+      counts.set(p, (counts.get(p) || 0) + 1);
+      for (const d of parentDirs(p)) touched.add(d);
+    }
+    for (const d of touched) dirs.set(d, (dirs.get(d) || 0) + 1);
+  }
+  return { counts, dirs, window };
 }
+
+/** The paths of each commit that has any, from a `-z --name-only` log whose format is one \x01. */
+const commitPaths = (out) => out.split("\x01").map((c) => zPaths(c.replace(/^\n/, ""))).filter((c) => c.length);
 
 /**
  * Build the deterministic index. No LLM, no network: the same tree always produces the same
@@ -62,7 +83,7 @@ export function hotspots(root, { since = "3 months ago" } = {}) {
  */
 export function buildIndex(root, opts = {}) {
   const { files: raw, skipped, unread } = listFiles(root, opts);
-  const { counts: commits, window: churnWindow } = hotspots(root, opts);
+  const { counts: commits, dirs: dirCommits, window: churnWindow } = hotspots(root, opts);
   const head = (git(root, ["rev-parse", "HEAD"]) || "").trim() || null;
 
   const files = raw.map((f) => {
@@ -246,6 +267,8 @@ export function buildIndex(root, opts = {}) {
       // sentence about churn, and without this they all print the same sentence whether the number
       // means twelve commits this quarter or twelve ever.
       churnWindow,
+      // Commits per directory over that window, for the directories that hold an indexed file.
+      dirCommits: Object.fromEntries([...new Set(files.flatMap((f) => parentDirs(f.path)))].filter((d) => dirCommits.has(d)).sort(byText).map((d) => [d, dirCommits.get(d)])),
       // What was declared as somebody else's. Reported beside the totals for the same reason
       // `skipped` is: a reader who sees "13,532 lines" must be able to see that 11,600 of them are
       // vendored, or they will read a number about another team's code as a number about theirs.

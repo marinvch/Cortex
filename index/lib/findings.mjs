@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { join, posix } from "node:path";
-import { briefCandidates } from "./layers.mjs";
+import { briefCandidates, commitsIn } from "./layers.mjs";
 import { scan } from "../../core/scrub.js";
 import { MAX_TEXT_BYTES, scannedForSecrets, textSource } from "./repo-text.mjs";
 import { buildCoverage, testStem } from "./coverage.mjs";
@@ -125,15 +125,17 @@ function untestedAreas(index, { untested }) {
     if (!needsTest(f)) continue;
     const covered = !missing.has(f.path);
     const dir = f.path.includes("/") ? f.path.split("/").slice(0, -1).join("/") : ".";
-    if (!byDir.has(dir)) byDir.set(dir, { dir, code: 0, untested: 0, commits: 0, examples: [] });
+    if (!byDir.has(dir)) byDir.set(dir, { dir, code: 0, untested: 0, commits: 0, examples: [], missing: [] });
     const d = byDir.get(dir);
     d.code++;
     if (!covered) {
       d.untested++;
-      d.commits += f.commits;
+      d.missing.push(f);
       if (d.examples.length < 4) d.examples.push(f.path);
     }
   }
+
+  for (const d of byDir.values()) d.commits = commitsIn(index.stats, d.dir, d.missing);
 
   return {
     total: untested.length,
@@ -196,7 +198,7 @@ export function analyse(index, root, { text = textSource(root, { index }) } = {}
   const covered = codeCoverage(index, text);
   const missing = new Set(covered.untested);
   const tested = new Set(covered.testable.filter((p) => !missing.has(p)));
-  const briefs = briefCandidates(index.files, { tested }).filter((b) => !has(join(b.dir, "AGENTS.md")));
+  const briefs = briefCandidates(index.files, { tested, stats: index.stats }).filter((b) => !has(join(b.dir, "AGENTS.md")));
 
   // --- Context layer: the thing Cortex exists to manage -------------------------------------
   //

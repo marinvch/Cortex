@@ -254,3 +254,12 @@ test("a TypeScript declaration file is never an orphan candidate, and its neighb
   assert.ok(orphans.includes("src/pad.ts"));
   assert.ok(!orphans.includes("src/vite-env.d.ts"));
 });
+
+test("what a framework or a tool loads by name is not unreferenced", () => {
+  const paths = ["next.config.mjs", "postcss.config.js", "src/middleware.ts", "src/app/blog/[id]/page.tsx", "src/app/api/chat/route.ts", "src/lib/unused.ts"];
+  const left = (frameworks) => unimported({ files: paths.map((p) => file(p)), stack: { frameworks } }).map((f) => f.path);
+  assert.deepEqual(left(["next"]), ["src/lib/unused.ts"]);
+  assert.deepEqual(left([]), paths.slice(2), "a page is only a page where the framework is there");
+  const expo = unimported({ files: [file("app/sign-in.tsx"), file("components/old.tsx")], stack: { frameworks: ["expo"] } });
+  assert.deepEqual(expo.map((f) => f.path), ["components/old.tsx"]);
+});

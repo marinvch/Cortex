@@ -554,3 +554,25 @@ test("no git at all is distinguishable from no churn", () => {
   assert.equal(window, null, "null means there was nothing to ask");
   assert.equal(counts.size, 0);
 });
+
+test("a directory's commits are commits, not the sum of its files' counts", () => {
+  // Two commits over a real repo of 62 changed files read as "changed in 62 commits".
+  const root = gitRepo((r) => {
+    mkdirSync(join(r, "src", "ui"), { recursive: true });
+    for (let i = 0; i < 6; i++) writeFileSync(join(r, "src", "ui", `f${i}.js`), `export const a = ${i};\n`);
+  });
+  execFileSync("git", ["add", "-A"], { cwd: root });
+  execFileSync("git", ["commit", "-qm", "one"], { cwd: root });
+  writeFileSync(join(root, "src", "ui", "f0.js"), "export const a = 9;\n");
+  execFileSync("git", ["add", "-A"], { cwd: root });
+  execFileSync("git", ["commit", "-qm", "two"], { cwd: root });
+
+  const { counts, dirs } = hotspots(root);
+  assert.equal(counts.get("src/ui/f0.js"), 2);
+  assert.deepEqual([dirs.get("src"), dirs.get("src/ui")], [2, 2]);
+  const idx = buildIndex(root);
+  assert.deepEqual(idx.stats.dirCommits, { src: 2, "src/ui": 2 });
+  const [b] = briefCandidates(idx.files, { stats: idx.stats });
+  assert.equal(b.commits, 2);
+  assert.ok(b.reasons.includes("2 commits in the last three months"));
+});

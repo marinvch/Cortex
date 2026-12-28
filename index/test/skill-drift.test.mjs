@@ -356,3 +356,9 @@ test("no copy in .agents/skills is a choice, not drift", () => {
   const { root, index } = repo({ files: { "src/app.ts": "x" }, skills: { s: skill("Start at `src/app.ts`.") } });
   assert.deepEqual(skillDrift(root, index, { isIgnored: none }).drifted, []);
 });
+
+test("a path said not to be there is not drift, and the next path on the line still is", () => {
+  const { root, index } = (() => { const r = repo({ skills: { s: skill("There is no `prisma/migrations/`, so start at `src/gone.ts`.") } }); return r.root ? r : { root: r, index: { files: [] } }; })();
+  const cited = skillDrift(root, index, { isIgnored: none }).drifted.flatMap((d) => d.findings.map((f) => f.cited));
+  assert.deepEqual(cited, ["src/gone.ts"]);
+});

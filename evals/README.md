@@ -546,8 +546,8 @@ The next step the reading names is more repeats of these five tasks, before a se
 
 `node evals/harness/roles.mjs --run` compares the agent team with every role on the lead's model, and with the
 Tester and the Implementer on a cheaper one: two tasks, twice, eight paid sessions. `--dry` prints the plan.
-It has not been run. [ADR 0037](../docs/adr/0037-every-team-role-runs-on-the-sessions-model-until-a-split-is-measured.md)
-says what its result decides.
+On 2026-12-28 both passed 4 of 4, and the split cost 24.9% less. [ADR 0037](../docs/adr/0037-every-team-role-runs-on-the-sessions-model-until-a-split-is-measured.md)
+has the numbers and what they decide.
 
 ## What was tried and dropped
 

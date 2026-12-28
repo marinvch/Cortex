@@ -1,7 +1,7 @@
 # 0037. Every team role runs on the session's model until a split is measured
 
 **Date:** 2026-12-28
-**Status:** proposed · issue #725. The measurement it asks for has not been run.
+**Status:** accepted, under the maintainer's delegated approval of 2026-12-28 · issue #725
 
 ## Context
 
@@ -13,14 +13,14 @@ Anthropic's guidance now describes the split the rule prevents: the most capable
 well-scoped parts to a cheaper one. Our Implementer is such a part, since the plan names its files and a red test says
 when it is done. A team pays the lead's price for every role today.
 
-Nobody has measured whether a cheaper Implementer costs less here. It can cost more: two failed
+Nobody had measured whether a cheaper Implementer costs less here. It can cost more: two failed
 attempts and a second round of review are paid as well.
 
 ## Decision
 
 1. **The templates keep no `model:` key**, and the test stays. This is now the reason: a model name in a
-   committed file goes stale with the next release, in every repository that has it, and no measurement says the
-   split helps.
+   committed file goes stale with the next release, in every repository that has it, and the measured saving is
+   not large enough to pay for that.
 2. **A team that wants a split can make one**, by adding `model:` to its own copy in `.claude/agents/`. Cortex
    then sees an edited file and asks before it updates it, as for any other edit.
 3. **Raise effort before changing the model.** A role that does badly is given more effort first.
@@ -30,7 +30,18 @@ attempts and a second round of review are paid as well.
 
 ## Measured
 
-Not yet. A run is eight paid sessions, each stopped at 8 dollars, and is started by a person.
+On 2026-12-28, with Claude Code 2.1.358, on the harness's small shop repository. The lead was `claude-opus-5-6`, the
+cheaper model `claude-sonnet-5-6`, both at medium effort. All eight sessions counted, for $9.74 in all.
+
+| Task | Every role on the lead's model | Tester and Implementer on the cheaper one |
+|---|---|---|
+| `cancel` | passed 2 of 2 · $1.48, $1.60 | passed 2 of 2 · $1.16, $1.03 |
+| `revenue` | passed 2 of 2 · $1.26, $1.22 | passed 2 of 2 · $1.01, $0.98 |
+| Mean of a session | $1.39 | $1.04 |
+
+The split passed as many tasks and cost **24.9% less**. The line in decision 4 was written before the run and says a
+quarter, so the split is not offered. It is close, and the result is worth having: a team that adds the two
+`model:` lines by hand can expect a saving of about this size on tasks like these.
 
 ## Alternatives rejected
 
@@ -42,6 +53,7 @@ Not yet. A run is eight paid sessions, each stopped at 8 dollars, and is started
 
 ## Consequences
 
-- Teams go on paying the lead's price for every role until the run is done.
-- Eight sessions on one small repository can show a large difference and not a small one.
+- Teams that change nothing pay about a third more for a task like these than a split would cost them.
+- Eight sessions on one small repository do not settle a difference this close to the line, and both tasks were
+  easy enough that every session passed. Harder tasks, where a cheaper Implementer could fail, were not measured.
 - `roles.mjs` names two models. Both have to be brought up to date before a later run.

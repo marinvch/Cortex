@@ -17,9 +17,11 @@ this project now versions independently of any package manager (see `VERSION`).
   no model has been scored with it yet.
 - **What each agent guarantees** (#716): Claude Code, Copilot, Cursor, Codex and Gemini CLI against loading instructions
   once, hooks, approved commands and protected files. [Each cell](docs/reference/agent-guarantees.md) cites the vendor's page.
-- **Two proposed decisions, with no product code behind them.** ADR 0036 says how a shared MCP server over HTTP would sit
-  behind an organisation's sign-in (#720). ADR 0037 keeps every team role on one model until a split is measured (#725);
-  `evals/harness/roles.mjs` is that measurement, and it has not been run.
+- **A proposed decision, with no code behind it**: ADR 0036 says how a shared MCP server over HTTP would sit behind an
+  organisation's sign-in (#720).
+- **What a cheaper model for some team roles saves** (#725). With the Tester and the Implementer on a cheaper model, eight
+  sessions on one small repo passed as many tasks for 24.9% less. That is under the line set before the run, so the
+  roles stay on the session's model (ADR 0037). `evals/harness/roles.mjs` repeats the measurement.
 
 ### Fixed
 

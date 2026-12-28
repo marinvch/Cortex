@@ -5,6 +5,19 @@ this project now versions independently of any package manager (see `VERSION`).
 
 ## [Unreleased]
 
+### Security
+
+- **The guard no longer lets a deletion leave the repository through `cd`** (#778). `cd / && rm -rf home` passed, because a relative
+  path was taken to be inside the repo. It follows `cd`, `pushd` and `Set-Location` now, and refuses a relative target it cannot place.
+- On Linux, `rm -rf /work/APP/x` passed for a repo at `/work/app`. There the letter case counts now.
+- Without `jq`, a `\u` escape or input that was cut short passed. Both are refused.
+- To get this in a repository that has the guard, run `/setup-repo` again and accept the update of
+  `.claude/hooks/guard-irreversible.sh`.
+
+### Fixed
+
+- The guard refused an allowed deletion when the repository's own path has a space in it.
+
 ## [3.5.1] — 2026-12-28
 
 Found by setting up three real apps: a Next.js site, an Expo app and a RAG service.

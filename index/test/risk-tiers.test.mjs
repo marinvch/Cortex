@@ -173,3 +173,8 @@ test("--propose prints rows and writes nothing", () => {
   assert.deepEqual(tree(root), before);
   assert.equal(cli("cortex-tiers.mjs", root, "--propose").status, 2);
 });
+
+test("a sign-in screen and the Prisma schema are proposed at tier 3", () => {
+  const rows = proposeTiers(indexed(["app/sign-in.tsx", "app/home.tsx", "prisma/schema.prisma", "config/schema.json"]));
+  assert.deepEqual(rows.filter((r) => r.tier === 3).map((r) => [r.glob, r.reason]), [["app/sign-in.tsx", "sign-in code"], ["prisma/schema.prisma", "the database schema"]]);
+});

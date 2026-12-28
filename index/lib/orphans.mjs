@@ -49,15 +49,30 @@ import { textSource } from "./repo-text.mjs";
 // compiler, so "unreferenced" is the wrong word for it either way (#548).
 const DECLARATION_ONLY = /(^|\/)(package|module)-info\.java$|\.d\.[cm]?ts$/;
 
+// A framework or a tool loads these by their name and place, so nothing imports them. In three real
+// repositories every file the finding listed was one of them, or most were: `next.config.mjs`,
+// `src/middleware.ts`, the routes of an Expo Router app.
+const TOOL_CONFIG = /(^|\/)[\w.-]+\.config\.[cm]?[jt]s$/;
+const BY_FRAMEWORK = {
+  next: /(^|\/)(middleware|proxy|instrumentation(-client)?|mdx-components)\.[jt]sx?$|(^|\/)app\/(.*\/)?(page|layout|template|loading|error|global-error|not-found|forbidden|unauthorized|default|route|sitemap|robots|manifest|(opengraph|twitter)-image|icon|apple-icon)\d*\.[jt]sx?$|^(.*\/)?pages\/.*\.[jt]sx?$/,
+  expo: /^(.*\/)?app\/.*\.[jt]sx?$/,
+};
+
+function loadedByName(path, frameworks) {
+  return TOOL_CONFIG.test(path) || Object.entries(BY_FRAMEWORK).some(([id, re]) => frameworks.includes(id) && re.test(path));
+}
+
 /** Candidates by the import graph alone — the old definition, kept separate so it stays testable. */
 export function unimported(index) {
   const blind = blindLanguageSet(index);
+  const frameworks = index.stack?.frameworks ?? [];
   return index.files.filter(
     (f) =>
       f.category === "code" &&
       !f.isTest &&
       !f.isEntry &&
       !DECLARATION_ONLY.test(f.path) &&
+      !loadedByName(f.path, frameworks) &&
       !blind.has(f.lang) &&
       (f.inbound ?? 0) === 0 &&
       (f.imports ?? []).length === 0,

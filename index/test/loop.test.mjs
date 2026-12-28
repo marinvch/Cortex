@@ -2229,3 +2229,26 @@ test("the row's command creates the template, or adds to the team's own and chan
   assert.match(readFileSync(`${root}/.github/pull_request_template.md`, "utf8"), /Verified by a person, and how:\*\* <!--[^>]*An agent leaves it empty/);
   rmSync(root, { recursive: true, force: true });
 });
+
+test("`expo lint` with no ESLint in the manifest installs it, so it is never offered as a check", () => {
+  const read = (extra) => {
+    const root = repo(({ put }) => put("package.json", JSON.stringify({ scripts: { lint: "expo lint" }, ...extra })));
+    try { return { lint: detectCommands(root).lint, state: readLoopState(root) }; } finally { rmSync(root, { recursive: true, force: true }); }
+  };
+  const bare = read({});
+  assert.equal(bare.lint, null);
+  assert.equal(bare.state.fastCheck, null);
+  assert.equal(read({ devDependencies: { eslint: "9" } }).lint, "npm run lint");
+});
+
+test("TypeScript with no typecheck script is checked with the compiler, and that is never an allow rule", () => {
+  const read = (tsconfig, scripts = { lint: "eslint ." }) => {
+    const root = repo(({ put }) => { put("package.json", JSON.stringify({ scripts, devDependencies: { typescript: "5" } })); put("tsconfig.json", tsconfig); });
+    try { return readLoopState(root); } finally { rmSync(root, { recursive: true, force: true }); }
+  };
+  const s = read("{}");
+  assert.deepEqual(s.fastCheck, { command: "npx tsc --noEmit", kind: "typecheck" });
+  assert.ok(!JSON.stringify(s.safeToRun ?? s).includes('"command":"npx tsc --noEmit","kind":"typecheck","source"'));
+  assert.equal(read('{ "files": [], "references": [{ "path": "./a" }] }').fastCheck.kind, "lint", "a solution file checks nothing");
+  assert.equal(read("{}", { typecheck: "tsc -b" }).fastCheck.command, "npm run typecheck");
+});

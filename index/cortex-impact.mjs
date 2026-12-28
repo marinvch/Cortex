@@ -84,6 +84,9 @@ const { root, args, paths, index, indexPath } = openTarget(process.argv.slice(2)
 const depth = args.depth === null ? Infinity : Number(args.depth);
 const comparing = args.against !== null || args.againstRef !== null;
 
+// `cortex-impact.mjs . src/a.ts`, as its sibling commands take the root first. The root is not a changed file.
+if (paths.length > 1 && paths[0] === ".") paths.shift();
+
 if (args.symbol !== null) {
   if (paths.length || args.staged || args.since !== null || comparing || args.size || args.depth !== null) {
     // One question at a time: the callers of one function, not of a change set.

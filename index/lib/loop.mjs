@@ -385,7 +385,15 @@ function npmCommands(root, text) {
   const declared = (n) => typeof scripts[n] === "string" && scripts[n].trim();
   for (const [kind, names] of Object.entries(NPM_SCRIPTS)) {
     let hit;
-    if (kind === "lint") hit = lintScript(scripts, declared);
+    if (kind === "lint") {
+      hit = lintScript(scripts, declared);
+      // `expo lint` with no ESLint in the manifest is an installer: on a real app it added 212 packages,
+      // rewrote package.json and the lockfile, and exited 0. That is not a check to offer or to allow.
+      if (hit && /\bexpo\s+lint\b/.test(scripts[hit]) && !["dependencies", "devDependencies"].some((k) => pkg[k]?.eslint)) {
+        notes.lint = `the \`${hit}\` script (\`${scripts[hit].trim()}\`) installs ESLint and edits package.json the first time it runs, and ESLint is not a dependency here, so it is not used as a check`;
+        hit = null;
+      }
+    }
     else if (kind === "test") {
       const t = testScript(scripts, declared);
       hit = t.hit;
@@ -467,7 +475,7 @@ function commandsWithNotes(root) {
 // typecheck where the repo declares one, else the linter the commands above found. Never the test
 // suite; that runs at task completion. Declared, never assumed, like every command here: a Makefile
 // `typecheck` target first, as it wraps the tools, then a package.json script by one of the names
-// typecheck goes by. A script that watches (`tsc --watch`) is passed over, because it never returns.
+// typecheck goes by, then `tsc` itself where TypeScript is a dependency. A script that watches (`tsc --watch`) is passed over, because it never returns.
 // A script named `tsc` is not one of them: it is usually the build (`tsc -b`), and running a build
 // after every turn is not a fast check.
 const TYPECHECK_SCRIPTS = ["typecheck", "type-check", "check-types"];
@@ -488,6 +496,12 @@ function detectFastCheck(root, commands) {
     } catch {
       // A manifest that does not parse declares nothing; the linter below may still be known.
     }
+  }
+  // TypeScript with no script for it: the compiler is a dependency and tsconfig.json says what to check.
+  // A solution file (`references`, or an empty `files`) checks nothing under `--noEmit`, so it is not one.
+  const tsconfig = read(root, "tsconfig.json");
+  if (text && tsconfig && /"typescript"\s*:/.test(text) && !/"references"\s*:|"files"\s*:\s*\[\s*\]/.test(tsconfig)) {
+    return { command: "npx tsc --noEmit", kind: "typecheck" };
   }
   return commands.lint ? { command: commands.lint, kind: "lint" } : null;
 }
@@ -630,7 +644,7 @@ export function safeToRunCommands(root) {
   const { commands } = commandsWithNotes(root);
   const fast = detectFastCheck(root, commands);
   const seed = [["test", commands.test], ["lint", commands.lint], ["build", commands.build]];
-  if (fast?.kind === "typecheck") seed.push(["typecheck", fast.command]);
+  if (fast?.kind === "typecheck" && !fast.command.startsWith("npx ")) seed.push(["typecheck", fast.command]);
   for (const [kind, command] of seed) {
     if (!command) continue;
     const source = sourceOf(command);

@@ -9,6 +9,15 @@
 // and the worst case is what happened before. `mcp/server.js` does not import this. It stays up, and a client
 // that stops reading must not stop it.
 
+// A reader may stop early: `cortex-findings.mjs . | head -3`. The write then fails with EPIPE, and without a
+// listener that is a crash with a stack trace. The reader has what it wanted, so the command goes on and ends
+// with its own exit code. Any other error is still thrown.
+for (const stream of [process.stdout, process.stderr]) {
+  stream.on("error", (e) => {
+    if (e.code !== "EPIPE") throw e;
+  });
+}
+
 if (process.platform !== "win32") {
   for (const stream of [process.stdout, process.stderr]) stream._handle?.setBlocking?.(true);
 }

@@ -9,7 +9,7 @@
 //
 // `index.routes` has a second reader since #621: `lib/contract.mjs` turns one repo's handlers and
 // calls into the contract it publishes to a team-brain. Handlers come from Spring, and since #621
-// from Express-style routers, NestJS decorators and FastAPI/Flask decorators; calls from JS/TS and,
+// from Express-style routers, Next.js route files, NestJS decorators and FastAPI/Flask decorators; calls from JS/TS and,
 // since #621, Python's `requests`/`httpx`/client objects. One detector — the contract does not keep
 // a second.
 //
@@ -830,6 +830,50 @@ function jsHandlers(file, scan, at, rows, unread) {
   }
 }
 
+// Next.js: the file's place is the path. `app/**/route.ts` exports one function for each verb it
+// serves, and `pages/api/**` has one default export that serves them all.
+const APP_ROUTE = /(?:^|\/)app\/((?:.*\/)?)route\.[cm]?[jt]sx?$/;
+const PAGES_API = /(?:^|\/)pages\/(api(?:\/.*)?)\.[cm]?[jt]sx?$/;
+const EXPORTED_VERB = /^export\s+(?:(?:async\s+)?function\s*\*?\s*|(?:const|let|var)\s+)(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\b/gm;
+const EXPORTED_LIST = /^export\s+(?:const\s*)?\{([^}]*)\}/gm;
+
+/** `shop/(sale)/[id]/` → `/shop/{id}`; null for a folder Next.js does not route. */
+function folderPath(folders) {
+  const segs = [];
+  for (const seg of folders.split("/").filter(Boolean)) {
+    if (seg.startsWith("_") || /^\(\.+\)/.test(seg)) return null; // private, or an intercepted route
+    if (seg.startsWith("@") || /^\(.*\)$/.test(seg)) continue; // a slot or a group adds no segment
+    const rest = /^\[{1,2}\.\.\.([\w$-]+)\]{1,2}$/.exec(seg);
+    const one = /^\[([\w$-]+)\]$/.exec(seg);
+    segs.push(rest ? `{*${rest[1].replace(/\W/g, "")}}` : one ? `{${one[1]}}` : seg);
+  }
+  return `/${segs.join("/")}`;
+}
+
+function nextHandlers(file, scan, at, rows) {
+  const { code, mask } = scan;
+  const app = APP_ROUTE.exec(file);
+  const pages = app ? null : PAGES_API.exec(file);
+  if (!app && !pages) return;
+  const raw = folderPath(app ? app[1] : pages[1].replace(/(^|\/)index$/, ""));
+  if (raw === null) return;
+  const path = normalizeRoutePath(stripWildcards(raw));
+  const add = (index, method, name) => rows.push({ file, line: at(index), method, path, raw, name });
+  if (pages) {
+    const m = [...code.matchAll(/^export\s+(?:default\b|\{[^}]*\bdefault\b[^}]*\})/gm)].find((x) => !mask[x.index]);
+    if (m) add(m.index, "ANY", (code.slice(m.index).match(/^export\s+default\s+(?:async\s+)?(?:function\s+)?(?!async\b|function\b)([\w$]+)/) ?? [])[1] ?? null);
+    return;
+  }
+  for (const m of code.matchAll(EXPORTED_VERB)) if (!mask[m.index]) add(m.index, m[1], m[1]);
+  for (const m of code.matchAll(EXPORTED_LIST)) {
+    if (mask[m.index]) continue;
+    for (const item of m[1].split(",")) {
+      const name = item.trim().split(/\s+as\s+|\s*:\s*/).pop();
+      if (/^(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$/.test(name)) add(m.index, name, name);
+    }
+  }
+}
+
 // NestJS: `@Controller("items")` on the class, `@Get(":id")` on the method. A literal, an array of
 // literals, or `{ path }`; anything else is counted in `unread.handlers`.
 const NEST = /@(Controller|Get|Post|Put|Patch|Delete|Head|Options|All)\s*\(/g;
@@ -1525,6 +1569,7 @@ export function extractRoutes(files, read, resolve = null) {
       jsGatewayObjects(f.path, scan, at, routes.gateways);
       jsProxyMounts(f.path, scan, at, routes.gateways);
       jsHandlers(f.path, scan, at, routes.handlers, routes.unread);
+      nextHandlers(f.path, scan, at, routes.handlers);
       nestHandlers(f.path, scan, at, nest, routes.unread);
       if (resolve) jsMounts(f.path, scan, at, rawMounts);
       for (const g of scan.code.matchAll(/\.\s*setGlobalPrefix\s*\(/g)) {

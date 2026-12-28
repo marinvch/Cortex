@@ -45,6 +45,20 @@ const SIGNALS = [
   { id: "stripe", label: "Stripe", kind: "service", dep: "stripe", manifest: "package.json" },
   { id: "nextauth", label: "NextAuth", kind: "service", dep: "next-auth", manifest: "package.json" },
 
+  // Each of these holds a boundary an edit can open: who is signed in, what a caller may reach, whose
+  // file it is.
+  { id: "kinde", label: "Kinde", kind: "service", dep: "@kinde-oss/kinde-auth-nextjs", manifest: "package.json" },
+  { id: "uploadthing", label: "UploadThing", kind: "service", dep: "uploadthing", manifest: "package.json" },
+  { id: "trpc", label: "tRPC", kind: "framework", dep: "@trpc/server", manifest: "package.json" },
+
+  // --- AI ----------------------------------------------------------------------------------------
+  // A kind of its own: an app that retrieves text and puts it in a prompt has rules no web framework
+  // has. The rows are what was seen in a real project, like every other row here.
+  { id: "openai", label: "OpenAI", kind: "ai", dep: "openai", manifest: "package.json" },
+  { id: "aiSdk", label: "AI SDK", kind: "ai", dep: "ai", manifest: "package.json" },
+  { id: "langchain", label: "LangChain", kind: "ai", dep: "langchain", manifest: "package.json" },
+  { id: "pinecone", label: "Pinecone", kind: "ai", dep: "@pinecone-database/pinecone", manifest: "package.json" },
+
   // --- test runners ----------------------------------------------------------------------------
   { id: "vitest", label: "Vitest", kind: "test", dep: "vitest", manifest: "package.json" },
   { id: "jest", label: "Jest", kind: "test", dep: "jest", manifest: "package.json" },
@@ -258,6 +272,7 @@ export function detectStack(files, readText) {
     frameworks: by("framework"),
     data: by("data"),
     services: by("service"),
+    ai: by("ai"),
     test: by("test"),
     delivery: by("delivery"),
     // The manifests actually present, so a downstream reader can say "no manifest found" honestly

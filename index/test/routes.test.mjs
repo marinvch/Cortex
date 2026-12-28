@@ -498,3 +498,35 @@ test("a workspace is every git repo directly under a directory, team-brains excl
   assert.deepEqual(workspaceRepos(ws).map((r) => r.name), ["a-web", "b-api"]);
   assert.deepEqual(workspaceRepos(join(ws, "does-not-exist")), []);
 });
+
+// --- Next.js ----------------------------------------------------------------------------------------
+
+const nextRoutes = (map) => extractRoutes(Object.keys(map).map((path) => ({ path, isTest: false })), (p) => map[p]).handlers.map((h) => `${h.method} ${h.path} ${h.file}:${h.line}`);
+
+test("a Next.js route file serves one method for each verb it exports, at the path of its folder", () => {
+  assert.deepEqual(nextRoutes({
+    "src/app/api/chat/route.ts": "import x from 'x'\nexport async function POST(req: Request) {}\nexport const GET = async () => {}\n",
+    "app/(shop)/orders/[id]/route.js": "export function DELETE() {}\n",
+    "apps/web/app/api/auth/[...all]/route.ts": "const handler = 1\nexport { handler as GET, handler as POST }\n",
+    "src/app/api/hook/route.ts": "export const { GET, POST } = createRouteHandler({})\n",
+  }), [
+    "DELETE /orders/{} app/(shop)/orders/[id]/route.js:1",
+    "GET /api/auth apps/web/app/api/auth/[...all]/route.ts:2",
+    "POST /api/auth apps/web/app/api/auth/[...all]/route.ts:2",
+    "POST /api/chat src/app/api/chat/route.ts:2",
+    "GET /api/chat src/app/api/chat/route.ts:3",
+    "GET /api/hook src/app/api/hook/route.ts:1",
+    "POST /api/hook src/app/api/hook/route.ts:1",
+  ]);
+});
+
+test("a page, a private folder and a commented export are not handlers; pages/api serves every method", () => {
+  assert.deepEqual(nextRoutes({
+    "app/page.tsx": "export default function Page() {}\n",
+    "app/_lib/route.ts": "export function GET() {}\n",
+    "app/api/x/route.ts": "/*\nexport function GET() {}\n*/\n",
+    "lib/route.ts": "export function GET() {}\n",
+    "pages/api/users/[id].ts": "export default async function handler(req, res) {}\n",
+    "pages/api/index.ts": "export default handler\n",
+  }), ["ANY /api/users/{} pages/api/users/[id].ts:1", "ANY /api pages/api/index.ts:1"].sort((a, b) => a.split(" ")[2] < b.split(" ")[2] ? -1 : 1));
+});

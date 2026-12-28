@@ -23,7 +23,7 @@ import { findSections } from "./section.mjs";
 import { normalizeChangedPath } from "./changed.mjs";
 import { categoryOf, detectLanguage, isTestData } from "./langs.mjs";
 import { extractImports } from "./imports.mjs";
-import { TOOLING_DIRS } from "./layers.mjs";
+import { TOOLING_DIRS, commitsIn } from "./layers.mjs";
 import { byText } from "./order.mjs";
 import { readTextFile } from "../../core/read-text.js";
 
@@ -219,6 +219,8 @@ export function riskLines(risk) {
 
 const AREAS = [
   { what: "authentication or security code", names: /^(auth|authn|authz|authentication|authorization|oauth2?|sso|security|permissions|iam|crypto)$/i, kinds: ["code"] },
+  { what: "sign-in code", names: /^(sign-?in|sign-?up|log-?in|register)$/i, kinds: ["code"] },
+  { what: "the database schema", names: /^schema$/i, kinds: ["config"], ext: /\.prisma$/i },
   { what: "database migrations", names: /^(migrations?|migrate)$/i, kinds: ["code", "schema"] },
   { what: "infrastructure as code", names: /^(terraform|infra|infrastructure|k8s|kubernetes|helm|pulumi|ansible|cloudformation)$/i, kinds: null },
 ];
@@ -256,10 +258,10 @@ export function proposeTiers(index, { text = null, untested = null } = {}) {
     const stem = parts.at(-1).split(".")[0];
     let hit = false;
     for (const a of AREAS) {
-      if (a.kinds && !a.kinds.includes(cat)) continue;
+      if ((a.kinds && !a.kinds.includes(cat)) || (a.ext && !a.ext.test(f.path))) continue;
       const at = parts.slice(0, -1).findIndex((p) => a.names.test(p));
       if (at !== -1) add(`${parts.slice(0, at + 1).join("/")}/**`, 3, a.what, f.path);
-      else if (a.kinds?.[0] === "code" && a.kinds.length === 1 && a.names.test(stem)) add(f.path, 3, a.what, f.path);
+      else if (a.kinds?.length === 1 && a.names.test(stem)) add(f.path, 3, a.what, f.path);
       else continue;
       hit = true;
       break;
@@ -282,11 +284,12 @@ export function proposeTiers(index, { text = null, untested = null } = {}) {
     if (categoryOf(f.lang ?? detectLanguage(f.path)) !== "code") continue;
     const top = f.path.includes("/") ? `${f.path.split("/")[0]}/**` : `/${f.path}`;
     if (rows.has(top)) continue; // proposed at tier 3 already
-    const a = areas.get(top) ?? { glob: top, code: 0, untested: 0, commits: 0 };
+    const a = areas.get(top) ?? { glob: top, code: 0, untested: 0, missing: [] };
     a.code++;
-    if (untested?.has(f.path)) { a.untested++; a.commits += f.commits ?? 0; }
+    if (untested?.has(f.path)) { a.untested++; a.missing.push(f); }
     areas.set(top, a);
   }
+  for (const a of areas.values()) a.commits = commitsIn(index.stats, a.glob.replace(/\/\*\*$/, ""), a.missing);
   const mid = [...areas.values()].sort((a, b) => b.commits - a.commits || b.code - a.code || byText(a.glob, b.glob)).slice(0, AREA_ROWS).map((a) => {
     const churny = a.untested > 0 && a.commits > CHURN;
     return {

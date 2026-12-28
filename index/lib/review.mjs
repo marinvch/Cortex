@@ -156,7 +156,11 @@ export function reviewContext(index, changed, { readText = () => null } = {}) {
 // stale — and unlike the `stale` pass above, this needs no diff: the file the document names is
 // gone, so no change can ever touch it and seed the check. That is the exact shape of the failure
 // this module's header cites (`mcp/lib/scrub.js`), and the shape the diff-driven pass cannot see.
-export const CITATION_IN_CODE = /`([\p{L}\p{M}\p{N}_.\/-]+)`/gu;
+//
+// Brackets, parentheses and `@` are folder names in file-based routing: `app/blog/[id]/page.tsx`,
+// `app/(shop)/cart/page.tsx`, `app/@modal/page.tsx`. A path may not start with `@`, because that is a
+// package or an import alias.
+export const CITATION_IN_CODE = /`((?!@)[\p{L}\p{M}\p{N}_.\/\-[\]()@]+)`/gu;
 export const CITATION_IN_LINK = /\]\(([^)\s]+)\)/g;
 
 /** Paths that are absent by design rather than by drift. */

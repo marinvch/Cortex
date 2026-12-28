@@ -224,3 +224,9 @@ test("every candidate declares its paths the same way, so the table stays enumer
     assert.equal(typeof c.paths, "function", `${c.id} declares paths(s), even if it returns []`);
   }
 });
+
+test("a retrieval pipeline and Kinde each get their skill", () => {
+  assert.ok(ids(proposeSkills(ix({ ai: ["langchain", "pinecone"] }))).includes("change-retrieval"));
+  assert.ok(!ids(proposeSkills(ix({ ai: ["openai"] }))).includes("change-retrieval"), "a model call alone retrieves nothing");
+  assert.ok(ids(proposeSkills(ix({ services: ["kinde"] }))).includes("check-auth"));
+});

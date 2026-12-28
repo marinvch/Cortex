@@ -149,7 +149,7 @@ function briefFor(a, briefPaths, rootBrief) {
   return { own, inherits, root: false };
 }
 
-function buildStructure(files, areas, colorOf, { tested, labels }) {
+function buildStructure(files, areas, colorOf, { tested, labels, stats }) {
   const paths = new Set(files.map((f) => f.path));
   const byPath = new Map(files.map((f) => [f.path, f]));
   const briefs = files.filter((f) => f.path.endsWith("/AGENTS.md")).map((f) => f.path).sort();
@@ -158,7 +158,7 @@ function buildStructure(files, areas, colorOf, { tested, labels }) {
   // The command a missing brief names is the one the findings report would offer: the same
   // ranking, so the tab cannot suggest a brief for a one-file directory or for `.claude/` while the
   // report, reading the same index, says no such thing.
-  const candidates = new Set(briefCandidates(files, { tested }).map((c) => c.dir).filter((d) => !briefPaths.has(`${d}/AGENTS.md`)));
+  const candidates = new Set(briefCandidates(files, { tested, stats }).map((c) => c.dir).filter((d) => !briefPaths.has(`${d}/AGENTS.md`)));
   const area = (a) => {
     const own = (a.paths ?? []).map((p) => byPath.get(p)).filter(Boolean);
     const brief = briefFor(a, briefPaths, rootBrief);
@@ -378,7 +378,7 @@ export function buildView(index, root, opts = {}) {
         .map((f) => ({ path: f.path, commits: f.commits ?? 0, lines: f.lines ?? 0, tested: tested.has(f.path) }))
     : [];
 
-  const structure = buildStructure(files, index.areas ?? [], colorOf, { tested, labels });
+  const structure = buildStructure(files, index.areas ?? [], colorOf, { stats: index.stats, tested, labels });
   const briefOf = new Map(structure.areas.map((a) => [a.name, a]));
   const byPath = new Map(files.map((f) => [f.path, f]));
   const areaCards = (index.areas ?? []).map((a) => {

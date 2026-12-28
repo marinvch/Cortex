@@ -52,7 +52,15 @@ export function inferAreas(files) {
  * 20 of its 30 files (#460). An area is untested when it holds no test AND no test was found for
  * any of its code, wherever that test lives.
  */
-export function briefCandidates(files, { minFiles = 5, tested = null } = {}) {
+/**
+ * Commits that touched `dir`, each counted once. `files` are its indexed files: an index written before
+ * the per-directory count, and the repo's root, fall back to the busiest file, which can only be too low.
+ */
+export function commitsIn(stats, dir, files) {
+  return stats?.dirCommits?.[dir] ?? files.reduce((n, f) => Math.max(n, f.commits || 0), 0);
+}
+
+export function briefCandidates(files, { minFiles = 5, tested = null, stats = null } = {}) {
   const byDir = new Map();
   for (const f of files) {
     // A scoped brief is context an agent loads before touching an area. Nobody touches vendored
@@ -67,15 +75,16 @@ export function briefCandidates(files, { minFiles = 5, tested = null } = {}) {
     // briefed on its own briefing. The viewer suggested exactly that on a real repo.
     if (TOOLING_DIRS.has(parts[0])) continue;
     const dir = TRANSPARENT.has(parts[0]) && parts.length > 2 ? `${parts[0]}/${parts[1]}` : parts[0];
-    if (!byDir.has(dir)) byDir.set(dir, { dir, files: 0, code: 0, tests: 0, tested: 0, lines: 0, hot: 0 });
+    if (!byDir.has(dir)) byDir.set(dir, { dir, files: 0, code: 0, tests: 0, tested: 0, lines: 0, hot: 0, all: [] });
     const d = byDir.get(dir);
     d.files++;
     d.lines += f.lines || 0;
     if (f.category === "code") d.code++;
     if (f.isTest) d.tests++;
     else if (f.category === "code" && tested?.has(f.path)) d.tested++;
-    if (f.commits) d.hot += f.commits;
+    d.all.push(f);
   }
+  for (const d of byDir.values()) d.hot = commitsIn(stats, d.dir, d.all);
 
   const out = [];
   for (const d of byDir.values()) {
@@ -85,7 +94,7 @@ export function briefCandidates(files, { minFiles = 5, tested = null } = {}) {
     if (d.code >= 15) reasons.push(`${d.code} code files — large enough to need its own context`);
     else reasons.push(`${d.code} code files`);
     if (untested) reasons.push("no tests in this area — invariants live only in prose");
-    if (d.hot > 0) reasons.push(`${d.hot} recent commits — actively changing`);
+    if (d.hot > 0) reasons.push(`${d.hot} commit${d.hot === 1 ? "" : "s"}${stats?.churnWindow === "all history" ? " in its whole history" : " in the last three months"}`);
     if (d.lines > 3000) reasons.push(`${d.lines} lines`);
     out.push({
       dir: d.dir,

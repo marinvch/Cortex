@@ -9,7 +9,7 @@
 
 Before you say a change is done, run each build, test and lint command listed in
 `AGENTS.md` § Running it. The build finishes with no error, every test passes with none skipped to get
-there, and lint prints no warnings.
+there, and lint reports nothing that it did not report before your change.
 
 "Done" means these ran and passed in this session, with their output shown — not that the edit
 was made. A red test is information about the code; change the code until it is green, and leave

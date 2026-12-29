@@ -56,7 +56,10 @@ if (args.offers) {
 }
 
 const st = index.stack;
-if (!st || !st.manifests?.length) {
+if (st && !st.manifests?.length && st.languages?.length) {
+  console.log(`No dependency manifest found. ${labelsFor(st.languages).join(" · ")} is read from the files alone, so no framework,`);
+  console.log("test runner or command is known. Add a requirements.txt or pyproject.toml, or write skills by hand.");
+} else if (!st || !st.manifests?.length) {
   console.log("No dependency manifest found, so the stack is unknown and nothing stack-specific can");
   console.log("be proposed honestly. Add a package.json / pyproject.toml / go.mod, or write skills by hand.");
 }

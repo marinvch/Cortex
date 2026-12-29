@@ -493,9 +493,8 @@ if (r.stale.length) {
     for (const m of s.mentions.slice(0, 4)) console.log(`      :${m.line}  ${m.text}`);
     if (s.total > s.mentions.slice(0, 4).length) console.log(`      ...`);
   }
-  console.log(`\nA mention is not a defect — it is where one would hide. This repo has shipped`);
-  console.log(`"Coverage uses two signals" while it used three, and a pointer to mcp/lib/scrub.js`);
-  console.log(`months after scrub moved to core/. Neither broke a test; both misled the next reader.`);
+  console.log(`\nA mention is not a defect — it is where one would hide. A sentence the change made wrong`);
+  console.log(`breaks no test, and it misleads the next reader.`);
 } else {
   console.log(`\nNo context document names any of these files.`);
   console.log(`That is not proof the docs are still right — only that none of them says the file's`);

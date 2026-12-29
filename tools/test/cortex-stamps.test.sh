@@ -171,6 +171,13 @@ assert_eq "" "$(git -C "$WORK/ign-dir" status --porcelain)" "nothing git can see
 out="$(node "$STAMPS" "$WORK/ign-dir" --templates "$TPL" 2>&1)"
 assert_contains "$out" "is ignored by .gitignore:1" "status repeats the warning while it holds"
 
+# The stamped file itself can be the hidden one: a team that ignores .claude/ shares nothing it holds (#777).
+rm -rf "$WORK/ign-claude"; mkrepo "$WORK/ign-claude"
+printf '.claude/\n' > "$WORK/ign-claude/.gitignore"
+out="$(node "$REPO_ROOT/index/cortex-stamps.mjs" stamp "$WORK/ign-claude" .claude/hooks/log-refusal.sh loop/log-refusal.sh 2>&1)"; rc=$?
+assert_eq "0" "$rc" "an ignored target is still stamped"
+assert_contains "$out" ".claude/hooks/log-refusal.sh is ignored by .gitignore:1" "and the rule that hides it is named"
+
 # Before any record exists, --json already says the one it would write is ignored — so a first
 # /setup-repo can offer the fix inside its single confirmation rather than after the write.
 ign "$WORK/ign-first" ".cortex/"

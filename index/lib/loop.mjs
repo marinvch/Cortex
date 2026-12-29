@@ -1108,7 +1108,7 @@ export const LOOP_ARTIFACTS = [
       const what = named([...s.stack.languages, ...s.stack.frameworks]);
       if (!s.stack.manifests.length) {
         return s.indexed
-          ? "no dependency manifest found, so the brief has to be written from the interview"
+          ? `${what ? `${what}, by its files — ` : ""}no dependency manifest found, so the brief has to be written from the interview`
           : "no index yet, so the stack is unread rather than absent";
       }
       const where = byNearness(s.stack.manifests).slice(0, 2).join(", ");

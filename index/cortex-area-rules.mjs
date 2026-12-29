@@ -14,7 +14,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { AREA_RULE_TEMPLATE, areaRules, ruleValues, scopedBriefs } from "./lib/area-rules.mjs";
 import { openTarget } from "./lib/open.mjs";
-import { StampRefused, TEMPLATES_DIR, runningCortex, stampFile } from "./lib/stamps.mjs";
+import { STAMPS_REL, StampRefused, TEMPLATES_DIR, ignoredAdvice, ignoredFiles, runningCortex, stampFile } from "./lib/stamps.mjs";
 
 const { root, args } = openTarget(process.argv.slice(2), {
   usage: "usage: node index/cortex-area-rules.mjs [root] [--write | --json]",
@@ -47,6 +47,8 @@ if (args.write) {
     }
   }
 }
+// Asked before a write too, so the rule that hides the files is known while the answer can still be no.
+const hidden = ignoredFiles(root, args.write ? (written.length ? [...written, STAMPS_REL] : []) : state.missing.map((r) => r.path));
 for (const r of state.served) console.log(`  has one   ${r.brief}`);
 for (const p of written) console.log(`  wrote     ${p}`);
 if (!args.write) for (const r of state.missing) console.log(`  missing   ${r.brief} → ${r.path}`);
@@ -54,5 +56,7 @@ for (const r of state.unfit) console.log(`  by hand   ${r.brief}: a rule cannot 
 for (const m of refused) console.log(`  refused   ${m}`);
 if (!state.served.length && !state.missing.length && !state.unfit.length) console.log("No scoped brief here needs a rule: there is none, or Claude Code reads them by itself.");
 else if (!args.write) console.log(state.missing.length ? "Nothing was written. --write adds the missing ones." : "Nothing is missing.");
-else if (written.length) console.log("Commit them with .cortex/stamps.json. They load in the next session.");
+else if (written.length && !hidden.length) console.log(`Commit them with ${STAMPS_REL}. They load in the next session.`);
+else if (written.length) console.log("They load in the next session, on this machine.");
+if (hidden.length) console.log(`Warning: ${ignoredAdvice(hidden)}`);
 process.exitCode = refused.length ? 3 : 0;

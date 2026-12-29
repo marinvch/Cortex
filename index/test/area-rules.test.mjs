@@ -61,6 +61,23 @@ test("a rules file the team wrote is never replaced, and the others are still wr
   assert.ok(existsSync(join(root, rulePath("src/billing"))));
 });
 
+test("files git ignores are never called ready to commit, and the rule that hides them is named", () => {
+  const root = repo({ ...BASE, ".gitignore": "node_modules/\n.claude/\n" });
+  assert.equal(spawnSync("git", ["init", "-q", root]).status, 0);
+  assert.match(run(root).stdout, /Warning: 2 of these files are ignored by \.gitignore:2 \(\.claude\/\)/, "said before anything is written");
+  const wrote = run(root, "--write");
+  assert.equal(wrote.status, 0, wrote.stderr);
+  assert.match(wrote.stdout, /ignored by \.gitignore:2/);
+  assert.doesNotMatch(wrote.stdout, /Commit them/);
+
+  writeFileSync(join(root, ".gitignore"), "node_modules/\n");
+  mkdirSync(join(root, "docs"));
+  writeFileSync(join(root, "docs/AGENTS.md"), "# docs\n");
+  const clean = run(root, "--write").stdout;
+  assert.match(clean, /Commit them with \.cortex\/stamps\.json/);
+  assert.doesNotMatch(clean, /Warning/);
+});
+
 test("a team's own rule that imports the brief serves the area", () => {
   const root = repo({ ...BASE, ".claude/rules/pay.md": "@../../src/billing/AGENTS.md\n", ".claude/rules/w.md": "See `@../../web/AGENTS.md`.\n" });
   const s = JSON.parse(run(root, "--json").stdout);

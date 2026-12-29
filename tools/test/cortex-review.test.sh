@@ -48,12 +48,16 @@ assert_eq "src/lib/AGENTS.md" "$first" "the nearest brief is listed first"
 # This is the finding the author cannot see: the code looks right, and the sentence describing it
 # lives in another file. The fixture's AGENTS.md says "two signals" about the file being changed.
 assert_contains "$out" "NAME something this change touched" "documents naming the file are surfaced"
-# Assert the RENDERED mention — ":<line>  <text>" — not just the phrase. The footer quotes
+# Assert the RENDERED mention — ":<line>  <text>" — not just the phrase. The footer once quoted
 # "Coverage uses two signals" as a cautionary example, so a bare phrase match passed even with the
 # line text deleted from the output entirely. A guard that matches the tool's own prose guards
 # nothing.
 assert_contains "$out" ":3  Coverage uses two signals" "the line itself is quoted, with its number"
 assert_contains "$out" "docs/adr/0001-a-decision.md" "an ADR naming the file counts too"
+
+# The advice is printed in other people's repositories, so it may not tell Cortex's history as theirs (#778).
+assert_not_contains "$out" "has shipped" "the output claims nothing about this repo's past"
+assert_not_contains "$out" "scrub.js" "and names no file of Cortex's own"
 
 # A mention is evidence, not a verdict. The tool must not read as an accusation.
 assert_contains "$out" "not a defect" "a mention is stated as a place to look, not a finding"

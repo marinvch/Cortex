@@ -62,7 +62,7 @@ import { LOOP_STAMPS } from "./lib/loop.mjs";
 import { openTarget, parseArgv } from "./lib/open.mjs";
 import { renderTemplate, unfilledPlaceholders } from "./lib/placeholders.mjs";
 import {
-  STAMPS_REL, TEMPLATES_DIR, StampRefused, adoptStamp, adoptionCandidates, applyUpdates, forgetStamp, ignoreAdvice, olderPlugin,
+  STAMPS_REL, TEMPLATES_DIR, StampRefused, adoptStamp, adoptionCandidates, applyUpdates, forgetStamp, ignoreAdvice, ignoredAdvice, ignoredFiles, olderPlugin,
   planUpdates, readStamps, recordStamp, runningCortex, stampDiff, stampFile, stampPathProblem, stampReport, stampsIgnoreRule, writeStamps,
 } from "./lib/stamps.mjs";
 import { readJson } from "../core/read-text.js";
@@ -222,6 +222,8 @@ Nothing was written.`, 3);
   console.log(`${said} ${path} (template ${template}, Cortex ${version}), recorded in ${STAMPS_REL}.`);
   if (done.unfilled.length) process.stderr.write(`kept as written, no value given: ${done.unfilled.map((n) => `{{${n}}}`).join(", ")}
 `);
+  const hidden = ignoredFiles(root, [path]);
+  if (hidden.length) process.stderr.write(`\nWarning: ${ignoredAdvice(hidden)}\n`);
   const rule = warnIfIgnored(root);
   if (first && !rule) console.log(`Commit ${STAMPS_REL}: it is how the next /setup-repo run tells your edits from its own.`);
 }

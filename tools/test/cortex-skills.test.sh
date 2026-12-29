@@ -213,6 +213,16 @@ assert_contains "$out" "No dependency manifest found" "an unknown stack is state
 assert_contains "$out" "write skills by hand" "and the reader is told what they can do instead"
 assert_not_contains "$out" "add-migration" "no stack-specific skill is proposed on no evidence"
 
+# Python needs no manifest, so a repo that is mostly Python is named from its files, and only that (#778).
+printf 'import flask\n' > "$PROJ/app.py"
+printf 'y = 2\n' > "$PROJ/util.py"
+git -C "$PROJ" add -A
+node "$INDEX" "$PROJ" >/dev/null 2>&1
+out="$(run)"
+assert_contains "$out" "Python is read from the files alone" "Python with no manifest is recognised, with what that does not say"
+assert_not_contains "$out" "stack is unknown" "and the stack is not called unknown"
+assert_not_contains "$out" "Flask" "an import is not a declared framework"
+
 # --- a root that is not a directory ------------------------------------------------------------
 #
 # The check has no error state without it: buildIndex on a directory that does not exist returns

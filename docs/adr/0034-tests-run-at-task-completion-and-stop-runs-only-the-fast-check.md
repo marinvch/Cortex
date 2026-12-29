@@ -62,6 +62,9 @@ events fire far less often than an edit:
   The row has to say so instead of promising more.
 - **A red check that was red before the session starts sends every changing turn back** until the
   cap ends it. `/setup-repo` runs the fast check once and offers the row only when it passes.
+- **A fast check that cannot start does not hold the turn** (#777). `/setup-repo` tries the command on
+  one machine, and the hook then runs on every teammate's. Exit 127 means a command is missing there,
+  which no edit fixes, so the turn ends and the person is told that nothing was checked.
 - **A slow suite makes task completion slow.** That cost is accepted: it is paid once per task, and
   a repo can narrow the command or raise the entry's `timeout`.
 - **The cost is a test run per task and a fast check per changing turn**, on every machine the

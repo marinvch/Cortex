@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { detectLanguage } from "../lib/langs.mjs";
 import { detectStack, labelsFor } from "../lib/stack.mjs";
 
 /** Build the (files, readText) pair detectStack takes, from a literal map of path → contents. */
@@ -240,6 +241,23 @@ test("python, ruby, php and java are languages, not just their frameworks", () =
   assert.deepEqual(detectStack(mf, mr).languages, ["java"]);
   const [gf, gr] = repo({ "build.gradle.kts": "plugins {}", "src/main/java/A.java": "" });
   assert.deepEqual(detectStack(gf, gr).languages, ["java"]);
+});
+
+test("a repo that declares nothing and is mostly Python is Python, and nothing more (#778)", () => {
+  const files = (...paths) => paths.map((path) => ({ path, lang: detectLanguage(path) }));
+  const stack = (...paths) => detectStack(files(...paths), () => "");
+  const py = stack("app.py", "util.py", "README.md");
+  assert.deepEqual([py.languages, py.frameworks, py.test, py.manifests], [["python"], [], [], []]);
+  assert.deepEqual(stack("a.py", "b.rb").languages, [], "half is not most");
+  assert.deepEqual(stack("README.md").languages, []);
+  assert.deepEqual(stack("go.mod", "main.go", "x.py", "y.py").languages, ["go"], "a manifest settles it");
+  assert.deepEqual(stack("package.json", "x.py", "y.py").languages, [], "a manifest that names no language is still a declaration");
+  assert.deepEqual(stack("tsconfig.json", "x.py", "y.py").languages, ["typescript"]);
+});
+
+test("setup.py and setup.cfg are manifests", () => {
+  const [f, r] = repo({ "setup.py": "", "setup.cfg": "", "a.py": "" });
+  assert.deepEqual(detectStack(f, r).manifests, ["setup.cfg", "setup.py"]);
 });
 
 test("the reported manifest list keeps step with the manifest specs", () => {

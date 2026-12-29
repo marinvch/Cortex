@@ -11,6 +11,9 @@
 # It never runs the test suite: that is run-tests.sh, at task completion. Exit 2 sends Claude back
 # with stderr as the reason; after eight continuations in a row Claude Code ends the turn anyway, so
 # a check that cannot pass does not loop forever and this does not count blocks itself.
+#
+# A command that is not installed on this machine (exit 127) is not a failure of the code, and Claude
+# cannot fix it by editing. The turn ends, and the person is told that nothing was checked.
 set -uo pipefail
 
 input=$(cat)
@@ -37,9 +40,17 @@ run_check() {
 # The record takes the fingerprint AFTER the check ran: a check that writes into the tree (a build
 # cache, emitted files) would otherwise change it itself, and every later turn would run it again.
 check() { # record-file
-  local out
-  if out=$(run_check 2>&1); then
+  local out rc
+  out=$(run_check 2>&1)
+  rc=$?
+  if [ "$rc" -eq 0 ]; then
     [ -n "$1" ] && printf '%s pass\n' "$(fingerprint)" > "$1"
+    return 0
+  fi
+  if [ "$rc" -eq 127 ]; then
+    [ -n "$1" ] && printf '%s skip\n' "$(fingerprint)" > "$1"
+    printf '%s\n' "$out" | tail -n 20 >&2
+    printf '%s\n' '{"systemMessage":"The fast check did not run: a command it needs is not installed on this machine (exit 127), so this turn was not checked. Install it, or change the command in .claude/hooks/check-on-stop.sh."}'
     return 0
   fi
   [ -n "$1" ] && printf '%s fail\n' "$(fingerprint)" > "$1"

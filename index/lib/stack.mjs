@@ -1,4 +1,5 @@
 import { parseJson } from "../../core/read-text.js";
+import { categoryOf } from "./langs.mjs";
 // What this repo is built out of — runtime, frameworks, data layer, test runner, tooling.
 //
 // The index already knew the repo's SHAPE (files, languages, layers, imports) and nothing about its
@@ -9,6 +10,10 @@ import { parseJson } from "../../core/read-text.js";
 // Deterministic, per index/AGENTS.md: manifests and file paths only. No network, no LLM, no clock.
 // A dependency is a fact written in a file; inferring one from code would be a guess, and a guess
 // here becomes a skill telling someone to run a command their repo does not have.
+//
+// One exception, and it is a language, never a framework: a repo that declares nothing at all and is
+// mostly Python is Python. Scripts need no manifest, so for Python the absence is ordinary, and a
+// `.py` file has one meaning. It claims no package, test runner or command (#778).
 
 /** Every signal we look for, and the evidence that proves it. Adding a stack means adding a row. */
 const SIGNALS = [
@@ -221,6 +226,19 @@ function matchesManifest(spec, path) {
   return spec instanceof RegExp ? spec.test(path) : path === spec || path.endsWith("/" + spec);
 }
 
+// Kept in step with the manifest specs above. A Maven project listing no manifests at all is how this
+// drifted: Java was detected from pom.xml while the reported list stayed empty. The same omission is
+// what made `cortex-skills` tell a Phoenix app it had "no dependency manifest found, so the stack is
+// unknown" while `mix.exs` sat in the index, and it hid setup.py and setup.cfg until #778.
+const MANIFEST =
+  /(^|\/)([^/]+\.(csproj|sln|slnx)|package\.json|go\.mod|Cargo\.toml|Gemfile|composer\.json|requirements\.txt|pyproject\.toml|setup\.py|setup\.cfg|pom\.xml|build\.gradle(\.kts)?|build\.sbt|mix\.exs|Package\.swift)$/;
+
+/** Whether more than half of the code files are Python. */
+function mostlyPython(files) {
+  const code = files.filter((f) => categoryOf(f.lang) === "code");
+  return code.filter((f) => f.lang === "python").length * 2 > code.length;
+}
+
 /**
  * detectStack(files, readText) → { languages, frameworks, data, services, test, delivery, manifests }
  *
@@ -265,6 +283,11 @@ export function detectStack(files, readText) {
     if (hit) found.set(sig.id, sig);
   }
 
+  const manifests = paths.filter((p) => MANIFEST.test(p)).sort();
+  if (!manifests.length && ![...found.values()].some((s) => s.kind === "language") && mostlyPython(files)) {
+    found.set("python", SIGNALS.find((s) => s.id === "python"));
+  }
+
   const by = (kind) => [...found.values()].filter((s) => s.kind === kind).map((s) => s.id).sort();
 
   return {
@@ -281,15 +304,7 @@ export function detectStack(files, readText) {
     // Nested ones count. The signal scan already matches `core/package.json` — listing only root
     // manifests here would report "none" for a monorepo whose stack was in fact read, which is the
     // one answer worse than an empty stack: it looks like the detector never ran.
-    manifests: paths.filter((p) =>
-      // Kept in step with the manifest specs above. A Maven project listing no manifests at all is
-      // how this drifted: Java was detected from pom.xml while the reported list stayed empty. The
-      // same omission is what made `cortex-skills` tell a Phoenix app it had "no dependency manifest
-      // found, so the stack is unknown" while `mix.exs` sat in the index.
-      /(^|\/)([^/]+\.(csproj|sln|slnx)|package\.json|go\.mod|Cargo\.toml|Gemfile|composer\.json|requirements\.txt|pyproject\.toml|pom\.xml|build\.gradle(\.kts)?|build\.sbt|mix\.exs|Package\.swift)$/.test(
-        p,
-      ),
-    ).sort(),
+    manifests,
   };
 }
 

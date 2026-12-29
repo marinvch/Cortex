@@ -5,6 +5,17 @@ this project now versions independently of any package manager (see `VERSION`).
 
 ## [Unreleased]
 
+### Fixed
+
+- **A check that is not installed no longer reads as broken code** (#777). In a pnpm repo on a machine without pnpm, the Stop check
+  sent Claude back on every changed turn. The turn ends now, and you are told that nothing was checked. A repository that has the
+  check gets this when you run `/setup-repo` again and accept the update of `.claude/hooks/check-on-stop.sh`.
+- **You are told when `.gitignore` hides a file Cortex writes** (#777). `cortex-area-rules.mjs` said "Commit them" for files git
+  ignores. It and `cortex-stamps.mjs stamp` name the rule instead.
+- **Python with no manifest is recognised** (#778), when most of the code is Python. No framework, test runner or command is
+  assumed from it. `setup.py` and `setup.cfg` are listed as manifests.
+- `cortex-review.mjs` told Cortex's own history as "This repo has shipped" in every repository (#778).
+
 ## [3.5.2] — 2026-12-28
 
 ### Security

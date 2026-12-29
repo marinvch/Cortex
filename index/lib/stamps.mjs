@@ -348,6 +348,28 @@ export function stampsIgnoreRule(repoRoot, { git = defaultGit(repoRoot) } = {}) 
   return { source: m[1], line: Number(m[2]), pattern: m[3], dirIgnored };
 }
 
+/**
+ * Which of `paths` git ignores, each with the rule that hides it: `[{ path, source, line, pattern }]`.
+ * A tracked file, a path a `!` rule re-includes and a folder outside git give nothing, for the reasons
+ * `stampsIgnoreRule` states.
+ */
+export function ignoredFiles(repoRoot, paths, { git = defaultGit(repoRoot) } = {}) {
+  if (!paths.length) return [];
+  const r = git(["-c", "core.quotePath=false", "check-ignore", "-v", "--", ...paths]);
+  if (r.status !== 0) return [];
+  return r.stdout.split(/\r?\n/)
+    .map((l) => /^(.*):(\d+):(.*)\t(.*)$/.exec(l))
+    .filter((m) => m && !m[3].startsWith("!"))
+    .map((m) => ({ path: m[4], source: m[1], line: Number(m[2]), pattern: m[3] }));
+}
+
+/** The sentence for files that were written and that git will not commit. */
+export function ignoredAdvice(hidden) {
+  const rules = [...new Set(hidden.map((h) => `${h.source}:${h.line} (${h.pattern})`))].join(", ");
+  const what = hidden.length === 1 ? `${hidden[0].path} is` : `${hidden.length} of these files are`;
+  return `${what} ignored by ${rules}, so a commit leaves ${hidden.length === 1 ? "it" : "them"} out and nobody else gets ${hidden.length === 1 ? "it" : "them"}. Change that rule to share ${hidden.length === 1 ? "it" : "them"}.`;
+}
+
 /** Does a directory-only ignore pattern (`name/`) name the top-level `.cortex` directory? */
 function dirOnlyRuleMatchesCortex(pattern) {
   if (!pattern.endsWith("/")) return false;

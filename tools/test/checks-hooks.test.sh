@@ -167,6 +167,21 @@ git -C "$S" add app.js && git -C "$S" commit -q -m "five"
 out="$(stop_hook "$F/stop.sh" "$S" "$(stop_json c false)")"
 assert_eq "0|1" "${out%%|*}|$(runs)" "check-on-stop: a commit made during the turn counts as a change"
 
+# A command this machine does not have is not a failure of the code: the turn ends, the person is told,
+# and an unchanged tree does not repeat it (#777).
+render "$STOP_SRC" FAST_CHECK "echo run >> \"$COUNT\"; no-such-runner-xyz run lint" "$F/stop-absent.sh"
+: > "$COUNT"
+printf 'absent\n' > "$S/app.js"
+out="$(cd "$F" && printf '%s' "$(stop_json absent false)" | CLAUDE_PROJECT_DIR="$S" bash "$F/stop-absent.sh" 2>/dev/null)"; rc=$?
+assert_eq "0|1" "$rc|$(runs)" "check-on-stop: a command that is not installed does not send Claude back"
+said="$(printf '%s' "$out" | node -e 'let t="";process.stdin.on("data",(d)=>t+=d).on("end",()=>console.log(JSON.parse(t).systemMessage))')"
+assert_contains "$said" "did not run" "check-on-stop: the person is told that nothing was checked"
+out="$(stop_hook "$F/stop-absent.sh" "$S" "$(stop_json absent false)")"
+assert_eq "0|1" "${out%%|*}|$(runs)" "check-on-stop: an unchanged tree does not say it twice"
+printf 'absent again\n' > "$S/app.js"
+out="$(stop_hook "$F/stop.sh" "$S" "$(stop_json absent false)")"
+assert_eq "0|2" "${out%%|*}|$(runs)" "check-on-stop: once the command is there, the next change is checked"
+
 # Outside a git repo nothing says what changed, so the check runs every time rather than never.
 N="$F/nogit"
 mkdir -p "$N"
